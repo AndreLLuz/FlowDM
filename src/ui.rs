@@ -1676,7 +1676,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.2\nHTTP/HTTPS real em conexão única.\nRetomada condicionada ao ETag forte do servidor.\nTorrents, extensão e persistência ainda pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.3\nHTTP/HTTPS e Torrent/Magnet experimentais.\nRetomada HTTP exige ETag forte.\nExtensão, persistência e múltiplos torrents ainda pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -1875,12 +1875,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x4e => notify(l),
-        0x133 | 0x135 | 0x138 => {
+        0x133 | 0x134 | 0x135 | 0x138 => {
             let (bg, _, _, fg, _) = pal();
             SetTextColor(w as Handle, fg);
             SetBkColor(
                 w as Handle,
-                if m == 0x133 {
+                if m == 0x133 || m == 0x134 {
                     if (*APP).dark {
                         0x303030
                     } else {
@@ -1890,7 +1890,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                     bg
                 },
             );
-            if m == 0x133 {
+            if m == 0x133 || m == 0x134 {
                 (*APP).edit_bg as isize
             } else {
                 (*APP).bg as isize

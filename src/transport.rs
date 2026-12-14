@@ -336,7 +336,7 @@ pub fn run_transfer_into(
     let url = parse_url(url)?;
     unsafe {
         let session = Internet::new(WinHttpOpen(
-            wide("FluxoDM/0.0.2").as_ptr(),
+            wide("FluxoDM/0.0.3").as_ptr(),
             4,
             null(),
             null(),
@@ -544,7 +544,7 @@ pub fn download(
     let temporary = std::path::PathBuf::from(temporary);
     unsafe {
         let session = Internet::new(WinHttpOpen(
-            wide("FluxoDM/0.0.2").as_ptr(),
+            wide("FluxoDM/0.0.3").as_ptr(),
             4,
             null(),
             null(),

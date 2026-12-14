@@ -1,0 +1,62 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout exact tag
+        uses: actions/checkout@v4
+
+      - name: Use stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup component add rustfmt --toolchain stable
+
+      - name: Check formatting and tests
+        shell: pwsh
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          cargo build --release --locked --bin fluxodm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package binary and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $tag = $env:GITHUB_REF_NAME
+          $zip = "dist/fluxodm-$tag-windows-x64.zip"
+          Compress-Archive -Path "target/release/fluxodm.exe", "README.md", "CHANGELOG.md" -DestinationPath $zip
+          $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          "$sha  $(Split-Path $zip -Leaf)" | Set-Content -Path dist/SHA256SUMS.txt -Encoding utf8
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Publish private prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notes = "docs/releases/$tag.md"
+          if (-not (Test-Path $notes)) {
+            Write-Error "Missing release notes: $notes"
+            exit 1
+          }
+          gh release create $tag "dist/fluxodm-$tag-windows-x64.zip" dist/SHA256SUMS.txt --title "FluxoDM $tag (experimental)" --notes-file $notes --prerelease --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

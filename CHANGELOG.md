@@ -28,3 +28,13 @@ Não constitui versão funcional de gerenciador de downloads. A avaliação visu
 - 18 testes distintos aprovados e teste visual de pausa/retomada/conclusão com SHA256 idêntico.
 - Mantidas as janelas reduzidas, mão de Parar tudo própria e linhas 1–20.
 - Torrent/magnet continua pendente; não houve associação de protocolos nem alteração do Windows.
+
+## 0.0.3 - 14/12/2026 - Torrent/Magnet e acabamento visual
+
+- Botão Magnet ao lado de Adicionar; janela experimental de BitTorrent com leitura de metadados, seleção de arquivos, limites e pausa/retomada.
+- Recebimento por .torrent local ou link magnet; destino novo sem sobrescrever arquivos existentes; teste de transferência local com fixture isolada.
+- Sugestão de nome de download HTTP/HTTPS a partir da URL, preservando nomes escolhidos manualmente.
+- Ícones próprios aprovados na barra de ferramentas e nas categorias do painel esquerdo.
+- Corrigida a utilização das cores do tema escuro para a lista de arquivos dos torrents.
+- Mensagem Sobre e identificador do transporte atualizados para a versão 0.0.3.
+- Limitações e avisos de dependências de terceiros documentados; não há suporte a múltiplos torrents nem extensão de navegador nesta versão.

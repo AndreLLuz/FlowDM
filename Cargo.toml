@@ -2,7 +2,7 @@
 name = "fluxodm"
 version = "0.0.3"
 edition = "2021"
-description = "Independent Windows download manager visual prototype"
+description = "Experimental independent Windows HTTP/HTTPS and BitTorrent download manager"
 
 [profile.release]
 opt-level = 2
