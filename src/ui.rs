@@ -471,7 +471,16 @@ unsafe fn tree_node(text: &str, parent: Handle, param: isize) -> Handle {
     let mut ins: TvInsert = zeroed();
     ins.parent = parent;
     ins.after = (-65534isize) as Handle;
-    ins.item.mask = 1 | 4;
+    ins.item.mask = 1 | 4 | 2 | 32;
+    ins.item.image = match param {
+        -1 => 0,
+        -2 => 7,
+        -3 => 8,
+        -4 => 9,
+        n if (1..=6).contains(&n) => n as i32,
+        _ => 9,
+    };
+    ins.item.selected_image = ins.item.image;
     ins.item.text = s.as_mut_ptr();
     ins.item.param = param;
     SendMessageW((*APP).tree, 0x1132, 0, &ins as *const _ as isize) as Handle
@@ -578,6 +587,7 @@ unsafe fn create_main() {
         0x00800000 | TABSTOP | 1 | 2 | 4 | 0x20,
         [8, 103, 206, 560],
     );
+    category_icons::install((*APP).tree, sc(h, 16));
     let root = tree_node("Todos os downloads", (-65536isize) as Handle, -1);
     for (i, c) in CATS.iter().enumerate().skip(1) {
         tree_node(c, root, i as isize);
@@ -1356,220 +1366,42 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
     } else {
         colors[(id - 100) as usize % colors.len()]
     };
-    let n = |v: i32| sc(h, v);
-    let sx = n(x);
-    let sy = n(y);
-    let p = CreatePen(0, n(2).max(1), c);
-    let old = SelectObject(dc, p);
-    let brush = SelectObject(dc, GetStockObject(5));
-    match id {
-        150 => {
-            // Ímã em ferradura, desenhado em GDI sem recursos externos.
-            stroke(
-                dc,
-                &[
-                    (sx + n(3), sy + n(6)),
-                    (sx + n(3), sy + n(20)),
-                    (sx + n(7), sy + n(25)),
-                    (sx + n(20), sy + n(25)),
-                    (sx + n(25), sy + n(20)),
-                    (sx + n(25), sy + n(6)),
-                ],
-                c,
-                n(3),
-            );
-            stroke(
-                dc,
-                &[(sx + n(3), sy + n(6)), (sx + n(9), sy + n(6))],
-                c,
-                n(4),
-            );
-            stroke(
-                dc,
-                &[(sx + n(19), sy + n(6)), (sx + n(25), sy + n(6))],
-                c,
-                n(4),
-            );
+    let index = if id == 150 {
+        1
+    } else if id == 100 {
+        0
+    } else {
+        (id - 99) as usize
+    };
+    let Some(paths) = toolbar_icons::ICONS.get(index) else {
+        return;
+    };
+    let size = sc(h, 32);
+    let sx = sc(h, x - 2);
+    let sy = sc(h, y - 2);
+    let brush = CreateSolidBrush(c);
+    let old_brush = SelectObject(dc, brush);
+    let old_pen = SelectObject(dc, GetStockObject(8));
+    let old_mode = SetPolyFillMode(dc, 1);
+    for path in *paths {
+        let mut points = Vec::new();
+        let mut counts = Vec::new();
+        for contour in *path {
+            counts.push(contour.len() as i32);
+            points.extend(contour.iter().map(|&(x, y)| Point {
+                x: sx + (x * size + 5000) / 10000,
+                y: sy + (y * size + 5000) / 10000,
+            }));
         }
-        100 => {
-            stroke(dc, &[(sx + n(13), sy), (sx + n(13), sy + n(26))], c, n(2));
-            stroke(dc, &[(sx, sy + n(13)), (sx + n(26), sy + n(13))], c, n(2));
-        }
-        101 | 102 => {
-            Ellipse(dc, sx, sy, sx + n(27), sy + n(27));
-            if id == 101 {
-                stroke(
-                    dc,
-                    &[
-                        (sx + n(13), sy + n(5)),
-                        (sx + n(13), sy + n(21)),
-                        (sx + n(6), sy + n(14)),
-                    ],
-                    c,
-                    n(2),
-                );
-                stroke(
-                    dc,
-                    &[(sx + n(13), sy + n(21)), (sx + n(20), sy + n(14))],
-                    c,
-                    n(2),
-                );
-            } else {
-                Rectangle(dc, sx + n(9), sy + n(9), sx + n(19), sy + n(19));
-            }
-        }
-        103 => {
-            stroke(
-                dc,
-                &[
-                    (sx + n(9), sy + n(27)),
-                    (sx + n(3), sy + n(18)),
-                    (sx + n(1), sy + n(12)),
-                    (sx + n(3), sy + n(10)),
-                    (sx + n(7), sy + n(15)),
-                    (sx + n(7), sy + n(4)),
-                    (sx + n(9), sy + n(2)),
-                    (sx + n(11), sy + n(4)),
-                    (sx + n(11), sy + n(13)),
-                    (sx + n(11), sy + n(1)),
-                    (sx + n(13), sy),
-                    (sx + n(15), sy + n(1)),
-                    (sx + n(15), sy + n(13)),
-                    (sx + n(15), sy + n(3)),
-                    (sx + n(17), sy + n(2)),
-                    (sx + n(19), sy + n(4)),
-                    (sx + n(19), sy + n(14)),
-                    (sx + n(19), sy + n(7)),
-                    (sx + n(21), sy + n(6)),
-                    (sx + n(23), sy + n(8)),
-                    (sx + n(23), sy + n(20)),
-                    (sx + n(20), sy + n(27)),
-                    (sx + n(9), sy + n(27)),
-                ],
-                c,
-                n(2),
-            );
-        }
-        104 | 105 => {
-            Rectangle(dc, sx + n(5), sy + n(7), sx + n(23), sy + n(27));
-            stroke(
-                dc,
-                &[(sx + n(2), sy + n(6)), (sx + n(26), sy + n(6))],
-                c,
-                n(2),
-            );
-            Rectangle(dc, sx + n(9), sy + n(1), sx + n(19), sy + n(5));
-            if id == 105 {
-                stroke(
-                    dc,
-                    &[
-                        (sx + n(9), sy + n(15)),
-                        (sx + n(13), sy + n(20)),
-                        (sx + n(20), sy + n(12)),
-                    ],
-                    c,
-                    n(2),
-                );
-            } else {
-                stroke(
-                    dc,
-                    &[(sx + n(11), sy + n(11)), (sx + n(11), sy + n(23))],
-                    c,
-                    n(2),
-                );
-                stroke(
-                    dc,
-                    &[(sx + n(17), sy + n(11)), (sx + n(17), sy + n(23))],
-                    c,
-                    n(2),
-                );
-            }
-        }
-        106 => {
-            Ellipse(dc, sx + n(3), sy + n(3), sx + n(25), sy + n(25));
-            Ellipse(dc, sx + n(9), sy + n(9), sx + n(19), sy + n(19));
-            for (a, b, cx, dy) in [
-                (14, 0, 14, 5),
-                (14, 23, 14, 28),
-                (0, 14, 5, 14),
-                (23, 14, 28, 14),
-            ] {
-                stroke(
-                    dc,
-                    &[(sx + n(a), sy + n(b)), (sx + n(cx), sy + n(dy))],
-                    c,
-                    n(2),
-                );
-            }
-        }
-        107 => {
-            Ellipse(dc, sx + n(2), sy + n(2), sx + n(27), sy + n(27));
-            stroke(
-                dc,
-                &[
-                    (sx + n(14), sy + n(7)),
-                    (sx + n(14), sy + n(15)),
-                    (sx + n(20), sy + n(10)),
-                ],
-                c,
-                n(2),
-            );
-        }
-        108 | 109 => {
-            Rectangle(dc, sx, sy, sx + n(21), sy + n(24));
-            Rectangle(dc, sx + n(5), sy + n(5), sx + n(26), sy + n(29));
-            if id == 108 {
-                stroke(
-                    dc,
-                    &[
-                        (sx + n(15), sy + n(10)),
-                        (sx + n(15), sy + n(24)),
-                        (sx + n(10), sy + n(19)),
-                    ],
-                    c,
-                    n(2),
-                );
-            } else {
-                Rectangle(dc, sx + n(12), sy + n(15), sx + n(22), sy + n(25));
-            }
-        }
-        _ => {
-            // Sun (upper left), crescent (lower right), diagonal divider.
-            let line = |points: &[(i32, i32)]| {
-                let scaled: Vec<_> = points
-                    .iter()
-                    .map(|&(x, y)| (sx + n(x), sy + n(y)))
-                    .collect();
-                stroke(dc, &scaled, c, n(2));
-            };
-            line(&[(2, 25), (25, 2)]);
-            line(&[(4, 17), (2, 13), (2, 9), (5, 5), (9, 3), (13, 4), (17, 7)]);
-            for ray in [
-                [(1, 2), (3, 4)],
-                [(9, 0), (9, 2)],
-                [(0, 9), (2, 9)],
-                [(16, 1), (15, 3)],
-            ] {
-                line(&ray);
-            }
-            line(&[
-                (13, 22),
-                (16, 25),
-                (21, 26),
-                (25, 23),
-                (27, 18),
-                (26, 13),
-                (23, 10),
-                (23, 15),
-                (20, 19),
-                (16, 21),
-                (13, 22),
-            ]);
-        }
+        PolyPolygon(dc, points.as_ptr(), counts.as_ptr(), counts.len() as i32);
     }
-    SelectObject(dc, brush);
-    SelectObject(dc, old);
-    DeleteObject(p);
+    SetPolyFillMode(dc, old_mode);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(brush);
+}
+mod toolbar_icons {
+    include!("toolbar_icons.rs");
 }
 unsafe fn draw_button(d: &DrawItem) {
     let parent = (*APP)
@@ -2186,6 +2018,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 DeleteObject(f);
             }
             if h == (*APP).main {
+                category_icons::release();
                 KillTimer(h, 1);
                 PostQuitMessage(0);
             }
@@ -2878,3 +2711,7 @@ fn startup_argument(name: &str) -> Option<String> {
 }
 
 include!("ui_torrent.rs");
+
+mod category_icons {
+    include!("category_icons.rs");
+}

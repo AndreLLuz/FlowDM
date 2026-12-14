@@ -263,6 +263,8 @@ extern "system" {
 }
 #[link(name = "gdi32")]
 extern "system" {
+    pub fn PolyPolygon(dc: Handle, points: *const Point, counts: *const i32, count: i32) -> i32;
+    pub fn SetPolyFillMode(dc: Handle, mode: i32) -> i32;
     pub fn CreateSolidBrush(c: u32) -> Handle;
     pub fn DeleteObject(h: Handle) -> i32;
     pub fn CreateFontW(
