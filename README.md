@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.7 — versão experimental
+﻿# FluxoDM 0.0.8 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -156,3 +156,39 @@ O desregistro só remove as chaves próprias quando elas apontam para o manifest
 O host recebe JSON delimitado por **comprimento little-endian de 4 bytes** em stdin/stdout, com limite de 64 KiB, protocolo versão 1, tipos `hello`/`download`, origens exatas permitidas e somente URLs HTTP/HTTPS (até 8 KiB, sem credenciais ou caracteres de controle). Não aceita caminho de saída, comandos, parâmetros arbitrários, conteúdos de páginas ou execução por terminal. Se o FluxoDM já estiver aberto, usa mensagem Win32 para pedir a janela de confirmação; janela ocupada retorna erro sem sobrescrever a edição do usuário. O mecanismo não garante autenticação criptográfica de processos locais; portanto é destinado a uso pessoal em Windows confiável, ainda em avaliação.
 
 Testes integrados em `docs/testes/check-native-v007.ps1` cobrem handshake binário, rejeição de esquemas inseguros, GUI com app aberto/fechado e recusa do diálogo ocupado. **Validação efetiva nos três navegadores concluída** em 14/12/2026 com Chrome instalado pelo usuário e host registrado no HKCU mediante autorização: `node docs/testes/check-browser-integration-v007.cjs` (BROWSER_E2E PASS), usando perfis separados de Brave, Chrome e Edge. O teste carregou a extensão real, confirmou handshake via popup, bloqueios, confirmação Win32 e baixou 1024 bytes HTTP reais por navegador, conferidos byte a byte. O ID de teste da extensão foi `pnbiigcecedndhbepnobijmgnkhifmag`, liberado no manifesto `target/release-v007/release/native-host.json` (gerado localmente, fora do Git). **A extensão não foi adicionada aos perfis normais do usuário**: para uso permanente, carregá-la manualmente e ajustar o manifesto se o ID diferir. Essas validações são de desenvolvimento, não uma auditoria de segurança ou distribuição pública.
+
+## 0.0.8 — Observação de downloads e mídias diretas (opcional)
+
+O popup da extensão Chromium passou a oferecer **Observar novos downloads de arquivos no navegador**, **Observar downloads de mídia no navegador** e **Procurar mídia nesta aba**. As duas opções de observação vêm **desmarcadas por padrão**. É necessário abrir o popup, escolher as opções e clicar em **Salvar opções**. Nenhuma opção intercepta ou cancela um download: o navegador continua baixando normalmente e o FluxoDM mantém uma lista de até 35 links recentes para envio **quando o usuário clicar em Enviar ao FluxoDM**. A abertura da janela nativa exige confirmação do usuário e escolha de destino, como na 0.0.7.
+
+A busca manual por mídias usa `chrome.scripting.executeScript` com a permissão `activeTab`, concedida ao clicar no ícone da extensão. Ela examina apenas URLs de elementos HTML `video`, `audio`, `source` e links diretos identificáveis na aba ativa; não inspeciona requisições de rede, cookies, senhas, cabeçalhos de autenticação nem corpo da mídia. O resultado é filtrado para URLs HTTP/HTTPS diretas: HLS `.m3u8`, DASH `.mpd`, `blob:`, `data:` e fontes com EME ativo não entram na lista. URLs capturadas com parâmetros `?...` ou fragmentos `#...` não são armazenadas automaticamente para evitar gravar credenciais ou assinaturas em texto claro. Por isso alguns links legítimos ficarão de fora; o envio **manual** de uma URL válida continua disponível.
+
+Para guardar ou excluir os links, use **Atualizar lista**, **Limpar lista** ou o botão individual de envio. A lista fica somente no armazenamento local do navegador (`chrome.storage.local`), e pode ser apagada no próprio popup. Os filtros por domínio e a opção **Habilitar integração** da 0.0.7 continuam funcionando. O navegador pode avisar que a extensão tem permissão de gerenciar downloads porque agora usa `downloads`, mas ela não chama APIs de cancelamento/pausa. O Manifest V3 não solicita acesso geral a sites (`host_permissions`), a cookies nem a `webRequest`.
+
+### Build e testes 0.0.8
+
+```powershell
+Set-Location 'C:\Users\AndreLL\Documents\FluxoDM-Chat'
+cargo fmt --check
+cargo check --locked --offline
+cargo test --locked --offline
+cargo build --release --locked --offline --target-dir target\release-v008
+node docs/testes/check-extension-v008.cjs
+node docs/testes/check-browser-capture-v008.cjs
+node docs/testes/check-browser-media-v008.cjs
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v008.ps1
+```
+
+A versão 0.0.8 está em `target\release-v008\release\fluxodm.exe` e `fluxodm-native-host.exe`. O teste automatizado de mídia usa **somente uma cópia da extensão**, no diretório de testes, com permissão adicional exclusiva para `http://127.0.0.1/*`; **o manifesto da extensão de produção não concede essa permissão**. Veja os resultados de Brave, Chrome, Edge, regressões da GUI e avisos em `docs/testes/v0.0.8.md`.
+
+### Ativação do Native Messaging na build 0.0.8
+
+O manifesto da versão 0.0.8 pode ser preparado **sem alteração do Registro**:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-NativeHost-v008.ps1 -ExtensionIds 'pnbiigcecedndhbepnobijmgnkhifmag'
+```
+
+**Atenção:** o ID acima foi obtido de **perfis isolados de teste**; instalações individuais em perfis reais podem ter outro ID. As chaves HKCU autorizadas para a versão anterior ainda apontam para o manifesto **0.0.7**. Não foi feita migração automática para a 0.0.8. O script `Register-NativeHost-v008.ps1` é intencionalmente somente consulta por padrão e recusa substituir um registro existente diferente sem `-Force`. Alteração de HKCU exige autorização explícita adicional. Não copie apenas um dos dois executáveis para substituir o host instalado.
+
+A versão 0.0.8 é um **protótipo experimental**. O motor HTTP continua sem redirecionamentos 3xx, cookies/autenticação e Content-Disposition; mídias HLS/DASH ou DRM continuam fora do escopo. A futura versão **0.0.9** (múltiplos torrents integrados) aguarda aprovação específica antes de ser iniciada.

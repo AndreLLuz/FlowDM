@@ -1,14 +1,30 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{font:14px 'Segoe UI',sans-serif;width:315px;margin:18px;background:#20232a;color:#fafafa}
-h1{font-size:19px;margin:0 0 12px}button{background:#32a8db;color:#101820;border:0;border-radius:6px;padding:9px 12px;cursor:pointer;margin-top:9px;font-weight:600}
+<style>
+body{font:13px 'Segoe UI',sans-serif;width:368px;max-height:520px;overflow-y:auto;margin:16px;background:#20232a;color:#fafafa}
+h1{font-size:19px;margin:0 0 12px}h2{font-size:15px;margin:14px 0 6px}
+button{background:#32a8db;color:#101820;border:0;border-radius:6px;padding:8px 10px;cursor:pointer;margin:5px 3px 4px 0;font-weight:600}
+button.secondary{background:#424d5b;color:#fafafa}button:focus-visible{outline:2px solid #fafafa}
 input[type=text]{width:100%;box-sizing:border-box;background:#333a45;color:white;padding:7px;border:1px solid #627080;border-radius:4px}
-label{display:block;margin:10px 0}#status{white-space:pre-wrap;overflow-wrap:anywhere;color:#b8dff1;margin-top:10px}
-small{display:block;color:#b9bcc2;margin:9px 0}</style></head>
-<body><h1>FluxoDM 0.0.7</h1>
-<label><input type="checkbox" id="enabled"> Habilitar integração manual</label>
-<label>Ignorar domínios (separados por vírgula; aceite *.dominio.com)<input type="text" id="excludedHosts" placeholder="exemplo.com, *.outro.com"></label>
-<button id="save">Salvar opções</button> <button id="ping">Testar conexão</button>
-<button id="page">Enviar URL da página atual</button>
-<small>Envio manual: clique com botão direito em um link → Baixar com FluxoDM. Nenhum download é interceptado automaticamente nesta versão.</small>
-<div id="status" role="status"></div><script src="popup.js"></script></body></html>
+label{display:block;margin:8px 0}#status{white-space:pre-wrap;overflow-wrap:anywhere;color:#b8dff1;margin-top:10px}
+small{display:block;color:#b9bcc2;margin:7px 0;line-height:1.4}
+#captures{list-style:none;margin:5px 0;padding:0;max-height:205px;overflow-y:auto}
+#captures li{border-bottom:1px solid #424d5b;padding:7px 3px}
+#captures span{display:block;word-break:break-all;font-size:12px;color:#d5e2ed}
+#captures small{font-size:11px}
+.toolbar{display:flex;flex-wrap:wrap}
+</style></head>
+<body>
+<h1>FluxoDM 0.0.8</h1>
+<label><input type="checkbox" id="enabled"> Habilitar integração</label>
+<label><input type="checkbox" id="observeDownloads"> Observar novos downloads de arquivos no navegador</label>
+<label><input type="checkbox" id="observeMedia"> Observar downloads de mídia no navegador</label>
+<label>Ignorar domínios (ex.: exemplo.com, *.privado.net)<input type="text" id="excludedHosts" placeholder="exemplo.com, *.privado.net"></label>
+<div class="toolbar"><button id="save">Salvar opções</button><button id="ping" class="secondary">Testar conexão</button></div>
+<div class="toolbar"><button id="page" class="secondary">Enviar URL da aba</button><button id="scan">Procurar mídia nesta aba</button></div>
+<small>Observação desativada por padrão. O navegador continua baixando normalmente; nada é cancelado automaticamente. A busca por mídia só examina a aba quando você clica. Não suporta DRM, HLS/DASH, links internos ou mídia protegida.</small>
+<h2>Links detectados</h2>
+<div class="toolbar"><button id="refresh" class="secondary">Atualizar lista</button><button id="clear" class="secondary">Limpar lista</button></div>
+<ul id="captures"></ul>
+<div id="status" role="status" aria-live="polite"></div>
+<script src="page-scan.js"></script><script src="popup.js"></script></body></html>

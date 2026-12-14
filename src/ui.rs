@@ -578,7 +578,7 @@ unsafe fn update_list() {
     }
 }
 unsafe fn create_main() {
-    let h = window("FluxoDM v0.0.7 - Navegadores", 1160, 720, null_mut(), true);
+    let h = window("FluxoDM v0.0.8 - Captura", 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -1700,7 +1700,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.7\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.8\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {

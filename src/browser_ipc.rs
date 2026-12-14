@@ -31,7 +31,7 @@ pub fn forward_to_running(url: &str) -> ForwardResult {
     }
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
     let class = wide("FluxoDM.Native");
-    let title = wide("FluxoDM v0.0.7 - Navegadores");
+    let title = wide("FluxoDM v0.0.8 - Captura");
     let payload = wide(url);
     let hwnd = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
     if hwnd.is_null() {

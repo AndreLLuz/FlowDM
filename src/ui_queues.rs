@@ -545,7 +545,7 @@ unsafe fn open_queue_scheduler() {
         return;
     }
     let h = window(
-        "FluxoDM 0.0.7 — Filas, categorias e agendamento",
+        "FluxoDM 0.0.8 — Filas, categorias e agendamento",
         1010,
         690,
         (*APP).main,
