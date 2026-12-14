@@ -205,7 +205,23 @@ unsafe fn header(request: Handle, name: &str) -> io::Result<Option<String>> {
     ))
 }
 fn strong_etag(value: Option<String>) -> Option<String> {
-    value.filter(|v| !v.starts_with("W/") && v.starts_with('"') && v.ends_with('"'))
+    value.filter(|v| {
+        let bytes = v.as_bytes();
+        bytes.len() >= 2
+            && bytes[0] == b'"'
+            && bytes[bytes.len() - 1] == b'"'
+            && bytes[1..bytes.len() - 1]
+                .iter()
+                .all(|&b| b == 0x21 || (0x23..=0x7e).contains(&b) || b >= 0x80)
+    })
+}
+#[cfg(test)]
+#[test]
+fn rejects_invalid_etag_for_resume() {
+    for v in ["W/\"abc\"", "\"", "\"a\r\nb\"", "\"a b\"", "\"a\"b\""] {
+        assert!(strong_etag(Some(v.into())).is_none());
+    }
+    assert_eq!(strong_etag(Some("\"abc\"".into())), Some("\"abc\"".into()));
 }
 fn part_path(destination: &Path) -> PathBuf {
     let mut p = destination.as_os_str().to_os_string();

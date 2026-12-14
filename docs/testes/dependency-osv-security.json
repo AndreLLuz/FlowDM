@@ -1,0 +1,26 @@
+﻿{
+    "checked":  350,
+    "findings":  [
+                     {
+                         "vulns":  [
+                                       {
+                                           "id":  "RUSTSEC-2026-0543",
+                                           "modified":  "2026-11-17T10:15:02.344223Z"
+                                       }
+                                   ],
+                         "name":  "chrono",
+                         "version":  "0.4.46"
+                     },
+                     {
+                         "vulns":  [
+                                       {
+                                           "id":  "RUSTSEC-2026-0293",
+                                           "modified":  "2026-09-21T09:15:02.895664Z"
+                                       }
+                                   ],
+                         "name":  "ringbuf",
+                         "version":  "0.4.8"
+                     }
+                 ],
+    "date":  "2026-12-14T13:58:35.0392222-03:00"
+}

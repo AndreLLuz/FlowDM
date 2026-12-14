@@ -115,6 +115,20 @@ impl Drop for Worker {
         self.join();
     }
 }
+fn read_torrent_bounded(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    const MAX: u64 = 16 * 1024 * 1024;
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        bail!("Expected a regular torrent file.");
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX || bytes.is_empty() {
+        bail!("Invalid torrent metadata size.");
+    }
+    Ok(bytes)
+}
 pub fn validate_destination(path: &Path) -> Result<()> {
     if !path.is_absolute() || path.file_name().is_none() || !path.parent().is_some_and(Path::is_dir)
     {
@@ -140,7 +154,9 @@ pub(crate) fn validate_component(s: &str) -> Result<()> {
             stem.as_str(),
             "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³" | "CONIN$" | "CONOUT$"
         );
-    if s.is_empty()
+    if s.starts_with(' ')
+        || s.encode_utf16().count() > 255
+        || s.is_empty()
         || s == "."
         || s == ".."
         || s.ends_with(['.', ' '])
@@ -151,6 +167,51 @@ pub(crate) fn validate_component(s: &str) -> Result<()> {
         bail!("Nome de arquivo incompatível com Windows: {s:?}");
     }
     Ok(())
+}
+fn validate_path(
+    components: &[String],
+    names: &mut std::collections::HashSet<String>,
+    directories: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    if components.is_empty() {
+        bail!("Caminho vazio.");
+    }
+    for component in components {
+        validate_component(component)?;
+    }
+    let mut prefix = String::new();
+    for (index, component) in components.iter().enumerate() {
+        if index > 0 {
+            prefix.push('/');
+        }
+        prefix.push_str(&component.to_lowercase());
+        if index + 1 < components.len() {
+            if names.contains(&prefix) {
+                bail!("Conflito entre arquivo e pasta.");
+            }
+            directories.insert(prefix.clone());
+        }
+    }
+    if directories.contains(&prefix) || !names.insert(prefix) {
+        bail!("Caminhos conflitantes no torrent.");
+    }
+    Ok(())
+}
+#[cfg(test)]
+#[test]
+fn rejects_path_conflicts_in_both_orders() {
+    for paths in [
+        vec![vec!["A"], vec!["a", "b"]],
+        vec![vec!["a", "b"], vec!["A"]],
+        vec![vec!["a", "B"], vec!["A", "b"]],
+    ] {
+        let mut names = std::collections::HashSet::new();
+        let mut dirs = std::collections::HashSet::new();
+        let first = paths[0].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let second = paths[1].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(validate_path(&first, &mut names, &mut dirs).is_ok());
+        assert!(validate_path(&second, &mut names, &mut dirs).is_err());
+    }
 }
 async fn run(
     source: String,
@@ -190,7 +251,7 @@ async fn run(
         let add = if magnet {
             AddTorrent::from_url(source)
         } else {
-            AddTorrent::from_bytes(std::fs::read(&source)?)
+            AddTorrent::from_bytes(read_torrent_bounded(Path::new(&source))?)
         };
         let response = tokio::time::timeout(
             Duration::from_secs(120),
@@ -211,14 +272,14 @@ async fn run(
         };
         let mut entries = Vec::new();
         let mut names = std::collections::HashSet::new();
+        let mut directories = std::collections::HashSet::new();
         for f in preview.info.iter_file_details() {
-            for component in f.filename.to_vec() {
-                validate_component(&component)?;
+            if f.attrs().symlink || f.symlink_path.is_some() {
+                bail!("Torrent contem link simbolico, que nao e permitido nesta versao.");
             }
+            let components = f.filename.to_vec();
+            validate_path(&components, &mut names, &mut directories)?;
             let name = f.filename.to_string();
-            if !names.insert(name.to_lowercase()) {
-                bail!("Nomes duplicados no torrent.");
-            }
             entries.push(FileEntry {
                 name,
                 length: f.len,
@@ -320,6 +381,7 @@ mod tests {
             "C:evil",
             "NUL",
             "COM1.txt",
+            " COM1.txt",
             "trailing.",
             "x ",
             "",
@@ -327,6 +389,60 @@ mod tests {
             assert!(validate_component(s).is_err(), "{s}");
         }
         assert!(validate_component("vídeo 01.mkv").is_ok());
+    }
+    #[test]
+    fn rejects_oversized_metadata_and_components() {
+        let root = std::env::temp_dir().join(
+            format!(
+                "fluxodm-security-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            )
+            .replace(['(', ')', ' '], ""),
+        );
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("test.torrent");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(16 * 1024 * 1024 + 1).unwrap();
+        drop(file);
+        assert!(read_torrent_bounded(&path).is_err());
+        std::fs::write(&path, []).unwrap();
+        assert!(read_torrent_bounded(&path).is_err());
+        std::fs::write(&path, b"test").unwrap();
+        assert_eq!(read_torrent_bounded(&path).unwrap(), b"test");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+        assert!(validate_component(&"a".repeat(256)).is_err());
+        assert!(validate_component(&"a".repeat(255)).is_ok());
+    }
+    #[test]
+    fn malformed_torrent_is_rejected_without_creating_destination() {
+        let root = std::env::temp_dir().join(format!("fluxodm-malformed-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("bad.torrent");
+        for (i, data) in [b"not a torrent".as_slice(), b"d4:info", b"de"]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(&path, data).unwrap();
+            let dest = root.join(format!("output-{i}"));
+            let mut worker =
+                Worker::prepare(path.to_string_lossy().into_owned(), dest.clone()).unwrap();
+            let mut rejected = false;
+            loop {
+                match worker.events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                    Event::Error(_) => rejected = true,
+                    Event::Stopped => break,
+                    Event::Prepared(_) => panic!("Malformed metadata accepted"),
+                    _ => {}
+                }
+            }
+            worker.join();
+            assert!(rejected);
+            assert!(!dest.exists());
+        }
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
     #[test]
     fn refuses_existing_destination() {
