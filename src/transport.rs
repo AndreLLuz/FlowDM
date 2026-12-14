@@ -649,8 +649,12 @@ mod tests {
     static ID: AtomicU64 = AtomicU64::new(0);
     fn output() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "fluxodm-test-{}-{}",
+            "fluxodm-test-{}-{}-{}",
             std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
             ID.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&dir).unwrap();

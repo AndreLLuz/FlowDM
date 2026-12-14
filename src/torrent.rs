@@ -125,12 +125,21 @@ pub fn validate_destination(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn validate_component(s: &str) -> Result<()> {
-    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+pub(crate) fn validate_component(s: &str) -> Result<()> {
+    let stem = s
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.as_bytes()[3].is_ascii_digit());
+            && stem.as_bytes()[3].is_ascii_digit())
+        || matches!(
+            stem.as_str(),
+            "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³" | "CONIN$" | "CONOUT$"
+        );
     if s.is_empty()
         || s == "."
         || s == ".."
@@ -152,7 +161,7 @@ async fn run(
 ) -> Result<()> {
     let magnet = source.starts_with("magnet:");
     let opts = SessionOptions {
-        dht: if magnet {
+        dht: if magnet && !cfg!(test) {
             Some(DhtSessionConfig {
                 persistence: None,
                 ..Default::default()
@@ -323,5 +332,56 @@ mod tests {
     fn refuses_existing_destination() {
         assert!(validate_destination(&std::env::temp_dir()).is_err());
         assert!(validate_destination(Path::new("relative")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
+    fn local_torrent_and_magnet() {
+        let root = PathBuf::from(std::env::var_os("FLUXODM_FIXTURE_ROOT").unwrap());
+        for (source, dest) in [
+            (
+                root.join("fixture.torrent").to_string_lossy().into_owned(),
+                root.join("download-torrent"),
+            ),
+            (
+                std::fs::read_to_string(root.join("magnet.txt")).unwrap(),
+                root.join("download-magnet"),
+            ),
+        ] {
+            let mut worker = Worker::prepare(source, dest.clone()).unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(150);
+            let mut complete = false;
+            while std::time::Instant::now() < deadline {
+                match worker.events.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Event::Prepared(files)) => {
+                        assert_eq!(files.len(), 2);
+                        worker.send(Command::Start {
+                            files: vec![0, 1],
+                            down: 0,
+                            up: 262144,
+                        });
+                    }
+                    Ok(Event::Stats { complete: true, .. }) => {
+                        complete = true;
+                        break;
+                    }
+                    Ok(Event::Error(e)) => panic!("{e}"),
+                    Ok(Event::Stopped) => panic!("worker stopped prematurely"),
+                    _ => {}
+                }
+            }
+            worker.stop();
+            worker.join();
+            assert!(complete, "transfer did not complete");
+            for name in ["primeiro.bin", "segundo.bin"] {
+                let expected = std::fs::read(root.join("seed").join(name)).unwrap();
+                let actual = std::fs::read(dest.join(name)).unwrap();
+                assert_eq!(actual, expected, "{name}");
+            }
+        }
     }
 }

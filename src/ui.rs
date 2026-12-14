@@ -93,6 +93,10 @@ struct App {
     closing: bool,
 }
 static mut APP: *mut App = null_mut();
+// Tracks only our automatic suggestion; user-edited filenames stay untouched.
+thread_local! {
+    static SUGGESTED_DESTINATION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
 fn status(d: &Download) -> String {
     match d.status {
         Status::Running => {
@@ -551,12 +555,20 @@ unsafe fn update_list() {
     }
 }
 unsafe fn create_main() {
-    let h = window("FluxoDM v0.0.2 — HTTP/HTTPS", 1160, 720, null_mut(), true);
+    let h = window(
+        "FluxoDM v0.0.3 — HTTP/HTTPS + Torrent",
+        1160,
+        720,
+        null_mut(),
+        true,
+    );
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
         button(h, s, 100 + i as i32, [8 + i as i32 * 82, 4, 80, 66]);
     }
+    // Acesso direto sem alterar os IDs dos botões existentes.
+    button(h, "Magnet", 150, [8 + 11 * 82, 4, 80, 66]);
     label(h, "Categorias", 10, [12, 79, 160, 22]);
     (*APP).tree = ctrl(
         h,
@@ -957,6 +969,7 @@ unsafe fn open_confirm() {
         false,
     );
     (*APP).confirm = h;
+    SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = None);
     label(h, "URL", 300, [20, 22, 94, 24]);
     edit(
         h,
@@ -964,6 +977,8 @@ unsafe fn open_confirm() {
         301,
         [115, 18, 545, 28],
     );
+    // Sugere um nome seguro ao colar URL, mas não altera escolhas manuais.
+    SendMessageW(item(h, 301), 0xc5, 32768, 0);
     label(h, "Categoria", 302, [20, 63, 94, 24]);
     let combo = ctrl(
         h,
@@ -986,6 +1001,9 @@ unsafe fn open_confirm() {
         306,
         [115, 100, 545, 28],
     );
+    if let Some(url) = startup_argument("--url") {
+        update_suggested_destination(h, &url);
+    }
     checkbox(
         h,
         "Relembrar este caminho para a categoria",
@@ -1012,6 +1030,11 @@ unsafe fn open_confirm() {
 unsafe fn accept_download(start: bool) {
     let h = (*APP).confirm;
     let url = get_text(item(h, 301));
+    if url.trim_start().starts_with("magnet:") {
+        close_window(h);
+        open_torrent_with_source(&url);
+        return;
+    }
     let destination = get_text(item(h, 306));
     if url.trim().is_empty() || destination.trim().is_empty() {
         MessageBoxW(
@@ -1340,6 +1363,34 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
     let old = SelectObject(dc, p);
     let brush = SelectObject(dc, GetStockObject(5));
     match id {
+        150 => {
+            // Ímã em ferradura, desenhado em GDI sem recursos externos.
+            stroke(
+                dc,
+                &[
+                    (sx + n(3), sy + n(6)),
+                    (sx + n(3), sy + n(20)),
+                    (sx + n(7), sy + n(25)),
+                    (sx + n(20), sy + n(25)),
+                    (sx + n(25), sy + n(20)),
+                    (sx + n(25), sy + n(6)),
+                ],
+                c,
+                n(3),
+            );
+            stroke(
+                dc,
+                &[(sx + n(3), sy + n(6)), (sx + n(9), sy + n(6))],
+                c,
+                n(4),
+            );
+            stroke(
+                dc,
+                &[(sx + n(19), sy + n(6)), (sx + n(25), sy + n(6))],
+                c,
+                n(4),
+            );
+        }
         100 => {
             stroke(dc, &[(sx + n(13), sy), (sx + n(13), sy + n(26))], c, n(2));
             stroke(dc, &[(sx, sy + n(13)), (sx + n(26), sy + n(13))], c, n(2));
@@ -1524,13 +1575,13 @@ unsafe fn draw_button(d: &DrawItem) {
     fill(
         d.dc,
         d.rect,
-        if d.ctl_id >= 100 && d.ctl_id <= 110 && !pressed && HOT != d.hwnd {
+        if ((100..=110).contains(&d.ctl_id) || d.ctl_id == 150) && !pressed && HOT != d.hwnd {
             bg
         } else {
             color
         },
     );
-    if !(100..=110).contains(&d.ctl_id) {
+    if !(100..=110).contains(&d.ctl_id) && d.ctl_id != 150 {
         frame(
             d.dc,
             d.rect,
@@ -1542,7 +1593,7 @@ unsafe fn draw_button(d: &DrawItem) {
         );
     }
     let text = get_text(d.hwnd);
-    if (100..=110).contains(&d.ctl_id) {
+    if (100..=110).contains(&d.ctl_id) || d.ctl_id == 150 {
         icon(d.dc, parent, d.ctl_id, 26, 6, disabled);
         let mut r = d.rect;
         r.top = sc(parent, 43);
@@ -1958,7 +2009,13 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             1
         }
         0x111 => {
-            command(h, (w & 0xffff) as i32, (w >> 16) as u32);
+            let id = (w & 0xffff) as i32;
+            let code = (w >> 16) as u32;
+            if h == (*APP).confirm && id == 301 && code == 0x300 {
+                let url = get_text(item(h, 301));
+                update_suggested_destination(h, &url);
+            }
+            command(h, id, code);
             0
         }
         0x4e => notify(l),
@@ -2438,6 +2495,123 @@ fn default_destination() -> String {
         .to_string_lossy()
         .into_owned()
 }
+// Filename suggested from the URL path only. Server headers and redirect handling
+// require a separate WinHTTP metadata step (not assumed here).
+fn suggested_http_filename(url: &str) -> Option<String> {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return None;
+    }
+    let authority_path = u.split_once("://")?.1;
+    let (authority, path) = authority_path.split_once('/')?;
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+        return None;
+    }
+    let leaf = path.split(['?', '#']).next()?.rsplit('/').next()?;
+    if leaf.is_empty() || leaf.len() > 240 {
+        return None;
+    }
+    let bytes = leaf.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = bytes.get(i + 1)?.to_ascii_lowercase();
+            let lo = bytes.get(i + 2)?.to_ascii_lowercase();
+            let hex = |b: u8| -> Option<u8> {
+                match b {
+                    b'0'..=b'9' => Some(b - b'0'),
+                    b'a'..=b'f' => Some(b - b'a' + 10),
+                    _ => None,
+                }
+            };
+            decoded.push(hex(hi)? * 16 + hex(lo)?);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let name = String::from_utf8(decoded).ok()?;
+    if crate::torrent::validate_component(&name).is_err() {
+        return None;
+    }
+    Some(name)
+}
+unsafe fn update_suggested_destination(h: Hwnd, url: &str) {
+    if startup_argument("--output").is_some() {
+        return;
+    }
+    let Some(name) = suggested_http_filename(url) else {
+        return;
+    };
+    let current = get_text(item(h, 306));
+    let current_path = std::path::Path::new(&current);
+    let current_name = current_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let is_generated = current_name.starts_with("download-") && current_name.ends_with(".bin");
+    let is_folder = current.ends_with(['\\', '/']);
+    let is_suggested = SUGGESTED_DESTINATION.with(|s| s.borrow().as_deref() == Some(&current));
+    if !is_generated && !is_folder && !is_suggested {
+        return; // honor user changes
+    }
+    let folder = if is_folder {
+        PathBuf::from(&current)
+    } else {
+        current_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new(""))
+            .to_path_buf()
+    };
+    if folder.is_dir() {
+        let candidate = folder.join(name);
+        if !candidate.exists() {
+            let mut part = candidate.as_os_str().to_os_string();
+            part.push(".part");
+            if !std::path::Path::new(&part).exists() {
+                let suggestion = candidate.to_string_lossy().into_owned();
+                set_text(item(h, 306), &suggestion);
+                SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = Some(suggestion));
+            }
+        }
+    }
+}
+#[cfg(test)]
+mod filename_tests {
+    use super::suggested_http_filename;
+    #[test]
+    fn extracts_http_filename_without_query() {
+        assert_eq!(
+            suggested_http_filename("https://example.org/ubuntu%2026.iso?token=abc"),
+            Some("ubuntu 26.iso".to_owned())
+        );
+        assert_eq!(
+            suggested_http_filename("https://example.org/releases/Windows11.iso?t=123"),
+            Some("Windows11.iso".to_owned())
+        );
+        assert_eq!(
+            suggested_http_filename("http://example.org/path/a.zip#fragment"),
+            Some("a.zip".to_owned())
+        );
+    }
+    #[test]
+    fn rejects_unsafe_filename_and_credentials() {
+        for url in [
+            "magnet:?xt=urn:btih:abc",
+            "https://example.org/",
+            "https://example.org/a%2Fb.iso",
+            "https://example.org/CON.txt",
+            "https://example.org/%2e%2e",
+            "https://user@example.org/file.bin",
+            "https://example.org/abc%00.pdf",
+            "https://example.org/a%XY.txt",
+        ] {
+            assert!(suggested_http_filename(url).is_none(), "{url}");
+        }
+    }
+}
 unsafe fn valid_new_download(h: Hwnd, url: &str, path: &str) -> bool {
     let p = PathBuf::from(path);
     let mut part = p.as_os_str().to_os_string();
@@ -2445,7 +2619,7 @@ unsafe fn valid_new_download(h: Hwnd, url: &str, path: &str) -> bool {
     let error = if !(url.starts_with("https://") || url.starts_with("http://"))
         || url.chars().any(|c| c.is_control())
     {
-        Some("Informe uma URL HTTP ou HTTPS válida. Torrents e magnet entram na próxima etapa.")
+        Some("Informe uma URL HTTP ou HTTPS válida. Use o botão Magnet para torrents.")
     } else if !p.is_absolute() || p.file_name().is_none() || !p.parent().is_some_and(|p| p.is_dir())
     {
         Some("Use um caminho completo, com nome de arquivo, dentro de uma pasta existente.")

@@ -1,4 +1,11 @@
 // Included in ui.rs to reuse the native control/theme helpers.
+unsafe fn open_torrent_with_source(source: &str) {
+    open_torrent();
+    let h = (*APP).torrent_window;
+    if !h.is_null() && (*APP).torrent_worker.is_none() {
+        set_text(item(h, 701), source.trim());
+    }
+}
 unsafe fn open_torrent() {
     if (*APP).closing {return;}
     if !(*APP).torrent_window.is_null() {ShowWindow((*APP).torrent_window,5); return;}
