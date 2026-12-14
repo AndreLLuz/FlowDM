@@ -565,7 +565,7 @@ unsafe fn update_list() {
 }
 unsafe fn create_main() {
     let h = window(
-        "FluxoDM v0.0.3 — HTTP/HTTPS + Torrent",
+        "FluxoDM v0.0.4 — HTTP/HTTPS segmentado + Torrent",
         1160,
         720,
         null_mut(),
@@ -605,7 +605,7 @@ unsafe fn create_main() {
     );
     label(
         h,
-        "HTTP/HTTPS • conexão única • dados locais desta sessão",
+        "HTTP/HTTPS • até 8 conexões por arquivo • transferências locais",
         13,
         [8, 690, 1000, 24],
     );
@@ -651,7 +651,7 @@ unsafe fn open_progress() {
         return;
     }
     let h = window(
-        "FluxoDM — Progresso demonstrativo",
+        "FluxoDM — Progresso",
         820,
         if (*APP).details { 690 } else { 375 },
         (*APP).main,
@@ -894,11 +894,13 @@ unsafe fn update_progress() {
         (
             235,
             if d.real {
-                "HTTP/HTTPS • 1 conexão real • parcial preservado ao interromper"
+                format!(
+                    "HTTP/HTTPS • {} conexão(ões) real(is) • parcial preservado ao interromper",
+                    d.segment_lengths.iter().filter(|&&n| n > 0).count().max(1)
+                )
             } else {
-                "DEMONSTRAÇÃO • dados simulados"
-            }
-            .into(),
+                "DEMONSTRAÇÃO • dados simulados".into()
+            },
         ),
     ] {
         set_text(item(h, id), &text);
@@ -925,7 +927,15 @@ unsafe fn update_progress() {
         ),
     );
     for i in 0..20 {
-        let used = i < if d.real { 1 } else { 8 };
+        let used = i < if d.real {
+            d.segment_lengths
+                .iter()
+                .filter(|&&len| len > 0)
+                .count()
+                .max(1)
+        } else {
+            8
+        };
         cell(
             (*APP).connections,
             i,
@@ -937,13 +947,25 @@ unsafe fn update_progress() {
             },
             false,
         );
-        cell(
-            (*APP).connections,
-            i,
-            2,
-            if used { &state } else { "" },
-            false,
-        );
+        let details = if used && d.real {
+            let length = d.segment_lengths[i];
+            if length == 0 {
+                state.clone()
+            } else {
+                let start: u64 = d.segment_lengths[..i].iter().sum();
+                format!(
+                    "Início: {} • {:.1}% • {}",
+                    size(start),
+                    100.0 * d.parts[i] as f64 / length as f64,
+                    state
+                )
+            }
+        } else if used {
+            state.clone()
+        } else {
+            String::new()
+        };
+        cell((*APP).connections, i, 2, &details, false);
     }
 }
 unsafe fn close_window(h: Hwnd) {
@@ -1516,13 +1538,17 @@ unsafe fn paint(h: Hwnd) {
             if (*APP).details {
                 let map = boxr(h, 20, 394, 780, 10);
                 fill(dc, map, 0xe6e6e6);
-                for i in 0..if d.real { 1 } else { 8 } {
-                    let x = if d.real { 21 } else { 21 + i as i32 * 97 };
-                    let w = if d.real {
-                        (778.0 * d.fraction().clamp(0.0, 1.0)) as i32
-                    } else {
-                        (96.0 * d.parts[i] as f64 / d.bound(i).max(1) as f64) as i32
-                    };
+                let count = if d.real {
+                    d.segment_lengths.iter().filter(|&&n| n > 0).count().max(1)
+                } else {
+                    8
+                };
+                for i in 0..count {
+                    let slot = 778 / count as i32;
+                    let x = 21 + i as i32 * slot;
+                    let w = ((slot - 1) as f64
+                        * (d.parts[i] as f64 / d.bound(i).max(1) as f64).clamp(0.0, 1.0))
+                        as i32;
                     for y in 0..8 {
                         fill(
                             dc,
@@ -1676,7 +1702,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.3\nHTTP/HTTPS e Torrent/Magnet experimentais.\nRetomada HTTP exige ETag forte.\nExtensão, persistência e múltiplos torrents ainda pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.4\nHTTP/HTTPS com até 8 conexões reais por arquivo.\nRetomada HTTP exige ETag forte e tamanho conhecido.\nTorrent/Magnet experimental. Extensão, persistência e múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -2610,8 +2636,14 @@ unsafe fn poll_real() {
                 };
                 let d = &mut (&mut (*APP).downloads)[idx];
                 match event {
-                    Event::Snapshot { bytes, total } => {
-                        d.parts[0] = bytes;
+                    Event::Snapshot {
+                        bytes,
+                        total,
+                        segments,
+                        segment_lengths,
+                    } => {
+                        d.parts = segments;
+                        d.segment_lengths = segment_lengths;
                         d.total = total.unwrap_or(0);
                         d.total_known = total.is_some();
                         let elapsed = job.last_time.elapsed().as_secs_f64();
@@ -2627,7 +2659,7 @@ unsafe fn poll_real() {
                         d.actual_rate = 0;
                         match result {
                             Ok(outcome) => {
-                                d.parts[0] = state.bytes;
+                                (d.parts, d.segment_lengths) = state.segment_snapshot();
                                 d.total = state.total.unwrap_or(state.bytes);
                                 d.total_known =
                                     state.total.is_some() || outcome == TransferOutcome::Completed;
@@ -2640,7 +2672,7 @@ unsafe fn poll_real() {
                                 job.state = Some(state);
                             }
                             Err(e) => {
-                                d.parts[0] = state.bytes;
+                                (d.parts, d.segment_lengths) = state.segment_snapshot();
                                 d.total = state.total.unwrap_or(0);
                                 d.total_known = state.total.is_some();
                                 d.resumable = state.validator.is_some() && state.total.is_some();

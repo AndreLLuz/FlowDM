@@ -1,5 +1,5 @@
 //! UI independent worker wrapper for a single transport transfer.
-use crate::transport::{run_transfer_into, TransferControl, TransferOutcome, TransferState};
+use crate::transport::{run_transfer_auto_into, TransferControl, TransferOutcome, TransferState};
 use std::{
     io,
     path::Path,
@@ -15,6 +15,8 @@ pub enum Event {
     Snapshot {
         bytes: u64,
         total: Option<u64>,
+        segments: [u64; 8],
+        segment_lengths: [u64; 8],
     },
     Finished {
         result: io::Result<TransferOutcome>,
@@ -61,12 +63,22 @@ fn run_worker(
     tx: Sender<Event>,
 ) {
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-    let result = run_transfer_into(&url, &mut state, control, |bytes, total| {
-        if last.elapsed() >= std::time::Duration::from_millis(100) {
-            let _ = tx.send(Event::Snapshot { bytes, total });
-            last = std::time::Instant::now();
-        }
-    });
+    let result = run_transfer_auto_into(
+        &url,
+        &mut state,
+        control,
+        |bytes, total, segments, segment_lengths| {
+            if last.elapsed() >= std::time::Duration::from_millis(100) {
+                let _ = tx.send(Event::Snapshot {
+                    bytes,
+                    total,
+                    segments,
+                    segment_lengths,
+                });
+                last = std::time::Instant::now();
+            }
+        },
+    );
     let _ = tx.send(Event::Finished { result, state });
 }
 

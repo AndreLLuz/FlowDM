@@ -4,12 +4,12 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
     mem::{size_of, zeroed},
-    os::windows::fs::OpenOptionsExt,
+    os::windows::fs::{FileExt, OpenOptionsExt},
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -235,6 +235,7 @@ pub struct TransferState {
     pub bytes: u64,
     pub total: Option<u64>,
     pub validator: Option<String>,
+    segments: Option<Vec<SegmentProgress>>,
     destination: PathBuf,
     part: PathBuf,
     file: Option<File>,
@@ -253,6 +254,7 @@ impl TransferState {
             bytes: 0,
             total: None,
             validator: None,
+            segments: None,
             destination: destination.to_owned(),
             part,
             file: Some(file),
@@ -276,6 +278,7 @@ pub struct TransferControl {
     paused: AtomicBool,
     cancelled: AtomicBool,
     rate_limit: AtomicU64,
+    rate_schedule: Mutex<Option<Instant>>,
 }
 impl TransferControl {
     pub fn new() -> Self {
@@ -290,6 +293,7 @@ impl TransferControl {
     pub fn set_rate_limit(&self, bytes_per_second: Option<u64>) {
         self.rate_limit
             .store(bytes_per_second.unwrap_or(0), Ordering::Release);
+        *self.rate_schedule.lock().unwrap() = None;
     }
     fn stopped(&self) -> Option<TransferOutcome> {
         if self.cancelled.load(Ordering::Acquire) {
@@ -352,7 +356,7 @@ pub fn run_transfer_into(
     let url = parse_url(url)?;
     unsafe {
         let session = Internet::new(WinHttpOpen(
-            wide("FluxoDM/0.0.3").as_ptr(),
+            wide(concat!("FluxoDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
             4,
             null(),
             null(),
@@ -512,6 +516,28 @@ pub fn run_transfer_into(
         Ok(TransferOutcome::Completed)
     }
 }
+/// Split a known-length download into balanced, disjoint inclusive byte ranges.
+/// Unknown-length downloads must use the original streaming transport.
+pub fn plan_segments(total: u64, requested: usize) -> io::Result<Vec<(u64, u64)>> {
+    if total == 0 || !(1..=20).contains(&requested) {
+        return Err(invalid("Quantidade de conexoes ou tamanho invalido."));
+    }
+    let count = requested.min(usize::try_from(total).unwrap_or(usize::MAX));
+    let base = total / count as u64;
+    let extra = total % count as u64;
+    let mut ranges = Vec::with_capacity(count);
+    let mut start = 0u64;
+    for index in 0..count {
+        let size = base + u64::from((index as u64) < extra);
+        let end = start + size - 1;
+        ranges.push((start, end));
+        start = end + 1;
+    }
+    debug_assert_eq!(start, total);
+    Ok(ranges)
+}
+include!("transport_segmented.rs");
+
 fn parse_content_range(s: &str) -> io::Result<(u64, u64, u64)> {
     let v = s
         .strip_prefix("bytes ")
@@ -560,7 +586,7 @@ pub fn download(
     let temporary = std::path::PathBuf::from(temporary);
     unsafe {
         let session = Internet::new(WinHttpOpen(
-            wide("FluxoDM/0.0.3").as_ptr(),
+            wide(concat!("FluxoDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
             4,
             null(),
             null(),
@@ -742,6 +768,26 @@ mod tests {
             String::from_utf16_lossy(&u.path[..u.path.len() - 1]),
             "/file?q=1"
         );
+    }
+    #[test]
+    fn segment_planner_covers_all_bytes_without_overlap() {
+        for total in [1, 2, 3, 7, 20, 21, 1_048_577, u64::MAX] {
+            for count in 1..=20 {
+                let ranges = plan_segments(total, count).unwrap();
+                assert_eq!(ranges.len(), (count as u64).min(total) as usize);
+                assert_eq!(ranges.first().unwrap().0, 0);
+                assert_eq!(ranges.last().unwrap().1, total - 1);
+                for (i, &(start, end)) in ranges.iter().enumerate() {
+                    assert!(start <= end);
+                    if i > 0 {
+                        assert_eq!(ranges[i - 1].1.checked_add(1), Some(start));
+                    }
+                }
+            }
+        }
+        assert!(plan_segments(0, 8).is_err());
+        assert!(plan_segments(42, 0).is_err());
+        assert!(plan_segments(42, 21).is_err());
     }
     #[test]
     fn saves_exact_body_and_reports_progress() {

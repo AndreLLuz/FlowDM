@@ -38,3 +38,16 @@ Não constitui versão funcional de gerenciador de downloads. A avaliação visu
 - Corrigida a utilização das cores do tema escuro para a lista de arquivos dos torrents.
 - Mensagem Sobre e identificador do transporte atualizados para a versão 0.0.3.
 - Limitações e avisos de dependências de terceiros documentados; não há suporte a múltiplos torrents nem extensão de navegador nesta versão.
+
+## 0.0.4 — 14/12/2026 — HTTP/HTTPS segmentado real
+
+- Novo motor de download com até oito conexões HTTP/HTTPS simultâneas para o mesmo arquivo, com faixas `Range` independentes.
+- Teste inicial `Range: bytes=0-0` sem gravar bytes; só segmenta com `206`, `Content-Range` coerente, tamanho conhecido, ETag forte e codificação identidade.
+- Servidores que ignoram Range e respondem `200` utilizam a própria resposta inicial em uma única conexão, sem baixar o arquivo duas vezes.
+- Escrita concorrente em offsets explícitos (`seek_write`) do `.part` reservado, sem mistura de blocos; publicação por link exclusivo sem sobrescrever destino existente.
+- Pausa, retomada e cancelamento individual com contadores independentes para cada faixa; retomada segura dentro da sessão atual.
+- Limitador compartilhado por todas as faixas do mesmo arquivo; atualização das oito primeiras linhas de conexões e do mapa visual com progresso verdadeiro.
+- Novos testes com servidor local: montagem exata de oito intervalos, pausa/retomada, rejeição de ETag divergente e proteção contra sobrescrita durante a publicação.
+- Torrent/Magnet permanece experimental e isolado, sem mudanças funcionais; extensão de navegador e persistência ficam para versões seguintes.
+
+Limitações conhecidas: o número de conexões ainda não é configurável pela interface, o estado não sobrevive ao encerramento do aplicativo, não há download via redirecionamentos ou `Content-Disposition` e permanece necessária uma auditoria de dependências para distribuição geral.

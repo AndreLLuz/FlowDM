@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.3 — versão experimental
+﻿# FluxoDM 0.0.4 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -17,12 +17,14 @@ O resultado padrão estará em `target\release\fluxodm.exe`. Os executáveis nã
 1. Use **Adicionar** ou **Ctrl+N**.
 2. Informe uma URL HTTP/HTTPS direta e selecione um caminho absoluto de arquivo em pasta existente.
 3. O nome é sugerido a partir da parte final da URL, inclusive com decodificação de caracteres percent-encoded, desde que seja seguro para Windows; pode ser editado manualmente.
-4. Inicie o download. A janela acompanha bytes recebidos, velocidade, estado e progresso real.
+4. Inicie o download. A janela acompanha bytes recebidos, velocidade, estado e progresso real por conexão quando houver segmentação.
 5. Pausa, continuação, cancelamento e limite de velocidade são operacionais. O arquivo temporário `.part` é preservado quando aplicável.
 
-A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. Não sobrescreve arquivo de destino nem `.part` preexistentes.
+**Novidade 0.0.4:** arquivos HTTP/HTTPS elegíveis são transferidos com **até 8 conexões simultâneas por arquivo**, usando solicitações `Range` de bytes disjuntos; a janela exibe o progresso individual real de cada conexão. O servidor precisa responder ao teste com `206`, `Content-Range` exato, tamanho conhecido, codificação identidade e ETag forte. Se ignorar `Range` e responder `200`, o FluxoDM consome essa mesma resposta em uma conexão, sem download duplicado.
 
-**Limitações HTTP:** transferência de uma conexão por arquivo; sem recuperação após encerrar o aplicativo; redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome de arquivo útil exigem caminho manual. O download real não utiliza as 20 conexões ilustrativas da janela.
+A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento **durante a sessão atual**, de modo que a retomada não repete segmentos já finalizados. Não sobrescreve arquivo de destino nem `.part` preexistentes.
+
+**Limitações HTTP:** máximo de 8 conexões reais por arquivo nesta versão; conexões 9–20 exibidas apenas como espaço reservado. Não há escolha manual da quantidade de conexões. Sem recuperação após encerrar o aplicativo (estado de segmentos é mantido somente em memória); redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
 
 ## Torrent / Magnet (experimental)
 
@@ -44,7 +46,7 @@ cargo test --locked --offline
 cargo build --release --locked --offline
 ```
 
-O teste de integração `local_torrent_and_magnet` é ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.3.md`.
+Os novos testes HTTP de segmentos executam em loopback automaticamente, incluindo montagem exata do arquivo, pausa/retomada por segmento, ETag divergente e proteção de destino. O teste `local_torrent_and_magnet` permanece ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.4.md`.
 
 ## Segurança e distribuição
 
@@ -56,10 +58,10 @@ Não há instalação silenciosa, registro automático de links magnet, associa�
 
 - `src/ui.rs`, `src/ui_torrent.rs`, `src/win32.rs`: interface nativa Windows.
 - `src/category_icons.rs`, `src/toolbar_icons.rs`, `assets/toolbar/`: recursos gráficos próprios.
-- `src/transport.rs`: transporte HTTP/HTTPS e arquivos parciais.
+- `src/transport.rs`, `src/transport_segmented.rs`: transporte HTTP/HTTPS, segmentos simultâneos e arquivos parciais; `src/transport_segmented_tests.rs`: testes em servidor HTTP local.
 - `src/engine.rs`, `src/model.rs`: worker e estados.
 - `src/torrent.rs`: worker BitTorrent, metadados, seleção e progresso.
 - `src/bin/`: utilitário HTTP e fixture local torrent.
 - `docs/`: comparações e relatórios de testes.
 
-Próxima etapa **0.0.4**: integração de torrents na lista principal, várias transferências concorrentes, progresso de peers/seeds e posteriormente extensão Brave/Chrome/Edge.
+Próxima etapa proposta **0.0.5**: persistência/recuperação após reiniciar o programa; em seguida filas/agendamento, extensão para Brave/Chrome/Edge e integração completa de múltiplos torrents. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.

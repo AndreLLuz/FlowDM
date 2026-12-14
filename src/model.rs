@@ -23,6 +23,7 @@ pub struct Download {
     pub description: String,
     pub total: u64,
     pub parts: [u64; 8],
+    pub segment_lengths: [u64; 8],
     pub status: Status,
     pub limit: Option<u64>,
 }
@@ -43,11 +44,15 @@ impl Download {
             description: "Dados simulados — nenhum arquivo será baixado".into(),
             total,
             parts: std::array::from_fn(|i| ((total / 8) as f64 * (0.42 + i as f64 * 0.025)) as u64),
+            segment_lengths: [0; 8],
             status: Status::Paused,
             limit: None,
         }
     }
     pub fn bound(&self, i: usize) -> u64 {
+        if self.real {
+            return self.segment_lengths[i];
+        }
         self.total / 8 + if i == 7 { self.total % 8 } else { 0 }
     }
     pub fn downloaded(&self) -> u64 {

@@ -1,0 +1,244 @@
+#[cfg(test)]
+mod segmented_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+        sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            Arc, Mutex,
+        },
+        thread::{self, JoinHandle},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    };
+    #[derive(Clone, Copy)]
+    enum Mode {
+        Normal,
+        InvalidEtag,
+    }
+    struct Fixture {
+        url: String,
+        requests: Arc<Mutex<Vec<(u64, u64)>>>,
+        stop: Arc<AtomicBool>,
+        server: Option<JoinHandle<()>>,
+    }
+    impl Fixture {
+        fn start(body: Vec<u8>, mode: Mode, slow: bool) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let url = format!("http://{}/fixture.bin", listener.local_addr().unwrap());
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_clone = Arc::clone(&stop);
+            let log = Arc::clone(&requests);
+            let body = Arc::new(body);
+            let server = thread::spawn(move || {
+                let mut handles = Vec::new();
+                while !stop_clone.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok((socket, _)) => {
+                            let data = Arc::clone(&body);
+                            let log = Arc::clone(&log);
+                            handles.push(thread::spawn(move || {
+                                respond(socket, &data, &log, mode, slow)
+                            }));
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(e) => panic!("listener failure: {e}"),
+                    }
+                }
+                for handle in handles {
+                    handle.join().unwrap();
+                }
+            });
+            Self { url, requests, stop, server: Some(server) }
+        }
+        fn request_count(&self) -> usize {
+            self.requests.lock().unwrap().len()
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            if let Some(server) = self.server.take() {
+                server.join().unwrap();
+            }
+        }
+    }
+    fn respond(
+        mut stream: TcpStream,
+        body: &[u8],
+        log: &Arc<Mutex<Vec<(u64, u64)>>>,
+        mode: Mode,
+        slow: bool,
+    ) {
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut req = Vec::new();
+        let mut byte = [0u8];
+        while !req.ends_with(b"\r\n\r\n") {
+            if req.len() > 8192 || stream.read_exact(&mut byte).is_err() {
+                return;
+            }
+            req.push(byte[0]);
+        }
+        let request = String::from_utf8(req).unwrap();
+        let range = request.lines()
+            .find_map(|line| line.to_ascii_lowercase()
+                .strip_prefix("range: bytes=").map(str::to_owned));
+        let Some(range) = range else { return };
+        let Some((start, end)) = range.split_once('-') else { return };
+        let Ok(start) = start.parse::<u64>() else { return };
+        let Ok(end) = end.parse::<u64>() else { return };
+        if end >= body.len() as u64 || end < start {
+            return;
+        }
+        log.lock().unwrap().push((start, end));
+        let etag = if matches!(mode, Mode::InvalidEtag) && (start, end) != (0, 0) {
+            "\"changed\""
+        } else {
+            "\"fixture-v1\""
+        };
+        let len = end - start + 1;
+        let response = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {len}\r\nETag: {etag}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        if stream.write_all(response.as_bytes()).is_err() {
+            return;
+        }
+        for chunk in body[start as usize..=end as usize].chunks(4096) {
+            if stream.write_all(chunk).is_err() {
+                return;
+            }
+            if slow {
+                thread::sleep(Duration::from_millis(3));
+            }
+        }
+    }
+    fn destination() -> PathBuf {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "fluxodm-segments-{}-{unique}", std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        directory.join("actual.bin")
+    }
+    fn cleanup(path: &Path) {
+        if path.exists() {
+            fs::remove_file(path).unwrap();
+        }
+        let part = part_path(path);
+        if part.exists() {
+            fs::remove_file(part).unwrap();
+        }
+        fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
+    fn body(n: usize) -> Vec<u8> {
+        (0..n).map(|i| ((i * 71 + 13) % 251) as u8).collect()
+    }
+    #[test]
+    fn downloads_eight_http_ranges_and_reassembles_exact_file() {
+        let expected = body(1_048_576);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut saw_eight = false;
+        let result = run_transfer_auto_into(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            |_, total, _, limits| {
+                assert_eq!(total, Some(1_048_576));
+                if limits.iter().filter(|&&length| length > 0).count() == 8 {
+                    saw_eight = true;
+                }
+            }
+        ).unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert!(saw_eight);
+        assert_eq!(state.bytes, expected.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        assert_eq!(fixture.request_count(), 9); // one probe + eight ranges
+        assert!(!part_path(&dest).exists());
+        cleanup(&dest);
+    }
+    #[test]
+    fn pauses_and_resumes_individual_http_ranges() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        let downloaded = Arc::new(AtomicU64::new(0));
+        let stopper = {
+            let control = Arc::clone(&control);
+            let downloaded = Arc::clone(&downloaded);
+            thread::spawn(move || {
+                let start = Instant::now();
+                while downloaded.load(Ordering::Acquire) == 0
+                    && start.elapsed() < Duration::from_secs(5)
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                control.pause();
+            })
+        };
+        let outcome = run_transfer_auto_into(
+            &fixture.url, &mut state, control,
+            |bytes, _, _, _| {
+                downloaded.store(bytes, Ordering::Release);
+            }
+        ).unwrap();
+        stopper.join().unwrap();
+        assert_eq!(outcome, TransferOutcome::Paused);
+        assert!(state.bytes > 0 && state.bytes < expected.len() as u64);
+        assert!(part_path(&dest).exists());
+        assert!(!dest.exists());
+        let outcome = run_transfer_auto_into(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        assert!(fixture.request_count() > 9);
+        cleanup(&dest);
+    }
+    #[test]
+    fn segmented_publish_never_replaces_existing_destination() {
+        let fixture = Fixture::start(body(524_288), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut injected = false;
+        let result = run_transfer_auto_into(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            |bytes, _, _, _| {
+                if bytes > 0 && !injected {
+                    fs::write(&dest, b"keep original").unwrap();
+                    injected = true;
+                }
+            }
+        );
+        assert!(injected);
+        assert!(result.is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"keep original");
+        assert!(part_path(&dest).exists());
+        drop(state);
+        cleanup(&dest);
+    }
+    #[test]
+    fn etag_mismatch_does_not_publish_segmented_download() {
+        let expected = body(524_288);
+        let fixture = Fixture::start(expected, Mode::InvalidEtag, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let result = run_transfer_auto_into(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            |_, _, _, _| {},
+        );
+        assert!(result.is_err());
+        assert!(!dest.exists());
+        assert!(part_path(&dest).exists());
+        drop(state); // release the exclusive .part handle before cleanup
+        cleanup(&dest);
+    }
+}
