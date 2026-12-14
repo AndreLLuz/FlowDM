@@ -565,10 +565,10 @@ unsafe fn create_main() {
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
-        button(h, s, 100 + i as i32, [8 + i as i32 * 82, 4, 80, 66]);
+        let slot = if i == 0 { 0 } else { i + 1 };
+        button(h, s, 100 + i as i32, [8 + slot as i32 * 82, 4, 80, 66]);
     }
-    // Acesso direto sem alterar os IDs dos botões existentes.
-    button(h, "Magnet", 150, [8 + 11 * 82, 4, 80, 66]);
+    button(h, "Magnet", 150, [90, 4, 80, 66]);
     label(h, "Categorias", 10, [12, 79, 160, 22]);
     (*APP).tree = ctrl(
         h,
@@ -1534,13 +1534,37 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
             }
         }
         _ => {
-            Ellipse(dc, sx + n(3), sy + n(3), sx + n(25), sy + n(25));
-            stroke(
-                dc,
-                &[(sx + n(14), sy + n(4)), (sx + n(14), sy + n(24))],
-                c,
-                n(2),
-            );
+            // Sun (upper left), crescent (lower right), diagonal divider.
+            let line = |points: &[(i32, i32)]| {
+                let scaled: Vec<_> = points
+                    .iter()
+                    .map(|&(x, y)| (sx + n(x), sy + n(y)))
+                    .collect();
+                stroke(dc, &scaled, c, n(2));
+            };
+            line(&[(2, 25), (25, 2)]);
+            line(&[(4, 17), (2, 13), (2, 9), (5, 5), (9, 3), (13, 4), (17, 7)]);
+            for ray in [
+                [(1, 2), (3, 4)],
+                [(9, 0), (9, 2)],
+                [(0, 9), (2, 9)],
+                [(16, 1), (15, 3)],
+            ] {
+                line(&ray);
+            }
+            line(&[
+                (13, 22),
+                (16, 25),
+                (21, 26),
+                (25, 23),
+                (27, 18),
+                (26, 13),
+                (23, 10),
+                (23, 15),
+                (20, 19),
+                (16, 21),
+                (13, 22),
+            ]);
         }
     }
     SelectObject(dc, brush);
