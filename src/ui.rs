@@ -2200,7 +2200,9 @@ pub fn run() {
         }
         create_main();
         update_controls();
-        if startup_argument("--torrent").is_some() { open_torrent(); }
+        if startup_argument("--torrent").is_some() {
+            open_torrent();
+        }
         if startup_argument("--url").is_some() {
             open_confirm();
         }
