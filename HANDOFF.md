@@ -1,6 +1,6 @@
-# HANDOFF.md — FluxoDM 0.0.7 implementada e testada localmente; próxima 0.0.8 aguarda confirmação
+# HANDOFF.md — FluxoDM 0.0.7 concluída e validada nos 3 navegadores; próxima 0.0.8 aguarda autorização
 
-**Atualização:** 14/12/2026. Documento para CONTINUAR EM NOVO CHAT, pela integração Remote Desktop Commander.
+**Atualização:** 14/12/2026. Documento de continuidade pelo Remote Desktop Commander, neste chat até surgir lentidão; caso necessário, retomar em novo chat a partir daqui.
 
 ## 1. Proteção e identidade
 
@@ -11,11 +11,11 @@
 - **Nada de GitHub push sem autorização explícita**; **nenhum Release público antes da v1.0.0**. A origem remota continua com código anterior até o usuário autorizar backup.
 - Preservar ícones e identidade visual aprovados. O `assets/fluxodm.ico` original aparece na barra de título/tarefas; extensão recebeu PNGs extraídos dele.
 - **Não alterar** Defender, firewall, associações, protocolo magnet, políticas de navegador, permissões, inicialização ou Registro HKCU/HKLM sem autorização específica.
-- **Não iniciar v0.0.8** antes da confirmação explícita do usuário em novo chat.
+- **Não iniciar v0.0.8** antes da confirmação explícita do usuário. O usuário deseja continuar no chat atual até apresentar lentidão; nesse caso, transferir contexto por este HANDOFF.
 
 ## 2. Estado 0.0.7
 
-**Código e build completos para continuidade da prévia experimental.** A extensão e o host foram criados e testados por protocolo/IPC com janela real. **Não se instalou extensão no perfil usual nem se registrou Native Messaging no Windows**, pois isso depende da autorização específica do usuário. Por isso **não afirmar compatibilidade end-to-end certificada com os três navegadores** até testes com host efetivamente registrado.
+**Código, build e testes de integração ponta a ponta concluídos para a prévia experimental.** Após autorização expressa do usuário, o host Native Messaging foi registrado em HKCU para Brave, Chrome e Edge e seu manifesto conferido; o Google Chrome foi instalado pelo usuário. A extensão foi carregada nos navegadores reais por CDP **em perfis isolados de teste**, ID `pnbiigcecedndhbepnobijmgnkhifmag`, e as três integrações baixaram corretamente arquivos HTTP locais de 1024 bytes após confirmação pela janela Win32. **Não se instalou extensão permanentemente nos perfis habituais**, nem se auditou o software para distribuição.
 
 - `browser-extension/manifest.json` (Chromium MV3), `background.js`, `popup.html`, `popup.js`: menu de contexto **Baixar com FluxoDM**, opção de ativar/desativar, exceções por hostname, teste de conexão e envio manual. **Sem captura automática** na 0.0.7.
 - `browser-extension/icons/`: ícones PNG 16/32/48/128 extraídos do ICO original com `scripts/Extract-ExtensionIcons-v007.ps1`.
@@ -26,7 +26,7 @@
 - `src/ui_queues.rs`: título do agendador atualizado, sem alteração funcional do mecanismo da 0.0.6.
 - `Cargo.toml` e `Cargo.lock`: v0.0.7 com dependências diretas `serde_json` e `url` já disponíveis no cache offline.
 - `scripts/Prepare-NativeHost-v007.ps1`: prepara `native-host.json` em `target/release-v007/release/` com lista de IDs sem tocar HKCU. `scripts/Register-NativeHost-v007.ps1`: **não modifica Registro sem `-Register` ou `-Unregister` e confirmação de cada operação**.
-- Brave e Edge encontrados instalados; Chrome não localizado na máquina consultada.
+- Brave, Chrome e Edge encontrados instalados e aprovados nos testes reais isolados da 0.0.7. Registro HKCU ativo nas três chaves NativeMessagingHosts do FluxoDM, apontando para `target/release-v007/release/native-host.json`; Chrome instalado pelo usuário.
 
 ## 3. Estado anterior 0.0.6 preservado
 
@@ -40,8 +40,11 @@
 ## 4. Testes comprovados
 
 - `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target\release-v007`, `git diff --check`.
-- **79 testes Rust aprovados** (50 principais + 25 transporte/utilitário + 4 do novo Native Host). **1 fixture BitTorrent ignorada** intencionalmente.
+- **83 execuções de testes Rust aprovadas** em `cargo test` (54 no app, 25 no utilitário HTTP e 4 no host; os 4 casos do host também rodam no app, total de 79 casos distintos). **1 fixture BitTorrent ignorada** intencionalmente.
 - `node docs/testes/check-extension-v007.cjs`: PASS (Manifest V3, menu, desligamento, exceções, URL inválida e handshake).
+- `node docs/testes/check-browsers-v007.cjs`: PASS, extensão real MV3 carregada em Brave/Chrome/Edge por CDP em perfis isolados; ID `pnbiigcecedndhbepnobijmgnkhifmag` nos três.
+- `node docs/testes/check-browser-integration-v007.cjs`: **BROWSER_E2E PASS**, extensão real (popup), Native Messaging com HKCU registrado, GUI Win32 e servidor HTTP loopback reais. Em cada navegador: hello, URL inválida, chave off, exclusões, recusa de diálogo ocupado e confirmação de início seguida de download de 1024 bytes exatos. `check-browser-gui-v007.ps1` protege e automatiza a GUI de teste.
+- `scripts/Register-NativeHost-v007.ps1` executado por autorização explícita; manifesto `target/release-v007/release/native-host.json` gerado, três chaves HKCU conferidas. Nenhum perfil habitual recebeu instalação persistente da extensão.
 - `docs/testes/check-native-v007.ps1`: PASS (host real por STDIO binário, janela Win32 com app aberto e fechado, URL no diálogo, destino sugerido, bloqueio file:, recusa quando ocupado). Não alterou Registro nem perfil de navegador.
 - `docs/testes/check-default-folders-v007.ps1`: PASS (pastas e persistência).
 - `docs/testes/check-delete-v007.ps1`: PASS (Não e Sim da exclusão, sem apagar arquivos).
@@ -60,6 +63,7 @@ cargo check --locked --offline
 cargo test --locked --offline
 cargo build --release --locked --offline --target-dir target\release-v007
 node docs/testes/check-extension-v007.cjs
+node docs/testes/check-browser-integration-v007.cjs
 powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v007.ps1
 ```
 
@@ -71,14 +75,14 @@ Binários locais: `C:\Users\AndreLL\Documents\FluxoDM-Chat\target\release-v007\r
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-NativeHost-v007.ps1 -ExtensionIds '<ID-real-de-32-letras>'
 ```
 
-**Registrar HKCU é etapa SEPARADA, autorizável especificamente; NÃO executar por conta própria.** Consulte `README.md` para os scripts de registro/desregistro e a lista exata das chaves Brave, Chrome e Edge.
+**Registro HKCU da 0.0.7 já foi autorizado e executado**, usando `scripts/Register-NativeHost-v007.ps1`, para Brave, Chrome e Edge. NÃO desfazer ou mudar esse registro sem nova autorização; consulte `README.md` para caminhos exatos e para atualização de ID (se instalar a extensão num perfil habitual e ele diferir).
 
 ## 6. Limitações/riscos
 
 - Versão experimental: não declarar software pronto para uso público sem auditoria, testes Windows 10/11 em máquinas distintas, redes difíceis e navegador real.
 - No HTTP permanecem ausentes redirecionamentos 3xx, cookies/autenticação, `Content-Disposition`; alguns links protegidos e assinados falham. Host não envia cookies e não contorna restrições do navegador.
 - O fluxo de IPC `WM_COPYDATA` não autentica criptograficamente processos locais; valida entrada e pede confirmação do usuário.
-- Native Messaging exige que o usuário registre manifesto HKCU com os IDs da extensão. Não houve autorização para isso; compatibilidade real Brave/Chrome/Edge precisa ser verificada depois, e Chrome não estava instalado.
+- Native Messaging: registro HKCU foi expressamente autorizado e executado em Brave/Chrome/Edge. A compatibilidade com perfis de **teste** foi validada ponta a ponta. Instalação manual em perfis habituais é opcional e não foi executada; se houver ID diferente, atualizar allowlist do manifesto conforme README.
 - Retomada persistente exige bytes/ETag fortes verificáveis e checkpoint; sem isso `.part` fica protegido contra sobrescrita. Agenda só funciona com app aberto.
 - Alertas transitivos conhecidos `chrono 0.4.46` (RUSTSEC-2026-0543) e `ringbuf 0.4.8` (RUSTSEC-2026-0293) ainda não resolvidos.
 

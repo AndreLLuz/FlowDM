@@ -66,7 +66,7 @@ O BitTorrent compartilha peças com peers durante o download; ao concluir, inter
 
 ## Interface
 
-Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração com navegadores e outras opções avançadas continuam pendentes.
+Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração manual com navegadores (0.0.7) foi validada em perfis isolados; captura automática e opções avançadas continuam pendentes.
 
 **Ícone do programa:** o logotipo 3D enviado pelo usuário foi convertido para `assets/fluxodm.ico` (16, 24, 32, 48, 64, 128 e 256 px) e incorporado ao executável pelo `build.rs` com o compilador de recursos do Windows SDK. Foi visualmente conferido no Windows, na barra de título e na barra de tarefas.
 
@@ -84,7 +84,7 @@ Os testes HTTP e de recuperação executam em loopback automaticamente, incluind
 
 O código desta versão mantém duas dependências transitivas com alertas conhecidos: `chrono 0.4.46` (RUSTSEC-2026-0543, manutenção descontinuada) e `ringbuf 0.4.8` (RUSTSEC-2026-0293, segurança de memória em condições específicas). Ver detalhes e riscos em `docs/testes/v0.0.3.md`. **Não considerar a auditoria encerrada nem o binário livre de vulnerabilidades.**
 
-Não há instalação silenciosa, registro automático de links magnet, associação de protocolo, telemetria nem alterações de configuração de segurança do Windows. A extensão da 0.0.7 existe no repositório, mas NÃO é instalada automaticamente. O Native Messaging exige registro HKCU feito somente após autorização expressa.
+Não há instalação silenciosa, registro automático de links magnet, associação de protocolo, telemetria nem alterações de configuração de segurança do Windows. A extensão da 0.0.7 existe no repositório, mas NÃO é instalada automaticamente nos perfis de uso pessoal. O Native Messaging foi registrado no HKCU dos três navegadores somente após autorização expressa do usuário.
 
 ## Organização
 
@@ -98,12 +98,12 @@ Não há instalação silenciosa, registro automático de links magnet, associa�
 - `src/bin/`: utilitário HTTP e fixture local torrent.
 - `docs/`: comparações e relatórios de testes.
 
-A **0.0.7** entrega a base de extensão e Native Messaging com testes isolados, sem instalar extensões ou registrar hosts no Windows. A próxima etapa proposta é a **0.0.8**: captura aprimorada de downloads e mídia não protegida, somente após confirmação do usuário. Os Releases públicos ficarão reservados até a versão 1.0.0, salvo nova autorização explícita. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
+A **0.0.7** entrega a extensão e Native Messaging testados realmente em Brave/Chrome/Edge com download HTTP confirmado em perfis isolados. Após autorização expressa, as chaves **HKCU do host** foram registradas para os três navegadores; as extensões **não** foram instaladas em perfis pessoais. A próxima etapa proposta é a **0.0.8**: captura aprimorada de downloads e mídia não protegida, somente após confirmação do usuário. Os Releases públicos ficarão reservados até a versão 1.0.0, salvo nova autorização explícita. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
 
 
 ## Integração Brave, Chrome e Edge — novidade experimental 0.0.7
 
-Esta etapa inclui `browser-extension/` (extensão Chromium **Manifest V3**) e `fluxodm-native-host.exe` (host Native Messaging compilado separadamente em Rust). É uma **integração manual opt-in**: carregar a extensão, autorizar seus recursos e configurar os IDs permitidos são etapas explícitas. Nenhum script de teste instala extensão ou altera HKCU.
+Esta etapa inclui `browser-extension/` (extensão Chromium **Manifest V3**) e `fluxodm-native-host.exe` (host Native Messaging compilado separadamente em Rust). É uma **integração manual opt-in**: carregar a extensão e configurar IDs permitidos são etapas explícitas. Os testes carregam a extensão apenas em perfis descartáveis; o registro HKCU foi executado separadamente, após autorização expressa, e pode ser desfeito pelo script de desregistro.
 
 A extensão oferece **Baixar com FluxoDM** no menu de contexto de links HTTP/HTTPS e um popup com teste de comunicação, envio opcional da URL da aba atual, ativar/desativar a integração e exceções de domínio (por exemplo `example.com, *.privado.net`). Não há interceptação automática de downloads, acesso a cookies, leitura de cabeçalhos privados nem suporte a HLS/DASH. O envio de uma página HTML como URL é permitido apenas quando o usuário escolhe a ação, não equivale a captura de arquivo.
 
@@ -140,7 +140,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHos
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHost-v007.ps1 -Browsers Brave,Chrome,Edge -Register
 ```
 
-O registro usa apenas `HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\br.com.fluxodm.bridge`, `HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge` e `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge`, conforme os navegadores selecionados. Há confirmação de cada alteração. Não modifica Defender, firewall, associações de arquivos, protocolo magnet nem inicialização automática.
+O registro usa apenas `HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\br.com.fluxodm.bridge`, `HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge` e `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge`, conforme os navegadores selecionados. Há confirmação de cada alteração, que foi dispensada somente na operação expressamente autorizada de teste. Não modifica Defender, firewall, associações de arquivos, protocolo magnet nem inicialização automática.
 
 5. Reinicie o navegador cujo host foi registrado e clique em **Testar conexão** no popup. Em um link HTTP/HTTPS, clique com o botão direito e selecione **Baixar com FluxoDM**. A janela existente do FluxoDM (se aberta) recebe o link; caso esteja fechado, o host inicia a aplicação. **Nenhum download começa sem o usuário confirmar a janela do FluxoDM e escolher destino e fila**.
 6. Para desregistrar, só com autorização expressa:
@@ -155,4 +155,4 @@ O desregistro só remove as chaves próprias quando elas apontam para o manifest
 
 O host recebe JSON delimitado por **comprimento little-endian de 4 bytes** em stdin/stdout, com limite de 64 KiB, protocolo versão 1, tipos `hello`/`download`, origens exatas permitidas e somente URLs HTTP/HTTPS (até 8 KiB, sem credenciais ou caracteres de controle). Não aceita caminho de saída, comandos, parâmetros arbitrários, conteúdos de páginas ou execução por terminal. Se o FluxoDM já estiver aberto, usa mensagem Win32 para pedir a janela de confirmação; janela ocupada retorna erro sem sobrescrever a edição do usuário. O mecanismo não garante autenticação criptográfica de processos locais; portanto é destinado a uso pessoal em Windows confiável, ainda em avaliação.
 
-Testes integrados reproduzíveis em `docs/testes/check-native-v007.ps1` cobrem handshake binário, rejeição de esquemas inseguros, abertura de janela em aplicativo já aberto e fechado, preservação de URL e destino sugerido e recusa quando a confirmação está ocupada. Testes com o host **efetivamente registrado nos perfis habituais** de Brave/Chrome/Edge ainda exigem autorização e avaliação manual; Chrome não estava instalado no computador de desenvolvimento no momento da verificação. Não declarar esta prévia pronta para distribuição.
+Testes integrados em `docs/testes/check-native-v007.ps1` cobrem handshake binário, rejeição de esquemas inseguros, GUI com app aberto/fechado e recusa do diálogo ocupado. **Validação efetiva nos três navegadores concluída** em 14/12/2026 com Chrome instalado pelo usuário e host registrado no HKCU mediante autorização: `node docs/testes/check-browser-integration-v007.cjs` (BROWSER_E2E PASS), usando perfis separados de Brave, Chrome e Edge. O teste carregou a extensão real, confirmou handshake via popup, bloqueios, confirmação Win32 e baixou 1024 bytes HTTP reais por navegador, conferidos byte a byte. O ID de teste da extensão foi `pnbiigcecedndhbepnobijmgnkhifmag`, liberado no manifesto `target/release-v007/release/native-host.json` (gerado localmente, fora do Git). **A extensão não foi adicionada aos perfis normais do usuário**: para uso permanente, carregá-la manualmente e ajustar o manifesto se o ID diferir. Essas validações são de desenvolvimento, não uma auditoria de segurança ou distribuição pública.
