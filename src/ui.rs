@@ -104,6 +104,7 @@ struct App {
     last_queue_start: HashMap<u64, u64>,
     last_queue_stop: HashMap<u64, u64>,
     closing: bool,
+    startup_consumed: bool,
 }
 static mut APP: *mut App = null_mut();
 // Tracks only our automatic suggestion; user-edited filenames stay untouched.
@@ -577,13 +578,7 @@ unsafe fn update_list() {
     }
 }
 unsafe fn create_main() {
-    let h = window(
-        "FluxoDM v0.0.6 - Filas e agendamento",
-        1160,
-        720,
-        null_mut(),
-        true,
-    );
+    let h = window("FluxoDM v0.0.7 - Navegadores", 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -1014,11 +1009,17 @@ unsafe fn open_confirm() {
         false,
     );
     (*APP).confirm = h;
+    let initial_url = if !(*APP).startup_consumed {
+        startup_argument("--url")
+    } else {
+        None
+    };
+    (*APP).startup_consumed = true;
     SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = None);
     label(h, "URL", 300, [20, 22, 94, 24]);
     edit(
         h,
-        &startup_argument("--url").unwrap_or_default(),
+        &initial_url.clone().unwrap_or_default(),
         301,
         [115, 18, 545, 28],
     );
@@ -1065,7 +1066,7 @@ unsafe fn open_confirm() {
         306,
         [115, 100, 545, 28],
     );
-    if let Some(url) = startup_argument("--url") {
+    if let Some(url) = initial_url {
         update_suggested_destination(h, &url);
     }
     checkbox(
@@ -1699,7 +1700,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.6\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Extensão do navegador e integração de múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.7\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -1851,6 +1852,44 @@ unsafe fn notify(lp: isize) -> isize {
     }
     0
 }
+#[repr(C)]
+struct BrowserCopyData {
+    id: usize,
+    bytes: u32,
+    data: *const c_void,
+}
+unsafe fn receive_browser_link(data: isize) -> isize {
+    if data == 0 || (*APP).closing || !(*APP).confirm.is_null() {
+        return 0;
+    }
+    let packet = &*(data as *const BrowserCopyData);
+    if packet.id != 0xF107
+        || packet.data.is_null()
+        || packet.bytes < 4
+        || packet.bytes > 2 * (crate::browser_bridge::MAX_URL as u32 + 1)
+        || packet.bytes % 2 != 0
+    {
+        return 0;
+    }
+    let slice = std::slice::from_raw_parts(packet.data as *const u16, (packet.bytes / 2) as usize);
+    if slice.last() != Some(&0) || slice[..slice.len() - 1].contains(&0) {
+        return 0;
+    }
+    let Ok(url) = String::from_utf16(&slice[..slice.len() - 1]) else {
+        return 0;
+    };
+    if !crate::browser_bridge::valid_url(&url) {
+        return 0;
+    }
+    open_confirm();
+    if (*APP).confirm.is_null() {
+        return 0;
+    }
+    set_text(item((*APP).confirm, 301), &url);
+    update_suggested_destination((*APP).confirm, &url);
+    ShowWindow((*APP).confirm, 5);
+    0xF107
+}
 unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     if APP.is_null() {
         return DefWindowProcW(h, m, w, l);
@@ -1861,6 +1900,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x14 => 1,
+        0x4a if h == (*APP).main => receive_browser_link(l),
         0x2c => {
             let d = &mut *(l as *mut MeasureItem);
             if d.kind == 1 && d.data != 0 {
@@ -2147,6 +2187,7 @@ pub fn run() {
             last_queue_start: HashMap::new(),
             last_queue_stop: HashMap::new(),
             closing: false,
+            startup_consumed: false,
         }));
         let class = wide("FluxoDM.Native");
         let wc = WndClass {

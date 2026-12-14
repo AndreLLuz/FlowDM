@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px 'Segoe UI',sans-serif;width:315px;margin:18px;background:#20232a;color:#fafafa}
+h1{font-size:19px;margin:0 0 12px}button{background:#32a8db;color:#101820;border:0;border-radius:6px;padding:9px 12px;cursor:pointer;margin-top:9px;font-weight:600}
+input[type=text]{width:100%;box-sizing:border-box;background:#333a45;color:white;padding:7px;border:1px solid #627080;border-radius:4px}
+label{display:block;margin:10px 0}#status{white-space:pre-wrap;overflow-wrap:anywhere;color:#b8dff1;margin-top:10px}
+small{display:block;color:#b9bcc2;margin:9px 0}</style></head>
+<body><h1>FluxoDM 0.0.7</h1>
+<label><input type="checkbox" id="enabled"> Habilitar integração manual</label>
+<label>Ignorar domínios (separados por vírgula; aceite *.dominio.com)<input type="text" id="excludedHosts" placeholder="exemplo.com, *.outro.com"></label>
+<button id="save">Salvar opções</button> <button id="ping">Testar conexão</button>
+<button id="page">Enviar URL da página atual</button>
+<small>Envio manual: clique com botão direito em um link → Baixar com FluxoDM. Nenhum download é interceptado automaticamente nesta versão.</small>
+<div id="status" role="status"></div><script src="popup.js"></script></body></html>

@@ -1,4 +1,9 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+#[allow(dead_code)]
+mod browser_bridge;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod browser_ipc;
 mod engine;
 mod model;
 mod queues;

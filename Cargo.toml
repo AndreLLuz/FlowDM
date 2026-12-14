@@ -1,6 +1,6 @@
 [package]
 name = "fluxodm"
-version = "0.0.6"
+version = "0.0.7"
 edition = "2021"
 description = "Experimental independent Windows HTTP/HTTPS and BitTorrent download manager"
 
@@ -13,3 +13,5 @@ librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
 anyhow = "1"
 ring = "=0.17.14"
+serde_json = "1"
+url = "2"

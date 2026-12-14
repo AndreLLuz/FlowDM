@@ -79,3 +79,15 @@ Limitação importante: encerramento forçado, queda de energia ou falha antes d
 - Agendamento testado em tempo real com arquivo PDF detectado e pasta Documentos sugerida: fila iniciada às 19:34:01 e parada às 19:35:01 (14/12/2026), sem intervenção manual.
 - A limitação de nomes de arquivo por URLs opacas, de parcial sem checkpoint validado e do Torrent separado permanece documentada; não se declara o programa estável para distribuição em massa.
 - Nenhum Release público criado; distribuição das versões de teste ficará para 1.0.0, conforme orientação do usuário.
+
+## 0.0.7 — 14/12/2026 — Extensão MV3 e Native Messaging (prévia experimental local)
+
+- Extensão original Chromium em `browser-extension/`, com menu de contexto **Baixar com FluxoDM**, popup de teste de conexão, envio manual de URL, chave para ativar/desativar e bloqueio de domínios individuais e padrões `*.dominio`.
+- Ícones PNG 16/32/48/128 extraídos diretamente do `assets/fluxodm.ico` original aprovado, preservando identidade visual.
+- Novo binário Rust `fluxodm-native-host.exe` para protocolo Native Messaging JSON length-prefixed, até 64 KiB por mensagem, rejeição de origem desconhecida, campos extras, URLs não HTTP/HTTPS, credenciais, controles e URLs acima de 8 KiB.
+- Integração com a janela Win32 existente por WM_COPYDATA quando o FluxoDM já está aberto; se estiver fechado, abre o aplicativo com a URL informada; se o diálogo estiver ocupado, retorna erro sem alterar a escolha atual.
+- Nenhum download é iniciado automaticamente pela extensão. Categoria, destino e fila seguem a janela existente, respeitando as proteções das versões 0.0.4–0.0.6. URL CLI inicial é consumida apenas uma vez, sem reaparecer em futuros downloads manuais.
+- Scripts opcionais para preparar manifesto com IDs exatos, visualizar/registrar/desregistrar chaves próprias HKCU **somente por ação explícita do usuário**; nenhum registro do Windows foi alterado nesta entrega.
+- Testes Rust, Node (MV3) e Win32 isolados, incluindo comunicação binária real, app aberto/fechado, recusa de diálogo ocupado; testes de regressão 0.0.6 preservados e adaptados para 0.0.7.
+- Brave e Edge detectados no computador; Chrome não detectado. Extensão real carregada nos perfis dos navegadores e registro do host não foram realizados porque exigem autorização explícita.
+- **Sem push ou Release público**. Código 0.0.7 mantido somente no repositório local e considerado prévia experimental para continuidade, não pronto para distribuição geral.

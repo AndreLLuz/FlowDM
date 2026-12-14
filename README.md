@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.6 — versão experimental
+﻿# FluxoDM 0.0.7 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -84,7 +84,7 @@ Os testes HTTP e de recuperação executam em loopback automaticamente, incluind
 
 O código desta versão mantém duas dependências transitivas com alertas conhecidos: `chrono 0.4.46` (RUSTSEC-2026-0543, manutenção descontinuada) e `ringbuf 0.4.8` (RUSTSEC-2026-0293, segurança de memória em condições específicas). Ver detalhes e riscos em `docs/testes/v0.0.3.md`. **Não considerar a auditoria encerrada nem o binário livre de vulnerabilidades.**
 
-Não há instalação silenciosa, registro automático de links magnet, associação de protocolo, extensão de navegador, telemetria ou alterações de configuração de segurança do Windows.
+Não há instalação silenciosa, registro automático de links magnet, associação de protocolo, telemetria nem alterações de configuração de segurança do Windows. A extensão da 0.0.7 existe no repositório, mas NÃO é instalada automaticamente. O Native Messaging exige registro HKCU feito somente após autorização expressa.
 
 ## Organização
 
@@ -98,4 +98,61 @@ Não há instalação silenciosa, registro automático de links magnet, associa�
 - `src/bin/`: utilitário HTTP e fixture local torrent.
 - `docs/`: comparações e relatórios de testes.
 
-Próxima etapa proposta **0.0.7**: extensão e integração Brave/Chrome/Edge via Native Messaging, somente após confirmação do usuário. Os Releases públicos ficarão reservados até a versão 1.0.0, salvo nova autorização explícita. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
+A **0.0.7** entrega a base de extensão e Native Messaging com testes isolados, sem instalar extensões ou registrar hosts no Windows. A próxima etapa proposta é a **0.0.8**: captura aprimorada de downloads e mídia não protegida, somente após confirmação do usuário. Os Releases públicos ficarão reservados até a versão 1.0.0, salvo nova autorização explícita. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
+
+
+## Integração Brave, Chrome e Edge — novidade experimental 0.0.7
+
+Esta etapa inclui `browser-extension/` (extensão Chromium **Manifest V3**) e `fluxodm-native-host.exe` (host Native Messaging compilado separadamente em Rust). É uma **integração manual opt-in**: carregar a extensão, autorizar seus recursos e configurar os IDs permitidos são etapas explícitas. Nenhum script de teste instala extensão ou altera HKCU.
+
+A extensão oferece **Baixar com FluxoDM** no menu de contexto de links HTTP/HTTPS e um popup com teste de comunicação, envio opcional da URL da aba atual, ativar/desativar a integração e exceções de domínio (por exemplo `example.com, *.privado.net`). Não há interceptação automática de downloads, acesso a cookies, leitura de cabeçalhos privados nem suporte a HLS/DASH. O envio de uma página HTML como URL é permitido apenas quando o usuário escolhe a ação, não equivale a captura de arquivo.
+
+### Compilar e preparar
+
+No PowerShell, dentro da pasta do projeto:
+
+```powershell
+cargo fmt --check
+cargo check --locked --offline
+cargo test --locked --offline
+cargo build --release --locked --offline --target-dir target\release-v007
+node docs/testes/check-extension-v007.cjs
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v007.ps1
+```
+
+O executável principal fica em `target\release-v007\release\fluxodm.exe` e o host no mesmo diretório: `fluxodm-native-host.exe`. Não mova apenas um deles: o host localiza `fluxodm.exe` ao lado do próprio arquivo.
+
+### Ativação OPCIONAL e somente com autorização explícita
+
+1. Abra `brave://extensions`, `chrome://extensions` ou `edge://extensions` conforme o navegador instalado; ative modo desenvolvedor e escolha **Carregar sem compactação / Load unpacked**, apontando para `C:\Users\AndreLL\Documents\FluxoDM-Chat\browser-extension`. É o usuário quem decide carregar; nenhum teste faz isso no perfil habitual.
+2. Copie o **ID exato de 32 letras** exibido para cada instalação. Os IDs podem variar entre Brave, Chrome e Edge; a lista de permissões nunca aceita curinga.
+3. Sem mudar o Registro, gere o manifesto do host com seus IDs (substitua os exemplos pelos IDs reais):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-NativeHost-v007.ps1 -ExtensionIds 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+```
+
+4. **Somente após autorização específica do usuário para alterar HKCU**, execute a etapa de registro; sem `-Register` o script apenas informa os registros atuais:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHost-v007.ps1 -Browsers Brave,Chrome,Edge
+# APENAS com autorizacao:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHost-v007.ps1 -Browsers Brave,Chrome,Edge -Register
+```
+
+O registro usa apenas `HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\br.com.fluxodm.bridge`, `HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge` e `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge`, conforme os navegadores selecionados. Há confirmação de cada alteração. Não modifica Defender, firewall, associações de arquivos, protocolo magnet nem inicialização automática.
+
+5. Reinicie o navegador cujo host foi registrado e clique em **Testar conexão** no popup. Em um link HTTP/HTTPS, clique com o botão direito e selecione **Baixar com FluxoDM**. A janela existente do FluxoDM (se aberta) recebe o link; caso esteja fechado, o host inicia a aplicação. **Nenhum download começa sem o usuário confirmar a janela do FluxoDM e escolher destino e fila**.
+6. Para desregistrar, só com autorização expressa:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHost-v007.ps1 -Browsers Brave,Chrome,Edge -Unregister
+```
+
+O desregistro só remove as chaves próprias quando elas apontam para o manifesto esperado; não desinstala o navegador ou remove outras extensões. Para remover a extensão, desative/remova na página de extensões do respectivo navegador. O manifesto `native-host.json` fica no diretório do binário compilado (ignorado pelo Git). O script de preparação **não registra nada**, e atualizar a lista de IDs requer executar a preparação com `-Force` conscientemente.
+
+### Segurança e limites reais
+
+O host recebe JSON delimitado por **comprimento little-endian de 4 bytes** em stdin/stdout, com limite de 64 KiB, protocolo versão 1, tipos `hello`/`download`, origens exatas permitidas e somente URLs HTTP/HTTPS (até 8 KiB, sem credenciais ou caracteres de controle). Não aceita caminho de saída, comandos, parâmetros arbitrários, conteúdos de páginas ou execução por terminal. Se o FluxoDM já estiver aberto, usa mensagem Win32 para pedir a janela de confirmação; janela ocupada retorna erro sem sobrescrever a edição do usuário. O mecanismo não garante autenticação criptográfica de processos locais; portanto é destinado a uso pessoal em Windows confiável, ainda em avaliação.
+
+Testes integrados reproduzíveis em `docs/testes/check-native-v007.ps1` cobrem handshake binário, rejeição de esquemas inseguros, abertura de janela em aplicativo já aberto e fechado, preservação de URL e destino sugerido e recusa quando a confirmação está ocupada. Testes com o host **efetivamente registrado nos perfis habituais** de Brave/Chrome/Edge ainda exigem autorização e avaliação manual; Chrome não estava instalado no computador de desenvolvimento no momento da verificação. Não declarar esta prévia pronta para distribuição.

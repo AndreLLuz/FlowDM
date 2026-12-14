@@ -1,97 +1,89 @@
-# HANDOFF.md — FluxoDM 0.0.6 concluído; preparar versão 0.0.7
+# HANDOFF.md — FluxoDM 0.0.7 implementada e testada localmente; próxima 0.0.8 aguarda confirmação
 
-**Última atualização:** 14/12/2026. Este documento é para continuar o desenvolvimento em um NOVO CHAT, via Remote Desktop Commander, depois da confirmação explícita do usuário.
+**Atualização:** 14/12/2026. Documento para CONTINUAR EM NOVO CHAT, pela integração Remote Desktop Commander.
 
-## 1. Identidade e proteção do projeto
+## 1. Proteção e identidade
 
-- Nome: **FluxoDM**, gerenciador de downloads nativo para Windows 10/11, desenvolvido em **Rust + Win32**.
-- **Pasta permitida para alterações:** `C:\Users\AndreLL\Documents\FluxoDM-Chat` (cópia independente). NÃO modificar, apagar ou misturar com o projeto original do Work.
-- Computador conectado: `DESKTOP-ANDRELL`, via plugin **Remote Desktop Commander**. Deve estar online antes de executar comandos.
-- Repositório Git da cópia: `https://github.com/AndreLLuz/FluxoDM.git` (`origin`, branch `main`). **O código 0.0.5 já está no GitHub**, commit `60509d4`. A 0.0.6 foi concluída/testada e registrada em **commit LOCAL** (confirme o hash exato em `git log -1 --oneline`), sem push automático: qualquer push futuro exige solicitação/consentimento explícito do usuário.
-- **Não criar GitHub Releases até chegar à 1.0.0**. Não enviar EXE nem ZIP público ao GitHub na 0.0.6/0.0.7.
-- Preserve a identidade visual e os ícones originais aprovados. O logo F/globo/seta foi incorporado a `assets/fluxodm.ico` e confirmado na barra de tarefas/título.
-- Não alterar Defender, firewall, associações de arquivos, registro de protocolos magnet, inicialização, extensões ou permissões do Windows sem solicitação específica.
-- Usuário quer iniciar um novo chat para a **0.0.7** após a entrega completa da 0.0.6. Não iniciar a 0.0.7 sem confirmação.
+- **Projeto:** FluxoDM, aplicativo nativo Windows 10/11 em Rust + Win32, protótipo de gerenciador de downloads HTTP/HTTPS e BitTorrent experimental.
+- **ÚNICA pasta autorizada para código:** `C:\Users\AndreLL\Documents\FluxoDM-Chat`. Não tocar no projeto original do Work.
+- **Remote Desktop Commander:** máquina `DESKTOP-ANDRELL`; confirmar que está online antes de comandos.
+- **Git:** branch `main`, repositório `https://github.com/AndreLLuz/FluxoDM.git`. Versão 0.0.6 partiu de commit **local** `fe719d7`. Confirmar estado atualizado com `git status --short` e `git log -1 --oneline`.
+- **Nada de GitHub push sem autorização explícita**; **nenhum Release público antes da v1.0.0**. A origem remota continua com código anterior até o usuário autorizar backup.
+- Preservar ícones e identidade visual aprovados. O `assets/fluxodm.ico` original aparece na barra de título/tarefas; extensão recebeu PNGs extraídos dele.
+- **Não alterar** Defender, firewall, associações, protocolo magnet, políticas de navegador, permissões, inicialização ou Registro HKCU/HKLM sem autorização específica.
+- **Não iniciar v0.0.8** antes da confirmação explícita do usuário em novo chat.
 
-## 2. Estado de conclusão da 0.0.6
+## 2. Estado 0.0.7
 
-A 0.0.6 está **concluída como prévia experimental para desenvolvimento**, não considerada versão estável para distribuição. Recursos finalizados:
+**Código e build completos para continuidade da prévia experimental.** A extensão e o host foram criados e testados por protocolo/IPC com janela real. **Não se instalou extensão no perfil usual nem se registrou Native Messaging no Windows**, pois isso depende da autorização específica do usuário. Por isso **não afirmar compatibilidade end-to-end certificada com os três navegadores** até testes com host efetivamente registrado.
 
-- Gestão de filas HTTP/HTTPS: Principal, Sincronização, até oito filas, criação/edição/exclusão, tarefas atribuídas a filas, alterações de ordem (Subir/Descer), fila padrão.
-- Limites independentes por fila e global (1–16 downloads simultâneos); cada arquivo pode usar até oito conexões HTTP/HTTPS segmentadas, como na 0.0.4.
-- Iniciar/parar fila e parar/retomar tarefas; despacho da fila respeita prioridades, limite por fila e limite global; configurações preservadas após fechar/reabrir.
-- Agendamento semanal com início/parada pelo relógio local do Windows HH:MM, dias da semana, cruzamento de meia-noite e opção de iniciar a fila ao abrir (desativada por padrão).
-- Subpastas por categoria criadas em Downloads do usuário: Compactados, Documentos, Música, Programas, Vídeos e Torrents; sugestão por extensão e configuração manual de destino/pastas preservada.
-- Persistência isolada `%LOCALAPPDATA%\FluxoDM-Chat\queues-v1.dat` (SHA-256, gravação atômica), combinada ao catálogo HTTP `downloads-v1.dat` anterior. Incompatibilidades/corrupção não são sobrescritas silenciosamente.
-- Exclusão por botão Excluir com confirmação Sim/Não, **Não como padrão**; Concluídos remove registros concluídos. Exclusão não apaga arquivos físicos do usuário.
-- Novo ícone original `assets/fluxodm.ico` embutido no EXE via Windows SDK `rc.exe` chamado por `build.rs`. O usuário conferiu o ícone nas janelas/taskbar.
+- `browser-extension/manifest.json` (Chromium MV3), `background.js`, `popup.html`, `popup.js`: menu de contexto **Baixar com FluxoDM**, opção de ativar/desativar, exceções por hostname, teste de conexão e envio manual. **Sem captura automática** na 0.0.7.
+- `browser-extension/icons/`: ícones PNG 16/32/48/128 extraídos do ICO original com `scripts/Extract-ExtensionIcons-v007.ps1`.
+- `src/browser_bridge.rs`: JSON nativo com prefixo little-endian de 4 bytes, limite de 64 KiB; esquema versão 1 e operações `hello`/`download`. Autoriza origem exata `chrome-extension://<id>/` listada em `native-host.json`; valida URLs HTTP/HTTPS até 8 KiB, sem credenciais, controles ou campos arbitrários.
+- `src/bin/fluxodm-native-host.rs`: executável console independente `fluxodm-native-host.exe`, usa stdin/stdout binários. Não interpreta texto recebido como shell.
+- `src/browser_ipc.rs` + mudança mínima em `src/ui.rs`: host entrega a URL ao FluxoDM já aberto por `WM_COPYDATA` e recebe ACK; abre a janela existente de confirmação, com destino/categoria/fila sugeridos. Se a confirmação estiver ocupada, recusa sem sobrescrever. Se app estiver fechado, executa `fluxodm.exe --url <link>`. O diálogo de download exige ação do usuário; nunca baixa automaticamente.
+- `src/ui.rs`: título principal atualizado para `FluxoDM v0.0.7 - Navegadores`; URL de partida `--url` é consumida uma vez (não reaparece em novos downloads).
+- `src/ui_queues.rs`: título do agendador atualizado, sem alteração funcional do mecanismo da 0.0.6.
+- `Cargo.toml` e `Cargo.lock`: v0.0.7 com dependências diretas `serde_json` e `url` já disponíveis no cache offline.
+- `scripts/Prepare-NativeHost-v007.ps1`: prepara `native-host.json` em `target/release-v007/release/` com lista de IDs sem tocar HKCU. `scripts/Register-NativeHost-v007.ps1`: **não modifica Registro sem `-Register` ou `-Unregister` e confirmação de cada operação**.
+- Brave e Edge encontrados instalados; Chrome não localizado na máquina consultada.
 
-## 3. Verificação realmente realizada
+## 3. Estado anterior 0.0.6 preservado
 
-- `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `git diff --check` aprovados.
-- **75 testes unitários/HTTP aprovados** (50 principal + 25 utilitário), **1 teste de fixture BitTorrent ignorado** intencionalmente.
-- `docs/testes/check-default-folders-v006.ps1`: criação das seis pastas e persistência do plano isolado — PASS.
-- `docs/testes/check-delete-v006.ps1`: não/sim na exclusão, nenhuma remoção física — PASS.
-- `docs/testes/check-queue-integration-v006.ps1`: três downloads HTTP reais de loopback, terceiro posto em primeira prioridade, limite de uma transferência global e por fila, parar/reiniciar fila na mesma sessão, três saídas completadas com SHA-256 idêntico, catálogo e limites restaurados após encerrar/reabrir — **PASS**.
-- `docs/testes/check-scheduler-v006.ps1`: sugestão correta de arquivo PDF em Documentos, início agendado **19:34:01** e parada **19:35:01** em 14/12/2026, horário local, verificados em interface Win32 real — **PASS**.
-- Usuário confirmou visualmente o ícone na barra de título e taskbar do Windows.
-- Servidor local de teste: `docs/testes/http-range-v006.cjs`, somente `127.0.0.1`, SHA-256 determinístico, ETag forte e Range.
-- Os scripts usam `USERPROFILE` e `LOCALAPPDATA` temporários, não os dados reais do usuário. ***Em testes Win32 entre processos***, use `SendMessageW(WM_SETTEXT)` / `SendMessageW(WM_GETTEXT)` para campos EDIT, não `SetWindowTextW` / `GetWindowTextW` (isso causava falsos erros e foi solucionado).
+- Filas HTTP: Principal, Sincronização e até oito filas, ordem manual, limite 1–16 downloads por fila/global, até oito segmentos por arquivo, controle iniciar/parar e prioridade real.
+- Agendamento semanal HH:MM, início/parada local, atravessa meia-noite, app precisa ficar aberto.
+- Categorias, subpastas do Downloads, memória de pastas personalizadas, destino manual sempre respeitado.
+- Persistência separada de `%LOCALAPPDATA%\FluxoDM-Chat\downloads-v1.dat` e `queues-v1.dat`, hashes SHA-256 e gravação atômica. Proteção contra sobrescrita dos arquivos, parciais e registros inválidos; ETag forte exigido para retomada persistente.
+- Exclusão da lista com confirmação Não padrão e sem apagar arquivo físico.
+- Magnet/Torrent experimental isolado e limitado a um torrent; não integrar à lista até a 0.0.9.
 
-Os detalhes e riscos restantes constam de `docs/testes/v0.0.6.md` e `README.md`.
+## 4. Testes comprovados
 
-## 4. Arquitetura e arquivos
+- `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target\release-v007`, `git diff --check`.
+- **79 testes Rust aprovados** (50 principais + 25 transporte/utilitário + 4 do novo Native Host). **1 fixture BitTorrent ignorada** intencionalmente.
+- `node docs/testes/check-extension-v007.cjs`: PASS (Manifest V3, menu, desligamento, exceções, URL inválida e handshake).
+- `docs/testes/check-native-v007.ps1`: PASS (host real por STDIO binário, janela Win32 com app aberto e fechado, URL no diálogo, destino sugerido, bloqueio file:, recusa quando ocupado). Não alterou Registro nem perfil de navegador.
+- `docs/testes/check-default-folders-v007.ps1`: PASS (pastas e persistência).
+- `docs/testes/check-delete-v007.ps1`: PASS (Não e Sim da exclusão, sem apagar arquivos).
+- `docs/testes/check-queue-integration-v007.ps1`: PASS (três arquivos HTTP de loopback, prioridade, limite 1/1, parar/reiniciar, SHA-256 idêntico e persistência).
+- `docs/testes/check-scheduler-v007.ps1`: ver resultado final em `docs/testes/v0.0.7.md` (teste em horário real).
+- Detalhes completos e limitações em `docs/testes/v0.0.7.md`.
 
-- `Cargo.toml`/`Cargo.lock`: crate Rust `fluxodm` versão `0.0.6`; executável nativo Windows. Dependências `librqbit`, `tokio`, `ring`, `anyhow`.
-- `src/main.rs`: entrada; inclui módulos de UI, motor, modelo, filas, transporte e Torrent.
-- `src/ui.rs`: janela Win32 principal, toolbar, menus, linhas da lista, confirmação de downloads, progresso, estados, comandos, mensagens da GUI.
-- `src/ui_queues.rs`: operação e interface das filas, limites, despacho, horários com relógio Windows, comando Agendar, início/parada, atualização de status.
-- `src/queues.rs`: modelos `Queue`/`QueuePlan`, classificação por extensão, pastas por categoria, serialização/deserialização validada SHA-256, `schedule_due`, testes unitários.
-- `src/ui_persistence.rs`: catálogo HTTP `downloads-v1.dat`, restauro no início, encerramento coordenado e proteção contra duas instâncias.
-- `src/transport.rs` + `src/transport_segmented.rs` + `src/transport_persistence.rs`: WinHTTP, validação Range/ETag, 1–8 segmentos, pausa/retomada, checkpoint `.fluxresume`, parcial `.part`.
-- `src/engine.rs`: worker por transferência, canais de progresso; `src/model.rs`: estrutura `Download` e enum `Status`.
-- `src/torrent.rs` e `src/ui_torrent.rs`: Torrent/Magnet **experimental e isolado**, não faz parte das filas HTTP.
-- `src/win32.rs`: FFI/estruturas Win32; `src/toolbar_icons.rs`, `src/category_icons.rs` e `assets/toolbar/`: ícones gráficos próprios.
-- `assets/fluxodm.ico`: ícone do EXE; `build.rs` gera/linka recurso Windows por `rc.exe`. `app.manifest` incorporado.
-- `docs/roadmap.md`: planejamento; `CHANGELOG.md`, `README.md` e `docs/testes/v0.0.6.md`: estado, instruções e limitações.
+## 5. Como executar (PowerShell)
 
-## 5. Executar e testar
-
-No PowerShell:
 ```powershell
 Set-Location 'C:\Users\AndreLL\Documents\FluxoDM-Chat'
+git status --short
+git log -1 --oneline
 cargo fmt --check
 cargo check --locked --offline
 cargo test --locked --offline
-cargo build --release --locked --offline --target-dir target\release-v006
-git status --short
-git log -1 --oneline
+cargo build --release --locked --offline --target-dir target\release-v007
+node docs/testes/check-extension-v007.cjs
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v007.ps1
 ```
 
-EXE atual no computador:
-`C:\Users\AndreLL\Documents\FluxoDM-Chat\target\release-v006\release\fluxodm.exe`.
-O usuário abre pelo **Windows+R** usando o caminho do EXE entre aspas. Para testes GUI do futuro, feche qualquer FluxoDM já aberto antes e use as cópias temporárias de perfil.
+Binários locais: `C:\Users\AndreLL\Documents\FluxoDM-Chat\target\release-v007\release\fluxodm.exe` e `fluxodm-native-host.exe` ao lado. O host precisa do manifesto `native-host.json` nesse mesmo diretório. Para testes use os perfis isolados criados pelos scripts.
 
-## 6. Limitações intencionais e riscos
+**Extensão real**: o usuário, se aprovar, carrega `browser-extension/` manualmente em `brave://extensions`, `chrome://extensions` ou `edge://extensions`, copia IDs exatos e prepara o manifesto:
 
-- O programa é **prévia experimental**; testes intensivos em outras máquinas Windows 10/11, DPI, rede ruim, energia e auditoria de segurança permanecem antes da 1.0.0.
-- HTTP sem redirecionamento 3xx, autenticação/cookies ou leitura de `Content-Disposition`. URL opaca/assinada pode não revelar o nome do arquivo; sugerir nomes úteis e integração com navegadores está na próxima fase.
-- A recuperação entre processos exige bytes verificáveis, tamanho e ETag forte, com checkpoint válido. Se interromper muito cedo (antes de bytes verificados/metadados), pode haver `.part` sem `.fluxresume`; o app se recusa a sobrescrever para proteger dados. Isto é segurança deliberada, mas pode precisar UX de recuperação manual/limpeza segura posteriormente.
-- Agendamento só funciona com app **aberto**; não é serviço Windows; horários perdidos não são retroativos. Estado de fila ativa não volta automaticamente a menos que usuário marque a opção.
-- BitTorrent apenas um torrent, sem lista principal ou persistência; integração completa prevista para 0.0.9.
-- Dependências transitivas com alertas conhecidos: `chrono 0.4.46` (RUSTSEC-2026-0543) e `ringbuf 0.4.8` (RUSTSEC-2026-0293). Não prometer binário sem vulnerabilidades.
-- Ícones/nomes do IDM são **referência funcional**, não reproduzir marcas, imagens, código ou recursos proprietários do IDM.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-NativeHost-v007.ps1 -ExtensionIds '<ID-real-de-32-letras>'
+```
 
-## 7. Próximo desenvolvimento APÓS confirmação: versão 0.0.7
+**Registrar HKCU é etapa SEPARADA, autorizável especificamente; NÃO executar por conta própria.** Consulte `README.md` para os scripts de registro/desregistro e a lista exata das chaves Brave, Chrome e Edge.
 
-Objetivo: integração opt-in com navegadores **Brave, Chrome e Edge** via uma extensão Chromium original e Native Messaging:
+## 6. Limitações/riscos
 
-1. Planejar extensão Manifest V3, host nativo Windows e handshake seguro antes de implementar; priorizar compatibilidade Brave.
-2. Comunicação com o FluxoDM via Native Messaging (mensagens length-prefixed), validação rígida de origem/ID da extensão, tipos, URLs, tamanho e caminhos. Não executar texto recebido como comandos de terminal.
-3. Captura de links HTTP/HTTPS diretos pelo navegador, menu contextual **Baixar com FluxoDM**, opção de desativar captura e regras de exceção. Não interferir em downloads sem consentimento.
-4. Integração com o diálogo de download já existente e categorias/filas da 0.0.6, sem quebrar persistência, ETag ou limites simultâneos.
-5. Registro do Native Messaging Host em HKCU **apenas com autorização explícita do usuário**, sem alterações silenciosas no registro, configurações do Brave, associações de arquivos ou firewall.
-6. Testar com servidor local e depois Brave, Chrome e Edge (quando instalados); documentar instalação/desinstalação, permissões e riscos.
-7. Não misturar nesta etapa captura avançada de vídeos HLS/DASH, planejada para 0.0.8, nem múltiplos torrents da 0.0.9.
+- Versão experimental: não declarar software pronto para uso público sem auditoria, testes Windows 10/11 em máquinas distintas, redes difíceis e navegador real.
+- No HTTP permanecem ausentes redirecionamentos 3xx, cookies/autenticação, `Content-Disposition`; alguns links protegidos e assinados falham. Host não envia cookies e não contorna restrições do navegador.
+- O fluxo de IPC `WM_COPYDATA` não autentica criptograficamente processos locais; valida entrada e pede confirmação do usuário.
+- Native Messaging exige que o usuário registre manifesto HKCU com os IDs da extensão. Não houve autorização para isso; compatibilidade real Brave/Chrome/Edge precisa ser verificada depois, e Chrome não estava instalado.
+- Retomada persistente exige bytes/ETag fortes verificáveis e checkpoint; sem isso `.part` fica protegido contra sobrescrita. Agenda só funciona com app aberto.
+- Alertas transitivos conhecidos `chrono 0.4.46` (RUSTSEC-2026-0543) e `ringbuf 0.4.8` (RUSTSEC-2026-0293) ainda não resolvidos.
 
-**Parada obrigatória:** não executar tarefas da 0.0.7 até o usuário confirmar no novo chat.
+## 7. Próxima etapa SOMENTE após autorização: 0.0.8
+
+Planejamento: captura aprimorada de downloads oferecidos pelo navegador e mídias **não protegidas**, podendo discutir HLS/DASH e filtros com consentimento; não baixar conteúdos protegidos/DRM, nem buscar cookies/tokens sem decisões explícitas de segurança. Projetar primeiro escopo e permissões; preservar compatibilidade dos recursos 0.0.1–0.0.7 e identidade visual. **Não antecipar múltiplos torrents da 0.0.9**.
+
+**Parada obrigatória:** após a entrega e commit LOCAL da 0.0.7, não executar tarefas da 0.0.8 sem confirmação do usuário.
