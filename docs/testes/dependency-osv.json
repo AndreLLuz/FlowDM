@@ -1,0 +1,35 @@
+﻿{
+    "checked":  359,
+    "findings":  [
+                     {
+                         "name":  "chrono",
+                         "version":  "0.4.46",
+                         "vulns":  [
+                                       {
+                                           "id":  "RUSTSEC-2026-0543",
+                                           "modified":  "2026-11-17T10:15:02.344223Z"
+                                       }
+                                   ]
+                     },
+                     {
+                         "name":  "crypto-hash",
+                         "version":  "0.3.4",
+                         "vulns":  [
+                                       {
+                                           "id":  "RUSTSEC-2025-0060",
+                                           "modified":  "2025-09-08T09:09:54Z"
+                                       }
+                                   ]
+                     },
+                     {
+                         "name":  "ringbuf",
+                         "version":  "0.4.8",
+                         "vulns":  [
+                                       {
+                                           "id":  "RUSTSEC-2026-0293",
+                                           "modified":  "2026-09-21T09:15:02.895664Z"
+                                       }
+                                   ]
+                     }
+                 ]
+}

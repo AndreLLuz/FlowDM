@@ -1,0 +1,14 @@
+[package]
+name = "fluxodm"
+version = "0.0.3"
+edition = "2021"
+description = "Independent Windows download manager visual prototype"
+
+[profile.release]
+opt-level = 2
+strip = true
+
+[dependencies]
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+anyhow = "1"
