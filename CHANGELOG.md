@@ -51,3 +51,17 @@ Não constitui versão funcional de gerenciador de downloads. A avaliação visu
 - Torrent/Magnet permanece experimental e isolado, sem mudanças funcionais; extensão de navegador e persistência ficam para versões seguintes.
 
 Limitações conhecidas: o número de conexões ainda não é configurável pela interface, o estado não sobrevive ao encerramento do aplicativo, não há download via redirecionamentos ou `Content-Disposition` e permanece necessária uma auditoria de dependências para distribuição geral.
+
+## 0.0.5 — 14/12/2026 — Persistência e recuperação local
+
+- Histórico HTTP/HTTPS persistido por usuário em `%LOCALAPPDATA%\FluxoDM-Chat\downloads-v1.dat` com verificação SHA-256 e substituição atômica do arquivo.
+- Downloads em andamento são pausados antes do encerramento normal; após reiniciar, tarefas recuperáveis aparecem na lista, aguardando o comando **Continuar**, sem acesso à rede automático.
+- Metadados de retomada guardados em `.fluxresume` junto ao arquivo `.part`; a retomada valida tamanho, data de modificação, SHA-256 de **todos** os bytes recebidos e offsets individuais dos segmentos.
+- Restauração do estado de faixas HTTP e retomada por `Range`/ETag forte, sem repetir os trechos já recebidos e validados.
+- Tarefas novas na fila e transferências concluídas permanecem visíveis entre execuções.
+- Arquivo parcial incompleto, ausente, modificado ou sem metadados seguros não é adivinhado nem sobrescrito; o motivo é mostrado na lista.
+- Histórico inválido é preservado e bloqueia gravações posteriores; segunda instância da mesma cópia não pode modificar a mesma base de dados.
+- Testes adicionais para round-trip do histórico, reabertura do estado HTTP de uma e oito conexões, corrupção de dados/metadados e interface Win32: tarefa criada na fila, aplicativo fechado/reaberto e linha restaurada.
+- Mantidos o motor torrent experimental, os ícones aprovados e a política de não acessar o GitHub durante o desenvolvimento.
+
+Limitação importante: encerramento forçado, queda de energia ou falha antes de salvar um checkpoint podem deixar o `.part` sem estado recuperável; recuperação persistente só é garantida após pausa/fechamento normal concluído. Ainda não há extensão do Brave nem filas/agendador funcionais.

@@ -1,0 +1,486 @@
+// Persistent HTTP download catalog, included by ui.rs.
+// No migrations from the original Work project. Only this copy's LOCALAPPDATA.
+use std::io::{self, Read, Write};
+use std::path::Path;
+const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
+const CATALOG_VERSION: u32 = 1;
+const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
+const CATALOG_MAX_ITEMS: usize = 1000;
+const CATALOG_MAX_STRING: usize = 32768;
+
+// Prevent concurrent instances from writing incompatible session histories.
+struct PersistenceLock(Handle);
+impl Drop for PersistenceLock {
+    fn drop(&mut self) {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CloseHandle(handle: Handle) -> i32;
+        }
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            security: *const std::ffi::c_void,
+            initial_owner: i32,
+            name: *const u16,
+        ) -> Handle;
+        fn GetLastError() -> u32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+    let label = wide("Local\\FluxoDM-Chat-Persistence-v1");
+    let handle = CreateMutexW(std::ptr::null(), 0, label.as_ptr());
+    if handle.is_null() || GetLastError() == 183 {
+        if !handle.is_null() {
+            CloseHandle(handle);
+        }
+        let text = "Já existe outra instância do FluxoDM-Chat usando este histórico ou não foi possível obter o bloqueio. Feche a outra instância antes de iniciar esta.";
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide(text).as_ptr(),
+            wide("FluxoDM — histórico ocupado").as_ptr(),
+            0x30,
+        );
+        None
+    } else {
+        Some(PersistenceLock(handle))
+    }
+}
+fn default_persistence_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir())
+        .join("FluxoDM-Chat")
+}
+fn catalog_path(dir: &Path) -> PathBuf {
+    dir.join("downloads-v1.dat")
+}
+fn invalid_catalog(reason: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason)
+}
+fn catalog_string(data: &mut Vec<u8>, value: &str) -> io::Result<()> {
+    if value.len() > CATALOG_MAX_STRING {
+        return Err(invalid_catalog("Campo de histórico muito longo."));
+    }
+    data.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    data.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+fn catalog_status(status: Status) -> u8 {
+    match status {
+        Status::Running => 1,
+        Status::Paused => 2,
+        Status::Queued => 3,
+        Status::Complete => 4,
+        Status::Cancelled => 5,
+        Status::Stopping => 6,
+        Status::Error => 7,
+    }
+}
+fn decode_status(code: u8) -> io::Result<Status> {
+    Ok(match code {
+        1 | 6 => Status::Paused, // Never auto-resume transfers from a previous process.
+        2 => Status::Paused,
+        3 => Status::Queued,
+        4 => Status::Complete,
+        5 => Status::Cancelled,
+        7 => Status::Error,
+        _ => return Err(invalid_catalog("Estado salvo desconhecido.")),
+    })
+}
+fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
+    let items: Vec<_> = downloads.iter().filter(|d| d.real).collect();
+    if items.len() > CATALOG_MAX_ITEMS {
+        return Err(invalid_catalog("Muitas tarefas no histórico."));
+    }
+    let mut output = Vec::new();
+    output.extend_from_slice(CATALOG_MAGIC);
+    output.extend_from_slice(&CATALOG_VERSION.to_le_bytes());
+    output.extend_from_slice(&(items.len() as u32).to_le_bytes());
+    for item in items {
+        output.extend_from_slice(&item.id.to_le_bytes());
+        output.push(catalog_status(item.status));
+        output.push(item.category.min(6) as u8);
+        output.push(u8::from(item.total_known));
+        output.push(u8::from(item.resumable));
+        output.extend_from_slice(&item.total.to_le_bytes());
+        match item.limit {
+            Some(value) => {
+                output.push(1);
+                output.extend_from_slice(&value.to_le_bytes());
+            }
+            None => {
+                output.push(0);
+                output.extend_from_slice(&0u64.to_le_bytes());
+            }
+        }
+        for number in item.parts.iter().chain(item.segment_lengths.iter()) {
+            output.extend_from_slice(&number.to_le_bytes());
+        }
+        for field in [
+            &item.name,
+            &item.url,
+            &item.destination,
+            &item.description,
+            &item.error,
+        ] {
+            catalog_string(&mut output, field)?;
+        }
+    }
+    if output.len() as u64 > CATALOG_MAX_SIZE {
+        return Err(invalid_catalog("Histórico acima do limite."));
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, &output)
+        .as_ref()
+        .to_vec();
+    output.extend_from_slice(&digest);
+    Ok(output)
+}
+struct CatalogReader<'a> {
+    contents: &'a [u8],
+    offset: usize,
+}
+impl<'a> CatalogReader<'a> {
+    fn take(&mut self, count: usize) -> io::Result<&'a [u8]> {
+        let until = self
+            .offset
+            .checked_add(count)
+            .ok_or_else(|| invalid_catalog("Comprimento inválido."))?;
+        let range = self
+            .contents
+            .get(self.offset..until)
+            .ok_or_else(|| invalid_catalog("Histórico truncado."))?;
+        self.offset = until;
+        Ok(range)
+    }
+    fn u8(&mut self) -> io::Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+    fn u32(&mut self) -> io::Result<u32> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> io::Result<u64> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+    fn string(&mut self) -> io::Result<String> {
+        let len = self.u32()? as usize;
+        if len > CATALOG_MAX_STRING {
+            return Err(invalid_catalog("Campo muito longo."));
+        }
+        String::from_utf8(self.take(len)?.to_vec())
+            .map_err(|_| invalid_catalog("Campo não está em UTF-8."))
+    }
+}
+fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
+    if data.len() as u64 > CATALOG_MAX_SIZE || data.len() < 16 + 32 {
+        return Err(invalid_catalog("Arquivo de histórico inválido."));
+    }
+    let (body, digest) = data.split_at(data.len() - 32);
+    if ring::digest::digest(&ring::digest::SHA256, body)
+        .as_ref()
+        .to_vec()
+        != digest
+    {
+        return Err(invalid_catalog("Checksum do histórico não corresponde."));
+    }
+    let mut reader = CatalogReader {
+        contents: body,
+        offset: 0,
+    };
+    if reader.take(8)? != CATALOG_MAGIC || reader.u32()? != CATALOG_VERSION {
+        return Err(invalid_catalog("Formato de histórico incompatível."));
+    }
+    let count = reader.u32()? as usize;
+    if count > CATALOG_MAX_ITEMS {
+        return Err(invalid_catalog("Número de tarefas inválido."));
+    }
+    let mut downloads = Vec::with_capacity(count);
+    let mut known_ids = std::collections::HashSet::new();
+    for _ in 0..count {
+        let id = reader.u64()?;
+        if id == 0 || id == u64::MAX || !known_ids.insert(id) {
+            return Err(invalid_catalog("Identificador duplicado ou inválido."));
+        }
+        let status = decode_status(reader.u8()?)?;
+        let category = reader.u8()? as usize;
+        if category > 6 {
+            return Err(invalid_catalog("Categoria inválida."));
+        }
+        let total_known = reader.u8()? != 0;
+        let resumable = reader.u8()? != 0;
+        let total = reader.u64()?;
+        let limit = match reader.u8()? {
+            0 => {
+                reader.u64()?;
+                None
+            }
+            1 => Some(reader.u64()?),
+            _ => return Err(invalid_catalog("Limitador inválido.")),
+        };
+        let mut parts = [0u64; 8];
+        let mut segment_lengths = [0u64; 8];
+        for value in &mut parts {
+            *value = reader.u64()?;
+        }
+        for value in &mut segment_lengths {
+            *value = reader.u64()?;
+        }
+        let name = reader.string()?;
+        let url = reader.string()?;
+        let destination = reader.string()?;
+        let description = reader.string()?;
+        let error = reader.string()?;
+        if name.is_empty()
+            || destination.is_empty()
+            || !Path::new(&destination).is_absolute()
+            || url.len() > 32768
+            || url.chars().any(char::is_control)
+            || !(url.starts_with("https://") || url.starts_with("http://"))
+        {
+            return Err(invalid_catalog("Tarefa com origem ou destino inválidos."));
+        }
+        let mut item = Download::demo();
+        item.id = id;
+        item.real = true;
+        item.name = name;
+        item.url = url;
+        item.destination = destination;
+        item.description = description;
+        item.error = error;
+        item.category = category;
+        item.total = total;
+        item.total_known = total_known;
+        item.resumable = resumable;
+        item.parts = parts;
+        item.segment_lengths = segment_lengths;
+        item.limit = limit;
+        item.actual_rate = 0;
+        item.status = status;
+        downloads.push(item);
+    }
+    if reader.offset != body.len() {
+        return Err(invalid_catalog("Dados extras no histórico."));
+    }
+    Ok(downloads)
+}
+fn write_catalog_file(dir: &Path, downloads: &[Download]) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let contents = write_catalog(downloads)?;
+    let path = catalog_path(dir);
+    let tmp = dir.join("downloads-v1.dat.new");
+    {
+        let mut output = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&tmp)?;
+        output.write_all(&contents)?;
+        output.sync_all()?;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(old: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    let source = wide(&tmp.to_string_lossy());
+    let destination = wide(&path.to_string_lossy());
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0x1 | 0x8) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+fn read_catalog_file(dir: &Path) -> io::Result<Vec<Download>> {
+    let mut file = std::fs::File::open(catalog_path(dir))?;
+    if file.metadata()?.len() > CATALOG_MAX_SIZE {
+        return Err(invalid_catalog("Histórico muito grande."));
+    }
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)?;
+    read_catalog(&data)
+}
+unsafe fn save_persisted_downloads() -> io::Result<()> {
+    if (*APP).persistence_blocked {
+        return Err(invalid_catalog(
+            "Histórico original inválido; gravação bloqueada.",
+        ));
+    }
+    let downloads = &(*APP).downloads;
+    // Capture completed/paused HTTP transfers only when workers are stopped.
+    for d in downloads.iter().filter(|d| d.real) {
+        let dest = Path::new(&d.destination);
+        if d.status == Status::Complete {
+            crate::transport::remove_recovery(dest)?;
+            continue;
+        }
+        if let Some(job) = (*APP).jobs.get_mut(&d.id) {
+            if job.worker.is_some() {
+                continue;
+            }
+            if let Some(state) = job.state.as_mut() {
+                if let Some(meta) = state.snapshot_for_recovery(&d.url)? {
+                    crate::transport::save_recovery(dest, &meta)?;
+                }
+            }
+        }
+    }
+    write_catalog_file(&(*APP).persistence_dir, downloads)?;
+    (*APP).persistence_dirty = false;
+    Ok(())
+}
+unsafe fn load_persisted_downloads() {
+    let records = match read_catalog_file(&(*APP).persistence_dir) {
+        Ok(items) => items,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+        Err(e) => {
+            // A bad catalog is never silently discarded/overwritten.
+            (*APP).persistence_blocked = true;
+            (*APP).persistence_error = Some(e.to_string());
+            (*APP).persistence_dirty = false;
+            return;
+        }
+    };
+    for mut d in records {
+        let dest = PathBuf::from(&d.destination);
+        let part = crate::transport::part_path_public(&dest);
+        if d.status == Status::Complete {
+            if !dest.is_file() {
+                d.status = Status::Error;
+                d.error = "Arquivo concluído não encontrado no destino salvo.".into();
+            }
+        } else if part.exists() {
+            match crate::transport::load_recovery(&dest).and_then(|meta| {
+                if meta.url != d.url {
+                    return Err(invalid_catalog("URL da recuperação não corresponde."));
+                }
+                let state = crate::transport::TransferState::open_recovery(&dest, &meta)?;
+                Ok(state)
+            }) {
+                Ok(state) => {
+                    (d.parts, d.segment_lengths) = state.segment_snapshot();
+                    d.total = state.total.unwrap_or(0);
+                    d.total_known = state.total.is_some();
+                    d.resumable = true;
+                    d.status = Status::Paused;
+                    d.error.clear();
+                    (*APP).jobs.insert(
+                        d.id,
+                        RealJob {
+                            worker: None,
+                            state: Some(state),
+                            last_time: Instant::now(),
+                            last_bytes: d.downloaded(),
+                        },
+                    );
+                }
+                Err(e) => {
+                    d.status = Status::Error;
+                    d.resumable = false;
+                    d.error = format!("Recuperação segura indisponível: {e}. Parcial preservado.");
+                }
+            }
+        } else if d.downloaded() > 0 {
+            d.status = Status::Error;
+            d.resumable = false;
+            d.error =
+                "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
+        } else {
+            d.status = Status::Queued;
+            d.error.clear();
+        }
+        (*APP).next_id = (*APP).next_id.max(d.id + 1);
+        (*APP).downloads.push(d);
+    }
+    (*APP).persistence_dirty = false;
+}
+unsafe fn finish_persisted_shutdown(window: Hwnd) {
+    KillTimer(window, 1);
+    if let Err(e) = save_persisted_downloads() {
+        let message = format!(
+            "Não foi possível salvar todo o histórico para a próxima execução: {e}.\nOs arquivos parciais existentes foram preservados; a recuperação automática poderá não funcionar."
+        );
+        MessageBoxW(
+            window,
+            wide(&message).as_ptr(),
+            wide("FluxoDM — erro ao salvar sessão").as_ptr(),
+            0x30,
+        );
+    }
+    DestroyWindow(window);
+}
+#[cfg(test)]
+mod persistence_catalog_tests {
+    use super::*;
+    #[test]
+    fn catalog_roundtrip_and_corruption_rejected() {
+        let mut d = Download::demo();
+        d.real = true;
+        d.id = 7;
+        d.name = "arquivo.bin".into();
+        d.url = "https://example.com/arquivo.bin".into();
+        d.destination = std::env::temp_dir()
+            .join("fluxodm-catalog-test.bin")
+            .to_string_lossy()
+            .into_owned();
+        d.status = Status::Paused;
+        d.parts = [100, 0, 0, 0, 0, 0, 0, 0];
+        d.segment_lengths = [200, 0, 0, 0, 0, 0, 0, 0];
+        let bytes = write_catalog(&[d]).unwrap();
+        let decoded = read_catalog(&bytes).unwrap();
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].id, 7);
+        assert_eq!(decoded[0].parts[0], 100);
+        assert_eq!(decoded[0].status, Status::Paused);
+        let mut tampered = bytes;
+        tampered[35] ^= 1;
+        assert!(read_catalog(&tampered).is_err());
+    }
+    #[test]
+    fn catalog_survives_disk_replacement_without_losing_entries() {
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("fluxodm-catalog-v005-{}-{id}", std::process::id()));
+        let mut d = Download::demo();
+        d.real = true;
+        d.id = 99;
+        d.name = "persistido.bin".into();
+        d.url = "https://example.net/persistido.bin".into();
+        d.destination = dir.join("persistido.bin").to_string_lossy().into_owned();
+        d.status = Status::Queued;
+        write_catalog_file(&dir, &[d.clone()]).unwrap();
+        let first = read_catalog_file(&dir).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].status, Status::Queued);
+        d.status = Status::Paused;
+        d.total = 8;
+        d.parts = [4, 0, 0, 0, 0, 0, 0, 0];
+        write_catalog_file(&dir, &[d]).unwrap();
+        let second = read_catalog_file(&dir).unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].parts[0], 4);
+        assert_eq!(second[0].status, Status::Paused);
+        assert!(!dir.join("downloads-v1.dat.new").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn active_downloads_restore_as_paused_not_auto_started() {
+        let mut d = Download::demo();
+        d.real = true;
+        d.id = 13;
+        d.url = "http://example.com/file".into();
+        d.destination = std::env::temp_dir()
+            .join("fluxodm-restart-test.bin")
+            .to_string_lossy()
+            .into_owned();
+        d.status = Status::Running;
+        assert_eq!(
+            read_catalog(&write_catalog(&[d]).unwrap()).unwrap()[0].status,
+            Status::Paused
+        );
+    }
+}

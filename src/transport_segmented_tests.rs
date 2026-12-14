@@ -53,7 +53,12 @@ mod segmented_tests {
                     handle.join().unwrap();
                 }
             });
-            Self { url, requests, stop, server: Some(server) }
+            Self {
+                url,
+                requests,
+                stop,
+                server: Some(server),
+            }
         }
         fn request_count(&self) -> usize {
             self.requests.lock().unwrap().len()
@@ -74,7 +79,9 @@ mod segmented_tests {
         mode: Mode,
         slow: bool,
     ) {
-        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         let mut req = Vec::new();
         let mut byte = [0u8];
         while !req.ends_with(b"\r\n\r\n") {
@@ -84,12 +91,18 @@ mod segmented_tests {
             req.push(byte[0]);
         }
         let request = String::from_utf8(req).unwrap();
-        let range = request.lines()
-            .find_map(|line| line.to_ascii_lowercase()
-                .strip_prefix("range: bytes=").map(str::to_owned));
+        let range = request.lines().find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("range: bytes=")
+                .map(str::to_owned)
+        });
         let Some(range) = range else { return };
-        let Some((start, end)) = range.split_once('-') else { return };
-        let Ok(start) = start.parse::<u64>() else { return };
+        let Some((start, end)) = range.split_once('-') else {
+            return;
+        };
+        let Ok(start) = start.parse::<u64>() else {
+            return;
+        };
         let Ok(end) = end.parse::<u64>() else { return };
         if end >= body.len() as u64 || end < start {
             return;
@@ -118,10 +131,12 @@ mod segmented_tests {
         }
     }
     fn destination() -> PathBuf {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "fluxodm-segments-{}-{unique}", std::process::id()
-        ));
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("fluxodm-segments-{}-{unique}", std::process::id()));
         fs::create_dir(&directory).unwrap();
         directory.join("actual.bin")
     }
@@ -146,14 +161,17 @@ mod segmented_tests {
         let mut state = TransferState::new(&dest).unwrap();
         let mut saw_eight = false;
         let result = run_transfer_auto_into(
-            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
             |_, total, _, limits| {
                 assert_eq!(total, Some(1_048_576));
                 if limits.iter().filter(|&&length| length > 0).count() == 8 {
                     saw_eight = true;
                 }
-            }
-        ).unwrap();
+            },
+        )
+        .unwrap();
         assert_eq!(result, TransferOutcome::Completed);
         assert!(saw_eight);
         assert_eq!(state.bytes, expected.len() as u64);
@@ -183,24 +201,80 @@ mod segmented_tests {
                 control.pause();
             })
         };
-        let outcome = run_transfer_auto_into(
-            &fixture.url, &mut state, control,
-            |bytes, _, _, _| {
+        let outcome =
+            run_transfer_auto_into(&fixture.url, &mut state, control, |bytes, _, _, _| {
                 downloaded.store(bytes, Ordering::Release);
-            }
-        ).unwrap();
+            })
+            .unwrap();
         stopper.join().unwrap();
         assert_eq!(outcome, TransferOutcome::Paused);
         assert!(state.bytes > 0 && state.bytes < expected.len() as u64);
         assert!(part_path(&dest).exists());
         assert!(!dest.exists());
         let outcome = run_transfer_auto_into(
-            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
             |_, _, _, _| {},
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(outcome, TransferOutcome::Completed);
         assert_eq!(fs::read(&dest).unwrap(), expected);
         assert!(fixture.request_count() > 9);
+        cleanup(&dest);
+    }
+    #[test]
+    fn interrupted_segmented_transfer_survives_full_state_reopen() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
+        let dest = destination();
+        let mut original = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        let received = Arc::new(AtomicU64::new(0));
+        let stopper = {
+            let stop = Arc::clone(&control);
+            let received = Arc::clone(&received);
+            thread::spawn(move || {
+                let since = Instant::now();
+                while received.load(Ordering::Acquire) == 0
+                    && since.elapsed() < Duration::from_secs(5)
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                stop.pause();
+            })
+        };
+        let result =
+            run_transfer_auto_into(&fixture.url, &mut original, control, |bytes, _, _, _| {
+                received.store(bytes, Ordering::Release);
+            })
+            .unwrap();
+        stopper.join().unwrap();
+        assert_eq!(result, TransferOutcome::Paused);
+        assert!(original.bytes > 0 && original.bytes < expected.len() as u64);
+        let previous = original.bytes;
+        let info = original
+            .snapshot_for_recovery(&fixture.url)
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.segments.len(), 8);
+        save_recovery(&dest, &info).unwrap();
+        drop(original);
+        let saved = load_recovery(&dest).unwrap();
+        assert_eq!(saved.url, fixture.url);
+        let mut restored = TransferState::open_recovery(&dest, &saved).unwrap();
+        assert_eq!(restored.bytes, previous);
+        let result = run_transfer_auto_into(
+            &fixture.url,
+            &mut restored,
+            Arc::new(TransferControl::new()),
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        assert!(!part_path(&dest).exists());
+        remove_recovery(&dest).unwrap();
         cleanup(&dest);
     }
     #[test]
@@ -210,13 +284,15 @@ mod segmented_tests {
         let mut state = TransferState::new(&dest).unwrap();
         let mut injected = false;
         let result = run_transfer_auto_into(
-            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
             |bytes, _, _, _| {
                 if bytes > 0 && !injected {
                     fs::write(&dest, b"keep original").unwrap();
                     injected = true;
                 }
-            }
+            },
         );
         assert!(injected);
         assert!(result.is_err());
@@ -232,7 +308,9 @@ mod segmented_tests {
         let dest = destination();
         let mut state = TransferState::new(&dest).unwrap();
         let result = run_transfer_auto_into(
-            &fixture.url, &mut state, Arc::new(TransferControl::new()),
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
             |_, _, _, _| {},
         );
         assert!(result.is_err());

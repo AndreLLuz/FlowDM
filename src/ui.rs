@@ -90,6 +90,10 @@ struct App {
     updating: bool,
     jobs: HashMap<u64, RealJob>,
     next_id: u64,
+    persistence_dir: PathBuf,
+    persistence_dirty: bool,
+    persistence_blocked: bool,
+    persistence_error: Option<String>,
     closing: bool,
 }
 static mut APP: *mut App = null_mut();
@@ -565,7 +569,7 @@ unsafe fn update_list() {
 }
 unsafe fn create_main() {
     let h = window(
-        "FluxoDM v0.0.4 — HTTP/HTTPS segmentado + Torrent",
+        "FluxoDM v0.0.5 — Recuperação de downloads",
         1160,
         720,
         null_mut(),
@@ -605,7 +609,7 @@ unsafe fn create_main() {
     );
     label(
         h,
-        "HTTP/HTTPS • até 8 conexões por arquivo • transferências locais",
+        "HTTP/HTTPS • até 8 conexões • histórico local e recuperação segura",
         13,
         [8, 690, 1000, 24],
     );
@@ -1111,6 +1115,7 @@ unsafe fn accept_download(start: bool) {
     }
     close_window((*APP).progress);
     (*APP).downloads.push(d);
+    (*APP).persistence_dirty = true;
     (*APP).selection = (*APP).downloads.len() - 1;
     (*APP).category = -1;
     close_window(h);
@@ -1673,6 +1678,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                     close_window((*APP).complete);
                     (*APP).jobs.remove(&d.id);
                     (*APP).downloads.remove((*APP).selection);
+                    (*APP).persistence_dirty = true;
                     (*APP).selection = 0;
                     rebuild_list();
                 }
@@ -1692,6 +1698,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 (*APP).jobs.remove(&id);
             }
             (*APP).selection = 0;
+            (*APP).persistence_dirty = true;
             rebuild_list();
         }
         106 => open_options(),
@@ -1702,7 +1709,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.4\nHTTP/HTTPS com até 8 conexões reais por arquivo.\nRetomada HTTP exige ETag forte e tamanho conhecido.\nTorrent/Magnet experimental. Extensão, persistência e múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.5\nHistórico local e recuperação dos downloads HTTP/HTTPS pausados após reiniciar.\nAté 8 conexões por arquivo, ETag forte obrigatório para retomada.\nTorrent/Magnet experimental. Filas, extensão e múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -1998,11 +2005,16 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 let previous = progress_selected().map(|d| d.status);
                 poll_real();
                 poll_torrent();
+                if (*APP).shine % 20 == 0 && (*APP).persistence_dirty && !(*APP).closing {
+                    if let Err(e) = save_persisted_downloads() {
+                        set_text(item(h, 13), &format!("Falha ao salvar histórico: {e}"));
+                    }
+                }
                 if (*APP).closing
                     && (*APP).jobs.values().all(|j| j.worker.is_none())
                     && (*APP).torrent_worker.is_none()
                 {
-                    DestroyWindow(h);
+                    finish_persisted_shutdown(h);
                     return 0;
                 }
                 for d in &mut (*APP).downloads {
@@ -2076,6 +2088,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
 pub fn run() {
     unsafe {
         SetProcessDpiAwarenessContext(-4);
+        let Some(_persistence_lock) = acquire_persistence_lock() else {
+            return;
+        };
         let ic = InitControls {
             size: size_of::<InitControls>() as u32,
             flags: 0x4000 | 0xff,
@@ -2120,6 +2135,10 @@ pub fn run() {
             updating: false,
             jobs: HashMap::new(),
             next_id: 1,
+            persistence_dir: default_persistence_dir(),
+            persistence_dirty: false,
+            persistence_blocked: false,
+            persistence_error: None,
             closing: false,
         }));
         let class = wide("FluxoDM.Native");
@@ -2138,8 +2157,18 @@ pub fn run() {
         if RegisterClassW(&wc) == 0 {
             return;
         }
+        load_persisted_downloads();
         create_main();
         update_controls();
+        if let Some(error) = &(*APP).persistence_error {
+            let message = format!("O histórico anterior não pôde ser carregado: {error}\\n\\nO arquivo original foi preservado e a gravação automática está bloqueada para evitar perda dos dados.");
+            MessageBoxW(
+                (*APP).main,
+                wide(&message).as_ptr(),
+                wide("FluxoDM — histórico inválido").as_ptr(),
+                0x30,
+            );
+        }
         if startup_argument("--torrent").is_some() {
             open_torrent();
         }
@@ -2561,6 +2590,11 @@ unsafe fn start_real(idx: usize) {
             return;
         }
         Ok(Worker::resume(d.url.clone(), state))
+    } else if crate::transport::part_path_public(&PathBuf::from(&d.destination)).exists() {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "Existe parcial sem metadados válidos. Escolha outro destino para não sobrescrevê-lo.",
+        ))
     } else {
         Worker::start(d.url.clone(), &PathBuf::from(&d.destination))
     };
@@ -2574,11 +2608,13 @@ unsafe fn start_real(idx: usize) {
             item.status = Status::Running;
             item.error.clear();
             item.actual_rate = 0;
+            (*APP).persistence_dirty = true;
         }
         Err(e) => {
             let item = &mut (&mut (*APP).downloads)[idx];
             item.status = Status::Error;
             item.error = e.to_string();
+            (*APP).persistence_dirty = true;
             MessageBoxW(
                 (*APP).main,
                 wide(&format!("Não foi possível iniciar: {e}")).as_ptr(),
@@ -2599,12 +2635,14 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
             worker.control.pause();
         }
         d.status = Status::Stopping;
+        (*APP).persistence_dirty = true;
     } else if d.status != Status::Complete {
         d.status = if cancel {
             Status::Cancelled
         } else {
             Status::Paused
         };
+        (*APP).persistence_dirty = true;
     }
 }
 unsafe fn sync_real_limit(idx: usize) {
@@ -2670,6 +2708,7 @@ unsafe fn poll_real() {
                                     TransferOutcome::Cancelled => Status::Cancelled,
                                 };
                                 job.state = Some(state);
+                                (*APP).persistence_dirty = true;
                             }
                             Err(e) => {
                                 (d.parts, d.segment_lengths) = state.segment_snapshot();
@@ -2680,6 +2719,7 @@ unsafe fn poll_real() {
                                 d.status = Status::Error;
                                 d.error = format!("{e} O parcial foi preservado, se criado.");
                                 errors.push(d.error.clone());
+                                (*APP).persistence_dirty = true;
                             }
                         }
                     }
@@ -2700,6 +2740,7 @@ unsafe fn poll_real() {
                     errors.push(d.error.clone());
                 }
                 job.worker = None;
+                (*APP).persistence_dirty = true;
             }
         }
     }
@@ -2720,15 +2761,16 @@ unsafe fn request_shutdown() {
         worker.stop();
     }
     for i in 0..(*APP).downloads.len() {
-        stop_real(i, true);
+        stop_real(i, false);
     }
+    (*APP).persistence_dirty = true;
     set_text((*APP).main, "FluxoDM — encerrando transferências...");
     set_text(
         item((*APP).main, 13),
         "Aguardando operações de rede terminarem; arquivos parciais serão preservados.",
     );
     if (*APP).jobs.values().all(|j| j.worker.is_none()) && (*APP).torrent_worker.is_none() {
-        DestroyWindow((*APP).main);
+        finish_persisted_shutdown((*APP).main);
     }
 }
 
@@ -2743,6 +2785,7 @@ fn startup_argument(name: &str) -> Option<String> {
 }
 
 include!("ui_torrent.rs");
+include!("ui_persistence.rs");
 
 mod category_icons {
     include!("category_icons.rs");

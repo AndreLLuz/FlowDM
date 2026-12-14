@@ -2,7 +2,7 @@
 use std::{
     ffi::c_void,
     fs::{self, File, OpenOptions},
-    io::{self, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     mem::{size_of, zeroed},
     os::windows::fs::{FileExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -222,6 +222,9 @@ fn rejects_invalid_etag_for_resume() {
         assert!(strong_etag(Some(v.into())).is_none());
     }
     assert_eq!(strong_etag(Some("\"abc\"".into())), Some("\"abc\"".into()));
+}
+pub fn part_path_public(destination: &Path) -> PathBuf {
+    part_path(destination)
 }
 fn part_path(destination: &Path) -> PathBuf {
     let mut p = destination.as_os_str().to_os_string();
@@ -537,6 +540,7 @@ pub fn plan_segments(total: u64, requested: usize) -> io::Result<Vec<(u64, u64)>
     Ok(ranges)
 }
 include!("transport_segmented.rs");
+include!("transport_persistence.rs");
 
 fn parse_content_range(s: &str) -> io::Result<(u64, u64, u64)> {
     let v = s

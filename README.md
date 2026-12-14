@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.4 — versão experimental
+﻿# FluxoDM 0.0.5 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -22,9 +22,23 @@ O resultado padrão estará em `target\release\fluxodm.exe`. Os executáveis nã
 
 **Novidade 0.0.4:** arquivos HTTP/HTTPS elegíveis são transferidos com **até 8 conexões simultâneas por arquivo**, usando solicitações `Range` de bytes disjuntos; a janela exibe o progresso individual real de cada conexão. O servidor precisa responder ao teste com `206`, `Content-Range` exato, tamanho conhecido, codificação identidade e ETag forte. Se ignorar `Range` e responder `200`, o FluxoDM consome essa mesma resposta em uma conexão, sem download duplicado.
 
-A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento **durante a sessão atual**, de modo que a retomada não repete segmentos já finalizados. Não sobrescreve arquivo de destino nem `.part` preexistentes.
+A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento, permitindo **continuar após fechar e abrir novamente o FluxoDM**, sem repetir as partes já gravadas e validadas. Não sobrescreve arquivo de destino nem `.part` preexistentes.
 
-**Limitações HTTP:** máximo de 8 conexões reais por arquivo nesta versão; conexões 9–20 exibidas apenas como espaço reservado. Não há escolha manual da quantidade de conexões. Sem recuperação após encerrar o aplicativo (estado de segmentos é mantido somente em memória); redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
+**Limitações HTTP:** máximo de 8 conexões reais por arquivo nesta versão; conexões 9–20 exibidas apenas como espaço reservado. Não há escolha manual da quantidade de conexões. Redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
+
+## Histórico e recuperação entre execuções — novidade 0.0.5
+
+O FluxoDM agora salva a lista de downloads HTTP/HTTPS da cópia independente em:
+
+`%LOCALAPPDATA%\FluxoDM-Chat\downloads-v1.dat`
+
+Para retomar um download interrompido, clique em **Pausar** e aguarde a operação terminar, ou **feche o FluxoDM normalmente**, aguardando o encerramento das transferências. Ao reabrir, os downloads anteriores aparecem na lista. Selecione o arquivo e clique em **Continuar**. O download não começa sozinho. Os registros de downloads já concluídos e de tarefas ainda não iniciadas também são preservados.
+
+Para downloads com ETag forte e tamanho conhecido, o programa salva um pequeno arquivo `.fluxresume` junto do `.part`. Ele contém os offsets e as validações necessários para reconstruir as oito faixas sem rebaixar a verificação HTTP. Antes de retomar, o programa confere o tamanho, a data de modificação e o **SHA-256 de todos os bytes já recebidos**. Os metadados locais também têm checksum, e a gravação do histórico utiliza substituição atômica.
+
+**Limitações importantes:** a recuperação é garantida somente quando o encerramento normal ou a pausa terminaram e os metadados foram gravados corretamente. Quedas de energia, encerramento forçado e falhas antes de salvar o checkpoint podem deixar um `.part` sem estado recuperável. O programa **não tenta adivinhar os segmentos**, nem sobrescreve arquivos existentes para forçar uma retomada. Servidores sem ETag forte e tamanho conhecido podem baixar normalmente, mas não permitem continuar um parcial depois de reiniciar. Mover ou modificar o `.part`/`.fluxresume` manualmente impede a recuperação. As URLs de download são armazenadas localmente em texto legível (inclusive parâmetros da URL), sem envio de telemetria.
+
+Se o histórico estiver danificado, o FluxoDM avisa e **bloqueia a sobrescrita do arquivo antigo**. Uma segunda instância usando o mesmo histórico também é impedida, para evitar gravações concorrentes.
 
 ## Torrent / Magnet (experimental)
 
@@ -46,7 +60,7 @@ cargo test --locked --offline
 cargo build --release --locked --offline
 ```
 
-Os novos testes HTTP de segmentos executam em loopback automaticamente, incluindo montagem exata do arquivo, pausa/retomada por segmento, ETag divergente e proteção de destino. O teste `local_torrent_and_magnet` permanece ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.4.md`.
+Os testes HTTP e de recuperação executam em loopback automaticamente, incluindo montagem exata do arquivo, pausa/retomada por segmento, reabertura real do parcial, ETag divergente, proteção de destino e detecção de corrupção dos metadados. O teste `local_torrent_and_magnet` permanece ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.5.md`.
 
 ## Segurança e distribuição
 
@@ -58,10 +72,11 @@ Não há instalação silenciosa, registro automático de links magnet, associa�
 
 - `src/ui.rs`, `src/ui_torrent.rs`, `src/win32.rs`: interface nativa Windows.
 - `src/category_icons.rs`, `src/toolbar_icons.rs`, `assets/toolbar/`: recursos gráficos próprios.
-- `src/transport.rs`, `src/transport_segmented.rs`: transporte HTTP/HTTPS, segmentos simultâneos e arquivos parciais; `src/transport_segmented_tests.rs`: testes em servidor HTTP local.
+- `src/transport.rs`, `src/transport_segmented.rs`, `src/transport_persistence.rs`: transporte HTTP/HTTPS, segmentos simultâneos, metadados de retomada e arquivos parciais; módulos `*_tests.rs`: testes em servidor HTTP local.
+- `src/ui_persistence.rs`: histórico local, recuperação de tarefas e proteção contra execução simultânea.
 - `src/engine.rs`, `src/model.rs`: worker e estados.
 - `src/torrent.rs`: worker BitTorrent, metadados, seleção e progresso.
 - `src/bin/`: utilitário HTTP e fixture local torrent.
 - `docs/`: comparações e relatórios de testes.
 
-Próxima etapa proposta **0.0.5**: persistência/recuperação após reiniciar o programa; em seguida filas/agendamento, extensão para Brave/Chrome/Edge e integração completa de múltiplos torrents. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
+Próxima etapa proposta **0.0.6**: filas operacionais, categorias e agendamento; depois integração Brave/Chrome/Edge e integração completa de múltiplos torrents. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
