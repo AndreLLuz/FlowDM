@@ -94,6 +94,15 @@ struct App {
     persistence_dirty: bool,
     persistence_blocked: bool,
     persistence_error: Option<String>,
+    queue_plan: QueuePlan,
+    queue_dirty: bool,
+    queue_blocked: bool,
+    queue_error: Option<String>,
+    scheduler_selected: u64,
+    scheduler_category: usize,
+    requeue_after_stop: HashSet<u64>,
+    last_queue_start: HashMap<u64, u64>,
+    last_queue_stop: HashMap<u64, u64>,
     closing: bool,
 }
 static mut APP: *mut App = null_mut();
@@ -545,7 +554,7 @@ unsafe fn update_list() {
         };
         let vals = [
             d.name.clone(),
-            "Principal".into(),
+            (*APP).queue_plan.queue_name(d.id).into(),
             if d.total_known {
                 size(d.total)
             } else {
@@ -569,7 +578,7 @@ unsafe fn update_list() {
 }
 unsafe fn create_main() {
     let h = window(
-        "FluxoDM v0.0.5 — Recuperação de downloads",
+        "FluxoDM v0.0.6 - Filas e agendamento",
         1160,
         720,
         null_mut(),
@@ -605,11 +614,11 @@ unsafe fn create_main() {
         12,
         [224, 78, 928, 600],
         &HEADS,
-        &[260, 62, 95, 105, 110, 145, 155, 230, 320],
+        &[240, 120, 95, 105, 110, 145, 155, 230, 320],
     );
     label(
         h,
-        "HTTP/HTTPS • até 8 conexões • histórico local e recuperação segura",
+        "HTTP/HTTPS • até 8 conexões • filas reais, categorias e agendamento",
         13,
         [8, 690, 1000, 24],
     );
@@ -1028,6 +1037,25 @@ unsafe fn open_confirm() {
         SendMessageW(combo, 0x143, 0, wide(c).as_ptr() as isize);
     }
     SendMessageW(combo, 0x14e, 0, 0);
+    label(h, "Fila", 314, [450, 63, 35, 24]);
+    let queue_combo = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        315,
+        TABSTOP | 0x200003,
+        [485, 59, 175, 230],
+    );
+    for q in &(*APP).queue_plan.queues {
+        SendMessageW(queue_combo, 0x143, 0, wide(&q.name).as_ptr() as isize);
+    }
+    let qi = (*APP)
+        .queue_plan
+        .queues
+        .iter()
+        .position(|q| q.id == (*APP).queue_plan.default_queue)
+        .unwrap_or(0);
+    SendMessageW(queue_combo, 0x14e, qi, 0);
     button(h, "+", 304, [405, 59, 30, 28]);
     enable(h, 304, false);
     label(h, "Salvar como...", 305, [20, 104, 94, 24]);
@@ -1071,6 +1099,8 @@ unsafe fn accept_download(start: bool) {
         open_torrent_with_source(&url);
         return;
     }
+    // If the user passed an HTTP URL on the command line, the filename is
+    // suggested by open_confirm; manual edits to the destination take precedence.
     let destination = get_text(item(h, 306));
     if url.trim().is_empty() || destination.trim().is_empty() {
         MessageBoxW(
@@ -1101,6 +1131,15 @@ unsafe fn accept_download(start: bool) {
     d.description = get_text(item(h, 309));
     d.parts = [0; 8];
     d.category = SendMessageW(item(h, 303), 0x147, 0, 0).clamp(0, 6) as usize;
+    if d.category == 0 {
+        d.category = queues::classify(&d.name);
+    }
+    let queue_index = SendMessageW(item(h, 315), 0x147, 0, 0).max(0) as usize;
+    let queue_id = (&(*APP).queue_plan.queues)
+        .get(queue_index)
+        .map(|q| q.id)
+        .unwrap_or((*APP).queue_plan.default_queue);
+    let download_id = d.id;
     (*APP).remember_path = check(h, 307);
     if (*APP).remember_path {
         let folder = destination
@@ -1108,6 +1147,8 @@ unsafe fn accept_download(start: bool) {
             .map(|(p, _)| p)
             .unwrap_or(FOLDERS[d.category]);
         (*APP).remembered_paths[d.category] = folder.into();
+        (*APP).queue_plan.category_dirs[d.category] = folder.into();
+        (*APP).queue_dirty = true;
     }
     d.status = Status::Queued;
     if (*APP).remember_limit {
@@ -1115,6 +1156,8 @@ unsafe fn accept_download(start: bool) {
     }
     close_window((*APP).progress);
     (*APP).downloads.push(d);
+    (*APP).queue_plan.assign(download_id, queue_id);
+    (*APP).queue_dirty = true;
     (*APP).persistence_dirty = true;
     (*APP).selection = (*APP).downloads.len() - 1;
     (*APP).category = -1;
@@ -1250,91 +1293,7 @@ unsafe fn open_options() {
     ShowWindow(h, 5);
 }
 unsafe fn open_scheduler() {
-    if !(*APP).scheduler.is_null() {
-        return;
-    }
-    let h = window(
-        "Agendar — Demonstração visual",
-        830,
-        580,
-        (*APP).main,
-        false,
-    );
-    (*APP).scheduler = h;
-    label(h, "Tarefas", 600, [20, 20, 190, 25]);
-    let tree = ctrl(
-        h,
-        "LISTBOX",
-        "",
-        601,
-        0x00800000 | TABSTOP | 1,
-        [20, 54, 210, 450],
-    );
-    for s in [
-        "Fila Principal de Download",
-        "Fila de Sincronização",
-        "Limites de download",
-    ] {
-        SendMessageW(tree, 0x180, 0, wide(s).as_ptr() as isize);
-    }
-    SendMessageW(tree, 0x186, 0, 0);
-    label(h, "Fila Principal de Download", 602, [260, 18, 540, 24]);
-    label(
-        h,
-        "Agendar     Arquivos na lista da fila",
-        603,
-        [260, 55, 540, 24],
-    );
-    label(h, "Baixando a primeira vez", 604, [280, 91, 510, 25]);
-    checkbox(
-        h,
-        "Iniciar o download quando iniciar o FluxoDM",
-        605,
-        [280, 126, 510, 25],
-    );
-    checkbox(h, "Iniciar downloads às", 606, [280, 172, 260, 25]);
-    edit(h, "23:00:00", 607, [590, 169, 130, 29]);
-    label(h, "Uma vez       Todo(a)", 608, [300, 214, 450, 25]);
-    label(
-        h,
-        "Domingo    Segunda    Terça    Quarta    Quinta    Sexta    Sábado",
-        609,
-        [280, 251, 510, 42],
-    );
-    checkbox(h, "Parar download às", 610, [280, 308, 260, 25]);
-    edit(h, "07:30:00", 611, [590, 305, 130, 29]);
-    checkbox(
-        h,
-        "Tentativas para cada arquivo se houver falha:",
-        612,
-        [280, 350, 420, 25],
-    );
-    edit(h, "10", 613, [730, 346, 65, 29]);
-    checkbox(h, "Abrir arquivo quando terminar", 614, [280, 395, 510, 25]);
-    checkbox(
-        h,
-        "Sair do FluxoDM quando terminar",
-        615,
-        [280, 427, 510, 25],
-    );
-    checkbox(
-        h,
-        "Desligar o computador quando terminar",
-        616,
-        [280, 459, 510, 25],
-    );
-    for id in 604..=616 {
-        enable(h, id, false);
-    }
-    label(
-        h,
-        "Prévia visual — agendamento ainda indisponível",
-        617,
-        [20, 520, 560, 30],
-    );
-    button(h, "Fechar", 618, [660, 518, 140, 34]);
-    theme();
-    ShowWindow(h, 5);
+    open_queue_scheduler();
 }
 unsafe fn fill(dc: Handle, r: Rect, color: u32) {
     let b = CreateSolidBrush(color);
@@ -1627,7 +1586,11 @@ unsafe fn context_menu() {
         ("Parar download", 102, d.status != Status::Running),
         ("Atualizar endereço de download", 145, true),
         ("Remover da lista", 104, false),
-        ("Mover para fila", 146, true),
+        (
+            "Mover para fila",
+            146,
+            !d.real || matches!(d.status, Status::Running | Status::Stopping),
+        ),
         ("Propriedades", 120, false),
     ] {
         menu_add(m, text, id, if disabled { 1 } else { 0 });
@@ -1643,20 +1606,26 @@ unsafe fn context_menu() {
 unsafe fn command(h: Hwnd, id: i32, code: u32) {
     match id {
         150 => open_torrent(),
+        600..=640 => {
+            if queue_ui_commands(id, code) {
+                return;
+            }
+        }
+        146 => open_scheduler(),
         700..=719 => torrent_command(h, id),
         100 => {
             if !(*APP).closing {
                 open_confirm();
             }
         }
-        101 | 102 | 103 | 108 | 109 => {
-            let indices: Vec<usize> = if matches!(id, 103 | 108 | 109) {
+        101 | 102 | 103 => {
+            let indices: Vec<usize> = if id == 103 {
                 (0..(*APP).downloads.len()).collect()
             } else {
                 vec![(*APP).selection]
             };
             for idx in indices {
-                if matches!(id, 101 | 108) {
+                if id == 101 {
                     start_real(idx);
                 } else {
                     stop_real(idx, false);
@@ -1668,8 +1637,25 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             update_list();
             update_progress();
         }
+        108 => queue_start((*APP).queue_plan.default_queue),
+        109 => queue_stop((*APP).queue_plan.default_queue),
         104 => {
             if let Some(d) = selected() {
+                let message = format!(
+                    "Tem certeza que deseja excluir \"{}\" da lista de downloads?\n\nO arquivo baixado no disco NÃO será apagado.",
+                    d.name
+                );
+                // MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2:
+                // no destructive action unless the user explicitly chooses SIM.
+                if MessageBoxW(
+                    (*APP).main,
+                    wide(&message).as_ptr(),
+                    wide("Confirmar exclusão — FluxoDM").as_ptr(),
+                    0x4 | 0x20 | 0x100,
+                ) != 6
+                {
+                    return;
+                }
                 if (*APP).jobs.get(&d.id).is_some_and(|j| j.worker.is_some()) {
                     stop_real((*APP).selection, true);
                     MessageBoxW(h, wide("Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.").as_ptr(), wide("FluxoDM").as_ptr(), 0x40);
@@ -1677,6 +1663,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                     close_window((*APP).progress);
                     close_window((*APP).complete);
                     (*APP).jobs.remove(&d.id);
+                    (*APP).queue_plan.remove(d.id);
+                    (*APP).queue_dirty = true;
                     (*APP).downloads.remove((*APP).selection);
                     (*APP).persistence_dirty = true;
                     (*APP).selection = 0;
@@ -1696,7 +1684,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             (*APP).downloads.retain(|d| d.status != Status::Complete);
             for id in ids {
                 (*APP).jobs.remove(&id);
+                (*APP).queue_plan.remove(id);
             }
+            (*APP).queue_dirty = true;
             (*APP).selection = 0;
             (*APP).persistence_dirty = true;
             rebuild_list();
@@ -1709,7 +1699,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.5\nHistórico local e recuperação dos downloads HTTP/HTTPS pausados após reiniciar.\nAté 8 conexões por arquivo, ETag forte obrigatório para retomada.\nTorrent/Magnet experimental. Filas, extensão e múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.6\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Extensão do navegador e integração de múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -1782,7 +1772,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         311 => accept_download(false),
         312 => accept_download(true),
-        313 | 413 | 510 | 618 => close_window(h),
+        313 | 413 | 510 => close_window(h),
         414 => {
             (*APP).show_complete = !check(h, 414);
         }
@@ -2005,9 +1995,17 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 let previous = progress_selected().map(|d| d.status);
                 poll_real();
                 poll_torrent();
+                if (*APP).shine % 20 == 0 {
+                    queue_tick();
+                }
                 if (*APP).shine % 20 == 0 && (*APP).persistence_dirty && !(*APP).closing {
                     if let Err(e) = save_persisted_downloads() {
                         set_text(item(h, 13), &format!("Falha ao salvar histórico: {e}"));
+                    }
+                }
+                if (*APP).shine % 20 == 0 && (*APP).queue_dirty && !(*APP).closing {
+                    if let Err(e) = queue_save() {
+                        set_text(item(h, 13), &format!("Falha ao salvar filas: {e}"));
                     }
                 }
                 if (*APP).closing
@@ -2139,6 +2137,15 @@ pub fn run() {
             persistence_dirty: false,
             persistence_blocked: false,
             persistence_error: None,
+            queue_plan: QueuePlan::new(&default_folder()),
+            queue_dirty: false,
+            queue_blocked: false,
+            queue_error: None,
+            scheduler_selected: 1,
+            scheduler_category: 0,
+            requeue_after_stop: HashSet::new(),
+            last_queue_start: HashMap::new(),
+            last_queue_stop: HashMap::new(),
             closing: false,
         }));
         let class = wide("FluxoDM.Native");
@@ -2148,7 +2155,7 @@ pub fn run() {
             cls: 0,
             wnd: 0,
             instance: GetModuleHandleW(null()),
-            icon: null_mut(),
+            icon: LoadIconW(GetModuleHandleW(null()), 1usize as *const u16),
             cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
             background: null_mut(),
             menu: null(),
@@ -2158,6 +2165,7 @@ pub fn run() {
             return;
         }
         load_persisted_downloads();
+        queue_load();
         create_main();
         update_controls();
         if let Some(error) = &(*APP).persistence_error {
@@ -2166,6 +2174,15 @@ pub fn run() {
                 (*APP).main,
                 wide(&message).as_ptr(),
                 wide("FluxoDM — histórico inválido").as_ptr(),
+                0x30,
+            );
+        }
+        if let Some(error) = &(*APP).queue_error {
+            let message = format!("As filas anteriores não puderam ser carregadas: {error}\\nO arquivo original foi preservado e a gravação de filas foi bloqueada.");
+            MessageBoxW(
+                (*APP).main,
+                wide(&message).as_ptr(),
+                wide("FluxoDM — filas inválidas").as_ptr(),
                 0x30,
             );
         }
@@ -2469,13 +2486,29 @@ unsafe fn update_suggested_destination(h: Hwnd, url: &str) {
     if !is_generated && !is_folder && !is_suggested {
         return; // honor user changes
     }
-    let folder = if is_folder {
+    let selected_category = SendMessageW(item(h, 303), 0x147, 0, 0).clamp(0, 6) as usize;
+    let classified = queues::classify(&name);
+    let category = if selected_category == 0 && classified != 0 {
+        SendMessageW(item(h, 303), 0x14e, classified, 0);
+        classified
+    } else {
+        selected_category
+    };
+    let original_folder = if is_folder {
         PathBuf::from(&current)
     } else {
         current_path
             .parent()
             .unwrap_or_else(|| std::path::Path::new(""))
             .to_path_buf()
+    };
+    let preferred_folder = PathBuf::from(&(*APP).remembered_paths[category]);
+    // Never change a manually edited output path. Suggestions may follow the
+    // saved per-category folder, provided it exists on disk.
+    let folder = if !is_folder && (is_generated || is_suggested) && preferred_folder.is_dir() {
+        preferred_folder
+    } else {
+        original_folder
     };
     if folder.is_dir() {
         let candidate = folder.join(name);
@@ -2560,6 +2593,13 @@ unsafe fn start_real(idx: usize) {
             Status::Running | Status::Stopping | Status::Complete
         )
     {
+        return;
+    }
+    if !queue_slot_available(d.id) {
+        set_text(
+            item((*APP).main, 13),
+            "Limite de downloads simultâneos atingido. A tarefa aguarda uma vaga na fila.",
+        );
         return;
     }
     let job = (*APP).jobs.entry(d.id).or_insert_with(|| RealJob {
@@ -2725,6 +2765,14 @@ unsafe fn poll_real() {
                     }
                 }
             }
+            if finished {
+                if (*APP).requeue_after_stop.remove(&id)
+                    && (&(*APP).downloads)[idx].status == Status::Paused
+                {
+                    (&mut (*APP).downloads)[idx].status = Status::Queued;
+                    (*APP).persistence_dirty = true;
+                }
+            }
             if worker.is_finished() && (finished || disconnected) {
                 let join = worker.join();
                 if join.is_err()
@@ -2786,6 +2834,7 @@ fn startup_argument(name: &str) -> Option<String> {
 
 include!("ui_torrent.rs");
 include!("ui_persistence.rs");
+include!("ui_queues.rs");
 
 mod category_icons {
     include!("category_icons.rs");

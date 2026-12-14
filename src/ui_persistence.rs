@@ -397,9 +397,12 @@ unsafe fn load_persisted_downloads() {
 }
 unsafe fn finish_persisted_shutdown(window: Hwnd) {
     KillTimer(window, 1);
-    if let Err(e) = save_persisted_downloads() {
+    let history_error = save_persisted_downloads().err();
+    let queues_error = queue_save().err();
+    if history_error.is_some() || queues_error.is_some() {
         let message = format!(
-            "Não foi possível salvar todo o histórico para a próxima execução: {e}.\nOs arquivos parciais existentes foram preservados; a recuperação automática poderá não funcionar."
+            "Não foi possível salvar completamente a sessão. Histórico: {:?}; filas: {:?}.\nOs arquivos parciais existentes foram preservados.",
+            history_error, queues_error
         );
         MessageBoxW(
             window,

@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.5 — versão experimental
+﻿# FluxoDM 0.0.6 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -40,6 +40,22 @@ Para downloads com ETag forte e tamanho conhecido, o programa salva um pequeno a
 
 Se o histórico estiver danificado, o FluxoDM avisa e **bloqueia a sobrescrita do arquivo antigo**. Uma segunda instância usando o mesmo histórico também é impedida, para evitar gravações concorrentes.
 
+## Filas, categorias e agendamento — novidade 0.0.6
+
+O botão **Agendar** abre agora um gerenciador funcional de filas. A fila **Principal** e a fila **Sincronização** vêm configuradas; é possível criar filas adicionais (até oito), renomeá-las e excluí-las, mantendo a Principal. Cada fila tem **ordem de prioridade** e **limite de downloads simultâneos**, além de existir um **limite global** configurável de 1 a 16 downloads HTTP/HTTPS simultâneos. Os botões **Iniciar fila** e **Parar fila** da barra atuam na **fila padrão**; os botões da janela Agendar controlam a fila selecionada.
+
+Para organizar: em **Adicionar**, selecione a fila na caixa ao lado de Categoria e use **Baixar mais tarde**. Na janela Agendar, selecione uma fila e use **Mover download selecionado da lista principal para esta fila**. As opções **Subir/Descer** alteram a prioridade das tarefas da fila; são iniciadas primeiro as tarefas no topo, respeitando os limites. Downloads já em execução não podem ser movidos. **Parar fila** pausa as transferências e devolve à fila as que foram interrompidas por esse comando. **Iniciar fila** inicia as tarefas ainda pendentes e permite continuar tarefas pausadas; tarefas com erro não são reiniciadas automaticamente. Downloads iniciados manualmente também respeitam os limites simultâneos.
+
+A categoria pode ser **sugerida automaticamente pela extensão** do nome do arquivo obtido da URL (compactados, documentos, música, programas, vídeo, torrents). No primeiro uso, o FluxoDM **cria dentro da pasta Downloads do usuário** as subpastas **Compactados**, **Documentos**, **Música**, **Programas**, **Vídeos** e **Torrents**, se ainda não existirem. Cada categoria usa sua subpasta para sugerir o destino de novos arquivos. Exemplos: `.zip` e `.rar` em Compactados, `.pdf` em Documentos, `.mp3` em Música, `.exe` e `.iso` em Programas, `.mp4` em Vídeos. A janela Agendar permite escolher **uma pasta existente por categoria** para substituir o padrão; pastas personalizadas não são alteradas automaticamente. Destinos editados manualmente nunca são mudados pelo classificador, e arquivos antigos não são movidos.
+
+**Exclusão da lista:** o primeiro botão **Excluir** pede confirmação com **Sim/Não**, com **Não** como opção padrão. Ele remove o registro da lista, mas **não apaga o arquivo do disco**. Se a transferência estiver em andamento, primeiro solicita o cancelamento e preserva o parcial; a remoção definitiva da lista pode ser repetida quando o worker parar. O segundo botão **Concluídos** remove da lista todos os downloads já concluídos, também **sem apagar os arquivos baixados**. A opção de remover os arquivos físicos do disco, mostrada na referência do IDM, **não foi habilitada** nesta versão por segurança.
+
+O agendador permite definir **horário de início, horário de parada e dias da semana por fila**, com relógio local do Windows no formato **HH:MM**. Agendamentos atravessando a meia-noite (ex.: segunda 23:00 até terça 07:30) utilizam o dia do início para determinar a parada. O FluxoDM **precisa permanecer aberto**; horários perdidos com o programa fechado não são executados retroativamente. A opção **Iniciar esta fila automaticamente ao abrir** é opt-in, desativada por padrão. Fora dela, o programa não inicia automaticamente downloads restaurados após ser reaberto.
+
+As configurações e atribuições de filas, prioridades, agendas e pastas são salvas em `%LOCALAPPDATA%\FluxoDM-Chat\queues-v1.dat`, independentemente do catálogo de downloads `downloads-v1.dat`. As gravações usam checksum SHA-256 e substituição atômica. Um arquivo de filas corrompido é preservado: o programa avisa e bloqueia a sobrescrita automática, em vez de apagar os dados. Após migração da 0.0.5, downloads históricos sem atribuição explícita são organizados na fila padrão.
+
+**Limites desta etapa:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas funcionam com downloads HTTP/HTTPS; o BitTorrent ainda permanece isolado no painel experimental. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. O número de conexões por arquivo continua fixo nesta etapa.
+
 ## Torrent / Magnet (experimental)
 
 O botão **Magnet**, ao lado de Adicionar, abre a janela experimental. Informe um link `magnet:?` ou caminho absoluto de arquivo `.torrent` local (até 16 MiB). Escolha uma **nova subpasta** de destino, leia os metadados, selecione arquivos e inicie. A janela permite pausar, continuar e definir limites de download/upload.
@@ -50,7 +66,9 @@ O BitTorrent compartilha peças com peers durante o download; ao concluir, inter
 
 ## Interface
 
-Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. As opções avançadas e o agendador ainda não executam todas as ações apresentadas.
+Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração com navegadores e outras opções avançadas continuam pendentes.
+
+**Ícone do programa:** o logotipo 3D enviado pelo usuário foi convertido para `assets/fluxodm.ico` (16, 24, 32, 48, 64, 128 e 256 px) e incorporado ao executável pelo `build.rs` com o compilador de recursos do Windows SDK. Foi visualmente conferido no Windows, na barra de título e na barra de tarefas.
 
 ## Verificação
 
@@ -60,7 +78,7 @@ cargo test --locked --offline
 cargo build --release --locked --offline
 ```
 
-Os testes HTTP e de recuperação executam em loopback automaticamente, incluindo montagem exata do arquivo, pausa/retomada por segmento, reabertura real do parcial, ETag divergente, proteção de destino e detecção de corrupção dos metadados. O teste `local_torrent_and_magnet` permanece ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.5.md`.
+Os testes HTTP e de recuperação executam em loopback automaticamente, incluindo montagem exata do arquivo, pausa/retomada por segmento, reabertura real do parcial, ETag divergente, proteção de destino e detecção de corrupção dos metadados. Os testes integrados da 0.0.6 foram aprovados com três arquivos HTTP reais, prioridade reordenada, limite de um download simultâneo, SHA-256 idêntico, persistência após reinicialização e início/parada agendados em relógio real. Foram usados perfis temporários isolados: `docs/testes/check-queue-integration-v006.ps1` e `docs/testes/check-scheduler-v006.ps1`, além dos testes de exclusão e criação de pastas. O teste `local_torrent_and_magnet` permanece ignorado no comando padrão: exige iniciar a fixture loopback e indicar `FLUXODM_FIXTURE_ROOT`. Ver `docs/testes/v0.0.6.md` e os testes de recuperação anteriores em `docs/testes/v0.0.5.md`.
 
 ## Segurança e distribuição
 
@@ -70,13 +88,14 @@ Não há instalação silenciosa, registro automático de links magnet, associa�
 
 ## Organização
 
-- `src/ui.rs`, `src/ui_torrent.rs`, `src/win32.rs`: interface nativa Windows.
+- `src/ui.rs`, `src/ui_queues.rs`, `src/ui_torrent.rs`, `src/win32.rs`: interface nativa Windows, filas/agendamento e painel Torrent.
 - `src/category_icons.rs`, `src/toolbar_icons.rs`, `assets/toolbar/`: recursos gráficos próprios.
 - `src/transport.rs`, `src/transport_segmented.rs`, `src/transport_persistence.rs`: transporte HTTP/HTTPS, segmentos simultâneos, metadados de retomada e arquivos parciais; módulos `*_tests.rs`: testes em servidor HTTP local.
 - `src/ui_persistence.rs`: histórico local, recuperação de tarefas e proteção contra execução simultânea.
+- `src/queues.rs`: modelo, serialização validada e agenda semanal das filas.
 - `src/engine.rs`, `src/model.rs`: worker e estados.
 - `src/torrent.rs`: worker BitTorrent, metadados, seleção e progresso.
 - `src/bin/`: utilitário HTTP e fixture local torrent.
 - `docs/`: comparações e relatórios de testes.
 
-Próxima etapa proposta **0.0.6**: filas operacionais, categorias e agendamento; depois integração Brave/Chrome/Edge e integração completa de múltiplos torrents. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.
+Próxima etapa proposta **0.0.7**: extensão e integração Brave/Chrome/Edge via Native Messaging, somente após confirmação do usuário. Os Releases públicos ficarão reservados até a versão 1.0.0, salvo nova autorização explícita. O motor BitTorrent experimental da 0.0.3 foi mantido sem alterações funcionais.

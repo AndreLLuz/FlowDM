@@ -1,0 +1,645 @@
+//! Versioned, local-only queue settings. No network or Windows side effects.
+use crate::model::Download;
+use std::collections::HashSet;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+const MAGIC: &[u8; 8] = b"FLUXQ006";
+const VERSION: u32 = 1;
+const MAX_BYTES: u64 = 512 * 1024;
+const MAX_TASKS: usize = 1000;
+const MAX_QUEUES: usize = 8;
+/// Subpastas criadas dentro de Downloads no primeiro uso, sem mover arquivos existentes.
+pub const CATEGORY_FOLDER_NAMES: [&str; 7] = [
+    "",
+    "Compactados",
+    "Documentos",
+    "Música",
+    "Programas",
+    "Vídeos",
+    "Torrents",
+];
+pub fn category_default_folder(downloads: &Path, index: usize) -> PathBuf {
+    match CATEGORY_FOLDER_NAMES.get(index).copied() {
+        Some("") | None => downloads.to_path_buf(),
+        Some(name) => downloads.join(name),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queue {
+    pub id: u64,
+    pub name: String,
+    pub concurrency: u8,
+    pub order: Vec<u64>,
+    /// Runtime flag; deliberately NOT restored at launch unless start_on_launch.
+    pub active: bool,
+    pub start_on_launch: bool,
+    pub scheduled_start: Option<u16>,
+    pub scheduled_stop: Option<u16>,
+    /// Seven bits: Sunday=bit0, Monday=bit1,... Saturday=bit6.
+    pub weekdays: u8,
+}
+impl Queue {
+    pub fn new(id: u64, name: &str) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            concurrency: 2,
+            order: Vec::new(),
+            active: false,
+            start_on_launch: false,
+            scheduled_start: None,
+            scheduled_stop: None,
+            weekdays: 0x7f,
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct QueuePlan {
+    pub queues: Vec<Queue>,
+    pub global_concurrency: u8,
+    pub default_queue: u64,
+    pub next_queue_id: u64,
+    pub category_dirs: [String; 7],
+}
+impl QueuePlan {
+    pub fn new(folder: &Path) -> Self {
+        let mut sync = Queue::new(2, "Sincronização");
+        sync.concurrency = 1;
+        Self {
+            queues: vec![Queue::new(1, "Principal"), sync],
+            global_concurrency: 3,
+            default_queue: 1,
+            next_queue_id: 3,
+            category_dirs: std::array::from_fn(|i| {
+                category_default_folder(folder, i)
+                    .to_string_lossy()
+                    .into_owned()
+            }),
+        }
+    }
+    pub fn get(&self, id: u64) -> Option<&Queue> {
+        self.queues.iter().find(|q| q.id == id)
+    }
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Queue> {
+        self.queues.iter_mut().find(|q| q.id == id)
+    }
+    pub fn queue_for(&self, download_id: u64) -> u64 {
+        self.queues
+            .iter()
+            .find(|q| q.order.contains(&download_id))
+            .map(|q| q.id)
+            .unwrap_or(self.default_queue)
+    }
+    pub fn queue_name(&self, download_id: u64) -> &str {
+        self.get(self.queue_for(download_id))
+            .map(|q| q.name.as_str())
+            .unwrap_or("Principal")
+    }
+    pub fn assign(&mut self, download_id: u64, queue_id: u64) -> bool {
+        if self.get(queue_id).is_none() {
+            return false;
+        }
+        for queue in &mut self.queues {
+            queue.order.retain(|&id| id != download_id);
+        }
+        self.get_mut(queue_id).unwrap().order.push(download_id);
+        true
+    }
+    pub fn remove(&mut self, download_id: u64) {
+        for queue in &mut self.queues {
+            queue.order.retain(|&id| id != download_id);
+        }
+    }
+    pub fn reorder(&mut self, queue_id: u64, download_id: u64, toward_front: bool) -> bool {
+        let Some(queue) = self.get_mut(queue_id) else {
+            return false;
+        };
+        let Some(idx) = queue.order.iter().position(|&id| id == download_id) else {
+            return false;
+        };
+        let next = if toward_front {
+            idx.checked_sub(1)
+        } else {
+            (idx + 1 < queue.order.len()).then_some(idx + 1)
+        };
+        if let Some(next) = next {
+            queue.order.swap(idx, next);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn reconcile(&mut self, downloads: &[Download]) -> bool {
+        let valid: HashSet<u64> = downloads.iter().filter(|d| d.real).map(|d| d.id).collect();
+        let mut seen = HashSet::new();
+        let mut changed = false;
+        for q in &mut self.queues {
+            let before = q.order.len();
+            q.order.retain(|id| valid.contains(id) && seen.insert(*id));
+            changed |= before != q.order.len();
+        }
+        for d in downloads.iter().filter(|d| d.real) {
+            if seen.insert(d.id) {
+                self.get_mut(self.default_queue).unwrap().order.push(d.id);
+                changed = true;
+            }
+        }
+        changed
+    }
+    pub fn add_queue(&mut self, name: &str) -> Option<u64> {
+        if self.queues.len() >= MAX_QUEUES || self.next_queue_id == u64::MAX {
+            return None;
+        }
+        let id = self.next_queue_id;
+        self.next_queue_id += 1;
+        self.queues.push(Queue::new(id, name));
+        Some(id)
+    }
+    pub fn delete_queue(&mut self, id: u64) -> bool {
+        if id == 1 || self.queues.len() == 1 {
+            return false;
+        }
+        let Some(idx) = self.queues.iter().position(|q| q.id == id) else {
+            return false;
+        };
+        let queue = self.queues.remove(idx);
+        self.get_mut(1).unwrap().order.extend(queue.order);
+        if self.default_queue == id {
+            self.default_queue = 1;
+        }
+        true
+    }
+    pub fn validate(&self) -> io::Result<()> {
+        if !(1..=16).contains(&self.global_concurrency)
+            || self.queues.is_empty()
+            || self.queues.len() > MAX_QUEUES
+            || self.next_queue_id == 0
+            || self.get(1).is_none()
+            || self.get(self.default_queue).is_none()
+        {
+            return Err(invalid("Estrutura de filas inválida."));
+        }
+        let mut ids = HashSet::new();
+        let mut downloads = HashSet::new();
+        for q in &self.queues {
+            if q.id == 0
+                || q.id >= self.next_queue_id
+                || !ids.insert(q.id)
+                || q.name.trim().is_empty()
+                || q.name.len() > 96
+                || q.name.chars().any(char::is_control)
+                || !(1..=16).contains(&q.concurrency)
+                || q.weekdays & !0x7f != 0
+                || q.scheduled_start.is_some_and(|v| v >= 1440)
+                || q.scheduled_stop.is_some_and(|v| v >= 1440)
+                || ((q.scheduled_start.is_some() || q.scheduled_stop.is_some()) && q.weekdays == 0)
+                || (q.scheduled_start.is_some() && q.scheduled_start == q.scheduled_stop)
+            {
+                return Err(invalid("Configuração de fila inválida."));
+            }
+            for id in &q.order {
+                if *id == 0 || !downloads.insert(*id) || downloads.len() > MAX_TASKS {
+                    return Err(invalid("Tarefa repetida ou inválida nas filas."));
+                }
+            }
+        }
+        for path in &self.category_dirs {
+            if path.len() > 32768 || !Path::new(path).is_absolute() {
+                return Err(invalid("Caminho de categoria inválido."));
+            }
+        }
+        Ok(())
+    }
+}
+fn invalid(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+fn string(buf: &mut Vec<u8>, value: &str) -> io::Result<()> {
+    if value.len() > 32768 {
+        return Err(invalid("Campo muito grande."));
+    }
+    buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    buf.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+struct Reader<'a> {
+    body: &'a [u8],
+    at: usize,
+}
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> io::Result<&'a [u8]> {
+        let end = self
+            .at
+            .checked_add(count)
+            .ok_or_else(|| invalid("Comprimento inválido."))?;
+        let part = self
+            .body
+            .get(self.at..end)
+            .ok_or_else(|| invalid("Dados truncados."))?;
+        self.at = end;
+        Ok(part)
+    }
+    fn u8(&mut self) -> io::Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> io::Result<u16> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+    fn u32(&mut self) -> io::Result<u32> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> io::Result<u64> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+    fn string(&mut self) -> io::Result<String> {
+        let len = self.u32()? as usize;
+        if len > 32768 {
+            return Err(invalid("String grande."));
+        }
+        String::from_utf8(self.take(len)?.to_vec()).map_err(|_| invalid("UTF-8 inválido."))
+    }
+}
+pub fn serialize(plan: &QueuePlan) -> io::Result<Vec<u8>> {
+    plan.validate()?;
+    let mut out = Vec::new();
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&VERSION.to_le_bytes());
+    out.push(plan.global_concurrency);
+    out.extend_from_slice(&plan.default_queue.to_le_bytes());
+    out.extend_from_slice(&plan.next_queue_id.to_le_bytes());
+    for path in &plan.category_dirs {
+        string(&mut out, path)?;
+    }
+    out.push(plan.queues.len() as u8);
+    for q in &plan.queues {
+        out.extend_from_slice(&q.id.to_le_bytes());
+        string(&mut out, &q.name)?;
+        out.push(q.concurrency);
+        out.push(u8::from(q.start_on_launch));
+        out.extend_from_slice(&q.scheduled_start.unwrap_or(u16::MAX).to_le_bytes());
+        out.extend_from_slice(&q.scheduled_stop.unwrap_or(u16::MAX).to_le_bytes());
+        out.push(q.weekdays);
+        out.extend_from_slice(&(q.order.len() as u32).to_le_bytes());
+        for id in &q.order {
+            out.extend_from_slice(&id.to_le_bytes());
+        }
+    }
+    if out.len() as u64 > MAX_BYTES - 32 {
+        return Err(invalid("Filas muito grandes."));
+    }
+    out.extend_from_slice(ring::digest::digest(&ring::digest::SHA256, &out).as_ref());
+    Ok(out)
+}
+pub fn deserialize(data: &[u8]) -> io::Result<QueuePlan> {
+    if data.len() < 60 || data.len() as u64 > MAX_BYTES {
+        return Err(invalid("Arquivo de filas inválido."));
+    }
+    let (body, checksum) = data.split_at(data.len() - 32);
+    if ring::digest::digest(&ring::digest::SHA256, body).as_ref() != checksum {
+        return Err(invalid("Checksum das filas não corresponde."));
+    }
+    let mut r = Reader { body, at: 0 };
+    if r.take(8)? != MAGIC || r.u32()? != VERSION {
+        return Err(invalid("Versão das filas incompatível."));
+    }
+    let global_concurrency = r.u8()?;
+    let default_queue = r.u64()?;
+    let next_queue_id = r.u64()?;
+    let mut paths = Vec::new();
+    for _ in 0..7 {
+        paths.push(r.string()?);
+    }
+    let count = r.u8()? as usize;
+    if count == 0 || count > MAX_QUEUES {
+        return Err(invalid("Número de filas inválido."));
+    }
+    let mut queues = Vec::new();
+    for _ in 0..count {
+        let id = r.u64()?;
+        let name = r.string()?;
+        let concurrency = r.u8()?;
+        let start_on_launch = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(invalid("Booleano inválido.")),
+        };
+        let start = r.u16()?;
+        let stop = r.u16()?;
+        let weekdays = r.u8()?;
+        let size = r.u32()? as usize;
+        if size > MAX_TASKS {
+            return Err(invalid("Muitas tarefas."));
+        }
+        let mut order = Vec::with_capacity(size);
+        for _ in 0..size {
+            order.push(r.u64()?);
+        }
+        queues.push(Queue {
+            id,
+            name,
+            concurrency,
+            order,
+            active: false,
+            start_on_launch,
+            scheduled_start: (start != u16::MAX).then_some(start),
+            scheduled_stop: (stop != u16::MAX).then_some(stop),
+            weekdays,
+        });
+    }
+    if r.at != body.len() {
+        return Err(invalid("Dados extras nas filas."));
+    }
+    let plan = QueuePlan {
+        queues,
+        global_concurrency,
+        default_queue,
+        next_queue_id,
+        category_dirs: paths
+            .try_into()
+            .map_err(|_| invalid("Categorias inválidas."))?,
+    };
+    plan.validate()?;
+    Ok(plan)
+}
+pub fn queue_path(dir: &Path) -> PathBuf {
+    dir.join("queues-v1.dat")
+}
+pub fn read_plan(dir: &Path) -> io::Result<QueuePlan> {
+    let file = std::fs::File::open(queue_path(dir))?;
+    if file.metadata()?.len() > MAX_BYTES {
+        return Err(invalid("Arquivo de filas muito grande."));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    deserialize(&bytes)
+}
+pub fn write_plan(dir: &Path, plan: &QueuePlan) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let bytes = serialize(plan)?;
+    let tmp = dir.join("queues-v1.dat.new");
+    let target = queue_path(dir);
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(old: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    let source: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0x1 | 0x8) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+pub fn classify(name: &str) -> usize {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => 1,
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "csv" | "odt"
+        | "ods" | "rtf" | "epub" => 2,
+        "mp3" | "flac" | "wav" | "aac" | "ogg" | "m4a" | "wma" => 3,
+        "exe" | "msi" | "msix" | "appx" | "apk" | "iso" | "dmg" | "deb" | "rpm" => 4,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "m4v" | "ts" => 5,
+        "torrent" => 6,
+        _ => 0,
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct LocalMinute {
+    pub stamp: u64,
+    pub weekday: u8,
+    pub minute: u16,
+}
+pub fn schedule_due(queue: &Queue, now: LocalMinute) -> (bool, bool) {
+    let day = queue.weekdays & (1u8 << now.weekday) != 0;
+    // If the queue runs across midnight, the stop belongs to the weekday
+    // on which the run started (e.g. Monday 23:00 -> Tuesday 07:30).
+    let stop_weekday = if queue.scheduled_start.is_some()
+        && queue.scheduled_stop.is_some()
+        && queue.scheduled_start > queue.scheduled_stop
+    {
+        (now.weekday + 6) % 7
+    } else {
+        now.weekday
+    };
+    let stop_day = queue.weekdays & (1u8 << stop_weekday) != 0;
+    (
+        day && queue.scheduled_start == Some(now.minute),
+        stop_day && queue.scheduled_stop == Some(now.minute),
+    )
+}
+pub fn format_time(value: Option<u16>) -> String {
+    let minute = value.unwrap_or(0);
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+pub fn parse_time(value: &str) -> Option<u16> {
+    let (h, m) = value.trim().split_once(':')?;
+    if h.is_empty() || h.len() > 2 || m.len() != 2 {
+        return None;
+    }
+    let (h, m) = (h.parse::<u16>().ok()?, m.parse::<u16>().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn example() -> QueuePlan {
+        QueuePlan::new(&std::env::temp_dir())
+    }
+    #[test]
+    fn default_category_directories_are_under_downloads() {
+        let folder = std::env::temp_dir().join("FluxoDM-Downloads");
+        let plan = QueuePlan::new(&folder);
+        assert_eq!(Path::new(&plan.category_dirs[0]), folder.as_path());
+        assert_eq!(
+            Path::new(&plan.category_dirs[1]),
+            folder.join("Compactados")
+        );
+        assert_eq!(Path::new(&plan.category_dirs[2]), folder.join("Documentos"));
+        assert_eq!(Path::new(&plan.category_dirs[3]), folder.join("Música"));
+        assert_eq!(Path::new(&plan.category_dirs[4]), folder.join("Programas"));
+        assert_eq!(Path::new(&plan.category_dirs[5]), folder.join("Vídeos"));
+        assert_eq!(Path::new(&plan.category_dirs[6]), folder.join("Torrents"));
+    }
+    #[test]
+    fn queue_assignment_and_priority() {
+        let mut p = example();
+        for n in [11, 22, 33] {
+            assert!(p.assign(n, 1));
+        }
+        assert!(p.reorder(1, 33, true));
+        assert_eq!(p.get(1).unwrap().order, [11, 33, 22]);
+        assert!(p.assign(22, 2));
+        assert_eq!(p.queue_for(22), 2);
+        assert!(p.delete_queue(2));
+        assert_eq!(p.queue_for(22), 1);
+        assert_eq!(p.get(1).unwrap().order, [11, 33, 22]);
+    }
+    #[test]
+    fn serialization_roundtrip_and_checksum() {
+        let mut p = example();
+        p.assign(19, 2);
+        p.get_mut(2).unwrap().scheduled_start = Some(22 * 60 + 35);
+        p.get_mut(2).unwrap().weekdays = 0b0111110;
+        p.category_dirs[4] = std::env::temp_dir()
+            .join("Apps")
+            .to_string_lossy()
+            .into_owned();
+        let b = serialize(&p).unwrap();
+        let a = deserialize(&b).unwrap();
+        assert_eq!(a.get(2).unwrap().order, [19]);
+        assert_eq!(a.get(2).unwrap().scheduled_start, Some(1355));
+        let mut broken = b;
+        broken[24] ^= 1;
+        assert!(deserialize(&broken).is_err());
+    }
+    #[test]
+    fn invalid_schedule_and_duplicate_ids_rejected() {
+        let mut p = example();
+        p.get_mut(1).unwrap().scheduled_start = Some(1440);
+        assert!(serialize(&p).is_err());
+        p.get_mut(1).unwrap().scheduled_start = None;
+        p.assign(8, 1);
+        p.get_mut(2).unwrap().order.push(8);
+        assert!(serialize(&p).is_err());
+    }
+    #[test]
+    fn schedule_and_category_tests() {
+        assert_eq!(parse_time("23:59"), Some(1439));
+        assert_eq!(parse_time("24:00"), None);
+        assert_eq!(parse_time("02:70"), None);
+        assert_eq!(classify("abc.PDF"), 2);
+        assert_eq!(classify("video.MKV"), 5);
+        let mut q = Queue::new(1, "Principal");
+        q.weekdays = 0b0111110;
+        q.scheduled_start = Some(600);
+        assert_eq!(
+            schedule_due(
+                &q,
+                LocalMinute {
+                    stamp: 1,
+                    weekday: 1,
+                    minute: 600
+                }
+            ),
+            (true, false)
+        );
+        assert_eq!(
+            schedule_due(
+                &q,
+                LocalMinute {
+                    stamp: 1,
+                    weekday: 0,
+                    minute: 600
+                }
+            ),
+            (false, false)
+        );
+    }
+    #[test]
+    fn queue_file_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!(
+            "fluxodm-queues-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut p = example();
+        p.assign(21, 1);
+        write_plan(&tmp, &p).unwrap();
+        assert_eq!(read_plan(&tmp).unwrap().get(1).unwrap().order, [21]);
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+    #[test]
+    fn overnight_schedule_uses_start_day_for_next_morning_stop() {
+        let mut q = Queue::new(1, "Noite");
+        q.weekdays = 1 << 1; // Monday
+        q.scheduled_start = Some(23 * 60);
+        q.scheduled_stop = Some(7 * 60 + 30);
+        assert_eq!(
+            schedule_due(
+                &q,
+                LocalMinute {
+                    stamp: 202612142300,
+                    weekday: 1,
+                    minute: 1380
+                }
+            ),
+            (true, false)
+        );
+        assert_eq!(
+            schedule_due(
+                &q,
+                LocalMinute {
+                    stamp: 202612150730,
+                    weekday: 2,
+                    minute: 450
+                }
+            ),
+            (false, true)
+        );
+        assert_eq!(
+            schedule_due(
+                &q,
+                LocalMinute {
+                    stamp: 202612160730,
+                    weekday: 3,
+                    minute: 450
+                }
+            ),
+            (false, false)
+        );
+    }
+    #[test]
+    fn runtime_active_is_not_restored_without_opt_in() {
+        let mut p = example();
+        p.get_mut(1).unwrap().active = true;
+        assert!(
+            !deserialize(&serialize(&p).unwrap())
+                .unwrap()
+                .get(1)
+                .unwrap()
+                .active
+        );
+        p.get_mut(1).unwrap().start_on_launch = true;
+        assert!(
+            deserialize(&serialize(&p).unwrap())
+                .unwrap()
+                .get(1)
+                .unwrap()
+                .start_on_launch
+        );
+    }
+    #[test]
+    fn reconcile_keeps_valid_order_and_assigns_unknown_to_default() {
+        let mut p = example();
+        p.assign(25, 2);
+        p.assign(24, 2);
+        p.assign(99, 1);
+        let mk = |id| {
+            let mut d = Download::demo();
+            d.id = id;
+            d.real = true;
+            d
+        };
+        assert!(p.reconcile(&[mk(24), mk(25), mk(26)]));
+        assert_eq!(p.get(2).unwrap().order, [25, 24]);
+        assert_eq!(p.get(1).unwrap().order, [26]);
+        assert!(!p.reconcile(&[mk(24), mk(25), mk(26)]));
+    }
+}

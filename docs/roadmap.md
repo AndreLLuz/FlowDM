@@ -9,7 +9,7 @@ O `PROJETO.md` preserva os objetivos originais. Este roteiro registra a sequênc
 | 0.0.3 | Feita | Ícones aprovados, refinamento da interface, BitTorrent/Magnet experimental e auditoria preliminar. |
 | **0.0.4** | **Código e testes concluídos para avaliação** | Até 8 conexões HTTP/HTTPS reais por arquivo elegível, Range validado, progresso por conexão e retomada dos segmentos em memória; fallback a uma conexão para servidores sem Range. |
 | **0.0.5** | **Código, testes e build local concluídos para avaliação** | Histórico HTTP/HTTPS persistido; pausa e fechamento normal guardam metadados de segmentos; após reabrir, lista e estado recuperável são restaurados com integridade SHA-256 e sem reinício automático de rede. |
-| 0.0.6 | Pendente | Filas operacionais, categorias, agendamento e limites por fila. |
+| **0.0.6** | **✅ Implementação, integração e testes concluídos (prévia experimental)** | Filas reais HTTP/HTTPS, prioridades com seleção do primeiro arquivo, agendamento semanal com início/parada em relógio real, limites por fila e global, reinício de fila, três downloads consecutivos com SHA-256 exato, histórico e configurações persistentes, subpastas por categoria, exclusão confirmada e ícone próprio incorporado e conferido pelo usuário. |
 | 0.0.7 | Pendente | Native Messaging e extensão compatível com Brave/Chrome/Edge, com instalação e permissões explícitas do usuário. |
 | 0.0.8 | Pendente | Captura de downloads do navegador e de mídias não protegidas, sem interceptação de conteúdo protegido. |
 | 0.0.9 | Pendente | Integração de múltiplos torrents/Magnet na lista principal, sessões individuais e estado recuperável. |

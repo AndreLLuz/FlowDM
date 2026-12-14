@@ -65,3 +65,17 @@ Limitações conhecidas: o número de conexões ainda não é configurável pela
 - Mantidos o motor torrent experimental, os ícones aprovados e a política de não acessar o GitHub durante o desenvolvimento.
 
 Limitação importante: encerramento forçado, queda de energia ou falha antes de salvar um checkpoint podem deixar o `.part` sem estado recuperável; recuperação persistente só é garantida após pausa/fechamento normal concluído. Ainda não há extensão do Brave nem filas/agendador funcionais.
+## 0.0.6 — 14/12/2026 — Filas, categorias e agendamento (cópia para testes)
+
+- Adicionadas filas HTTP/HTTPS reais com limites simultâneos por fila e global, prioridade por download e gerenciamento por interface.
+- Adicionados horários locais de início/parada, seleção dos dias da semana, início automático opcional e tratamento de agendamentos que atravessam a meia-noite.
+- Salvas filas, prioridades, pastas, agendas e limites em arquivo local versionado com checksum SHA-256 e substituição atômica; histórico de downloads da 0.0.5 é preservado.
+- Criadas no primeiro uso as subpastas Compactados, Documentos, Música, Programas, Vídeos e Torrents dentro de Downloads, sem mover arquivos já existentes; novas tarefas são sugeridas por extensão.
+- Preservadas configurações de pastas personalizadas; as antigas configurações padrão apontando somente para Downloads são migradas para as subpastas.
+- Primeiro Excluir passa a perguntar Sim/Não com Não como padrão; a exclusão retira o registro da lista sem apagar arquivos. Concluídos remove todos os registros concluídos.
+- Validação: cargo check/fmt/test (75 testes aprovados, um ignorado), build release e testes Win32 isolados de criação de pastas e confirmação de exclusão.
+- Ícone original enviado pelo usuário convertido e incorporado ao recurso de aplicativo Windows (16–256 px); usuário conferiu sua presença na barra de título e na barra de tarefas.
+- Testes integrados aprovados com três arquivos HTTP reais em loopback, fila reordenada colocando o terceiro como primeiro, limite de um download simultâneo, parar/iniciar fila, SHA-256 idêntico nos três arquivos e restauração do catálogo e limites após reinicialização.
+- Agendamento testado em tempo real com arquivo PDF detectado e pasta Documentos sugerida: fila iniciada às 19:34:01 e parada às 19:35:01 (14/12/2026), sem intervenção manual.
+- A limitação de nomes de arquivo por URLs opacas, de parcial sem checkpoint validado e do Torrent separado permanece documentada; não se declara o programa estável para distribuição em massa.
+- Nenhum Release público criado; distribuição das versões de teste ficará para 1.0.0, conforme orientação do usuário.

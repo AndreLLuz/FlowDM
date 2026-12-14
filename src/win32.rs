@@ -167,6 +167,7 @@ pub struct MinMax {
 #[link(name = "user32")]
 extern "system" {
     pub fn RegisterClassW(c: *const WndClass) -> u16;
+    pub fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
     pub fn CreateWindowExW(
         ex: u32,
         c: *const u16,
