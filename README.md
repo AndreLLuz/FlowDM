@@ -2,7 +2,7 @@
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
-## PrÃ©via visual
+## Prévia visual
 
 A interface abaixo mostra a janela principal e os fluxos de download HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas e agendamentos.
 
