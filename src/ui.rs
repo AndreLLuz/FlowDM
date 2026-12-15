@@ -58,6 +58,7 @@ struct App {
     progress: Hwnd,
     confirm: Hwnd,
     complete: Hwnd,
+    complete_download_id: Option<u64>,
     options: Hwnd,
     scheduler: Hwnd,
     torrent_window: Hwnd,
@@ -87,6 +88,9 @@ struct App {
     details: bool,
     shine: u32,
     show_complete: bool,
+    default_connections: u8,
+    settings_blocked: bool,
+    settings_error: Option<String>,
     remember_limit: bool,
     remembered_limit: Option<u64>,
     remember_path: bool,
@@ -588,7 +592,7 @@ unsafe fn update_list() {
     }
 }
 unsafe fn create_main() {
-    let h = window("FluxoDM v0.0.9 - Torrent", 1160, 720, null_mut(), true);
+    let h = window("FluxoDM v0.1.0 - Downloads", 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -1018,7 +1022,7 @@ unsafe fn open_confirm() {
     let h = window(
         "Informação do arquivo de download",
         700,
-        330,
+        390,
         (*APP).main,
         false,
     );
@@ -1092,15 +1096,34 @@ unsafe fn open_confirm() {
     set_check(h, 307, (*APP).remember_path);
     label(h, "Descrição", 308, [20, 181, 94, 24]);
     edit(h, "", 309, [115, 177, 545, 28]);
+    label(h, "Conexões HTTP:", 317, [20, 219, 140, 25]);
+    let connections = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        316,
+        TABSTOP | 0x200003,
+        [165, 215, 155, 150],
+    );
+    for text in ["1", "2", "4", "8"] {
+        SendMessageW(connections, 0x143, 0, wide(text).as_ptr() as isize);
+    }
+    let chosen = match (*APP).default_connections {
+        1 => 0,
+        2 => 1,
+        4 => 2,
+        _ => 3,
+    };
+    SendMessageW(connections, 0x14e, chosen, 0);
     label(
         h,
-        "Download real HTTP/HTTPS. Informe o caminho completo de um arquivo novo.",
+        "HTTP/HTTPS: escolha uma pasta e um arquivo novos. O servidor pode usar menos conexões.",
         310,
-        [20, 220, 650, 24],
+        [20, 265, 650, 24],
     );
-    button(h, "Baixar mais tarde", 311, [115, 270, 170, 34]);
-    button(h, "Iniciar download", 312, [300, 270, 170, 34]);
-    button(h, "Cancelar", 313, [490, 270, 170, 34]);
+    button(h, "Baixar mais tarde", 311, [115, 315, 170, 34]);
+    button(h, "Iniciar download", 312, [300, 315, 170, 34]);
+    button(h, "Cancelar", 313, [490, 315, 170, 34]);
     EnableWindow((*APP).main, 0);
     theme();
     ShowWindow(h, 5);
@@ -1134,6 +1157,12 @@ unsafe fn accept_download(start: bool) {
     d.total = 0;
     d.total_known = false;
     d.resumable = false;
+    d.connections = match SendMessageW(item(h, 316), 0x147, 0, 0) {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        _ => 8,
+    };
     d.id = (*APP).next_id;
     (*APP).next_id += 1;
     d.name = destination
@@ -1200,6 +1229,7 @@ unsafe fn open_complete() {
         false,
     );
     (*APP).complete = h;
+    (*APP).complete_download_id = Some(d.id);
     label(
         h,
         &format!(
@@ -1231,7 +1261,7 @@ unsafe fn open_complete() {
     {
         button(h, s, 410 + i as i32, [20 + i as i32 * 152, 236, 140, 32]);
         if i < 3 {
-            enable(h, 410 + i as i32, false);
+            enable(h, 410 + i as i32, completed_local_file(&d).is_some());
         }
     }
     checkbox(
@@ -1246,64 +1276,77 @@ unsafe fn open_complete() {
 
 unsafe fn open_options() {
     if !(*APP).options.is_null() {
+        ShowWindow((*APP).options, 5);
         return;
     }
     let h = window(
-        "Configuração do FluxoDM — Protótipo",
-        660,
-        455,
+        "Configuracoes do FluxoDM - Avancado",
+        620,
+        420,
         (*APP).main,
         false,
     );
     (*APP).options = h;
     label(
         h,
-        "Geral     Tipos de arquivos     Salvar     Downloads     Conexão",
+        "Configurações avançadas de downloads HTTP/HTTPS",
         500,
-        [20, 16, 620, 27],
+        [22, 20, 570, 30],
     );
     label(
         h,
-        "Navegador / Integração com o sistema",
-        501,
-        [22, 62, 600, 26],
+        "Conexões por arquivo (novos downloads):",
+        530,
+        [25, 74, 360, 25],
+    );
+    let combo = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        531,
+        TABSTOP | 0x200003,
+        [390, 69, 165, 145],
+    );
+    for item_name in ["1 conexão", "2 conexões", "4 conexões", "8 conexões"] {
+        SendMessageW(combo, 0x143, 0, wide(item_name).as_ptr() as isize);
+    }
+    let selection = match (*APP).default_connections {
+        1 => 0,
+        2 => 1,
+        4 => 2,
+        _ => 3,
+    };
+    SendMessageW(combo, 0x14e, selection, 0);
+    label(
+        h,
+        "O servidor pode permitir menos conexões. Retomadas usam os segmentos já salvos.",
+        538,
+        [25, 115, 565, 40],
     );
     checkbox(
         h,
-        "Iniciar o FluxoDM automaticamente",
-        502,
-        [30, 106, 600, 25],
+        "Mostrar aviso quando um download terminar",
+        532,
+        [25, 168, 560, 27],
     );
+    set_check(h, 532, (*APP).show_complete);
+    checkbox(h, "Usar tema escuro", 533, [25, 206, 560, 27]);
+    set_check(h, 533, (*APP).dark);
     checkbox(
         h,
-        "Capturar URLs da área de transferência",
-        503,
-        [30, 138, 600, 25],
+        "Lembrar pasta escolhida para cada categoria",
+        534,
+        [25, 244, 560, 27],
     );
+    set_check(h, 534, (*APP).remember_path);
     label(
         h,
-        "Capturar downloads nos seguintes navegadores:",
-        504,
-        [30, 184, 600, 25],
+        "Essas opções alteram apenas o FluxoDM. Não modificam configurações do Windows.",
+        539,
+        [25, 289, 560, 38],
     );
-    for (i, s) in ["Brave Browser", "Google Chrome", "Microsoft Edge"]
-        .iter()
-        .enumerate()
-    {
-        checkbox(h, s, 505 + i as i32, [44, 218 + i as i32 * 30, 550, 25]);
-        enable(h, 505 + i as i32, false);
-    }
-    for id in [502, 503] {
-        enable(h, id, false);
-    }
-    label(
-        h,
-        "Integrações não implementadas. Nenhuma configuração do Windows será alterada.",
-        508,
-        [22, 323, 610, 46],
-    );
-    button(h, "Alternar tema", 509, [22, 395, 160, 34]);
-    button(h, "Fechar", 510, [478, 395, 160, 34]);
+    button(h, "Salvar opções", 535, [230, 351, 170, 34]);
+    button(h, "Cancelar", 536, [420, 351, 170, 34]);
     theme();
     ShowWindow(h, 5);
 }
@@ -1584,10 +1627,11 @@ unsafe fn update_controls() {
 unsafe fn context_menu() {
     let Some(d) = selected() else { return };
     let m = CreatePopupMenu();
+    let file_exists = completed_local_file(&d).is_some();
     for (text, id, disabled) in [
-        ("Abrir", 140, true),
-        ("Abrir com...", 141, true),
-        ("Abrir pasta", 142, true),
+        ("Abrir", 140, !file_exists),
+        ("Abrir com...", 141, !file_exists),
+        ("Abrir pasta", 142, !file_exists),
         ("Mover/Renomear", 143, true),
         ("Baixar novamente", 144, true),
         (
@@ -1731,10 +1775,16 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         110 | 509 => {
             (*APP).dark = !(*APP).dark;
             theme();
+            if let Err(e) = save_current_settings() {
+                set_text(
+                    item((*APP).main, 13),
+                    &format!("Nao foi possivel salvar tema: {e}"),
+                );
+            }
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.9\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents e Magnet integrados na lista principal, com sessões independentes e retomada manual.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.1.0\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents e Magnet integrados na lista principal, com sessões independentes e retomada manual.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -1790,6 +1840,12 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         261 => {
             (*APP).show_complete = check(h, 261);
+            if let Err(e) = save_current_settings() {
+                set_text(
+                    item((*APP).main, 13),
+                    &format!("Falha ao salvar aviso de conclusao: {e}"),
+                );
+            }
         }
         303 => {
             if code == 1 {
@@ -1807,9 +1863,70 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         311 => accept_download(false),
         312 => accept_download(true),
+        140..=142 | 410..=412 => selected_file_action(id, h),
+        535 if h == (*APP).options => {
+            let count = match SendMessageW(item(h, 531), 0x147, 0, 0) {
+                0 => 1,
+                1 => 2,
+                2 => 4,
+                3 => 8,
+                _ => {
+                    MessageBoxW(
+                        h,
+                        wide("Escolha 1, 2, 4 ou 8 conexoes.").as_ptr(),
+                        wide("FluxoDM").as_ptr(),
+                        0x30,
+                    );
+                    return;
+                }
+            };
+            let settings = UserSettings {
+                connections: count,
+                show_complete: check(h, 532),
+                dark: check(h, 533),
+                remember_path: check(h, 534),
+            };
+            if (*APP).settings_blocked {
+                MessageBoxW(h,wide("O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.").as_ptr(),
+                    wide("FluxoDM").as_ptr(),0x30);
+                return;
+            }
+            if let Err(e) = write_user_settings(&(*APP).persistence_dir, settings) {
+                MessageBoxW(
+                    h,
+                    wide(&format!("Erro ao salvar configuracoes: {e}")).as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
+            let theme_changed = (*APP).dark != settings.dark;
+            (*APP).default_connections = settings.connections;
+            (*APP).show_complete = settings.show_complete;
+            (*APP).remember_path = settings.remember_path;
+            (*APP).dark = settings.dark;
+            if !(*APP).progress.is_null() {
+                set_check((*APP).progress, 261, settings.show_complete);
+            }
+            if theme_changed {
+                theme();
+            }
+            close_window(h);
+            set_text(
+                item((*APP).main, 13),
+                "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.",
+            );
+        }
+        536 if h == (*APP).options => close_window(h),
         313 | 413 | 510 => close_window(h),
         414 => {
             (*APP).show_complete = !check(h, 414);
+            if let Err(e) = save_current_settings() {
+                set_text(
+                    item((*APP).main, 13),
+                    &format!("Falha ao salvar aviso de conclusao: {e}"),
+                );
+            }
         }
         _ => {}
     }
@@ -2147,6 +2264,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).complete {
                 (*APP).complete = null_mut();
+                (*APP).complete_download_id = None;
             }
             if h == (*APP).options {
                 (*APP).options = null_mut();
@@ -2179,6 +2297,7 @@ pub fn run() {
             progress: null_mut(),
             confirm: null_mut(),
             complete: null_mut(),
+            complete_download_id: None,
             options: null_mut(),
             scheduler: null_mut(),
             torrent_window: null_mut(),
@@ -2208,6 +2327,9 @@ pub fn run() {
             details: true,
             shine: 0,
             show_complete: true,
+            default_connections: 8,
+            settings_blocked: false,
+            settings_error: None,
             remember_limit: false,
             remembered_limit: None,
             remember_path: true,
@@ -2252,6 +2374,7 @@ pub fn run() {
         load_persisted_downloads();
         queue_load();
         torrent_load();
+        restore_user_settings();
         create_main();
         update_controls();
         if let Some(error) = &(*APP).persistence_error {
@@ -2269,6 +2392,15 @@ pub fn run() {
                 (*APP).main,
                 wide(&message).as_ptr(),
                 wide("FluxoDM - Torrent").as_ptr(),
+                0x30,
+            );
+        }
+        if let Some(error) = &(*APP).settings_error {
+            let message=format!("Configuracoes do FluxoDM invalidas: {error}\nO arquivo original foi preservado. Ajustes nao serao gravados ate correcao manual.");
+            MessageBoxW(
+                (*APP).main,
+                wide(&message).as_ptr(),
+                wide("FluxoDM - configuracoes").as_ptr(),
                 0x30,
             );
         }
@@ -2726,14 +2858,18 @@ unsafe fn start_real(idx: usize) {
             );
             return;
         }
-        Ok(Worker::resume(d.url.clone(), state))
+        Ok(Worker::resume_with_connections(
+            d.url.clone(),
+            state,
+            d.connections,
+        ))
     } else if crate::transport::part_path_public(&PathBuf::from(&d.destination)).exists() {
         Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             "Existe parcial sem metadados válidos. Escolha outro destino para não sobrescrevê-lo.",
         ))
     } else {
-        Worker::start(d.url.clone(), &PathBuf::from(&d.destination))
+        Worker::start_with_connections(d.url.clone(), &PathBuf::from(&d.destination), d.connections)
     };
     match worker {
         Ok(worker) => {
@@ -2941,6 +3077,8 @@ fn startup_argument(name: &str) -> Option<String> {
     None
 }
 
+include!("ui_file_actions.rs");
+include!("ui_settings.rs");
 include!("ui_torrent.rs");
 include!("ui_persistence.rs");
 include!("ui_queues.rs");

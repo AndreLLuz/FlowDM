@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
-const CATALOG_VERSION: u32 = 1;
+const CATALOG_VERSION: u32 = 2;
 const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
@@ -108,6 +108,10 @@ fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
         output.push(u8::from(item.total_known));
         output.push(u8::from(item.resumable));
         output.extend_from_slice(&item.total.to_le_bytes());
+        if !matches!(item.connections, 1 | 2 | 4 | 8) {
+            return Err(invalid_catalog("Numero de conexoes invalido."));
+        }
+        output.push(item.connections);
         match item.limit {
             Some(value) => {
                 output.push(1);
@@ -191,8 +195,12 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         contents: body,
         offset: 0,
     };
-    if reader.take(8)? != CATALOG_MAGIC || reader.u32()? != CATALOG_VERSION {
+    if reader.take(8)? != CATALOG_MAGIC {
         return Err(invalid_catalog("Formato de histórico incompatível."));
+    }
+    let version=reader.u32()?;
+    if version!=1 && version!=CATALOG_VERSION {
+        return Err(invalid_catalog("Versao de historico incompatível."));
     }
     let count = reader.u32()? as usize;
     if count > CATALOG_MAX_ITEMS {
@@ -213,6 +221,8 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let total_known = reader.u8()? != 0;
         let resumable = reader.u8()? != 0;
         let total = reader.u64()?;
+        let connections=if version>=2 {reader.u8()?} else {8};
+        if !matches!(connections,1|2|4|8) {return Err(invalid_catalog("Numero de conexoes invalido."));}
         let limit = match reader.u8()? {
             0 => {
                 reader.u64()?;
@@ -258,6 +268,7 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         item.parts = parts;
         item.segment_lengths = segment_lengths;
         item.limit = limit;
+        item.connections = connections;
         item.actual_rate = 0;
         item.status = status;
         downloads.push(item);
@@ -400,10 +411,11 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
     let history_error = save_persisted_downloads().err();
     let queues_error = queue_save().err();
     let torrents_error = torrent_save().err();
-    if history_error.is_some() || queues_error.is_some() || torrents_error.is_some() {
+    let settings_error = save_current_settings().err();
+    if history_error.is_some() || queues_error.is_some() || torrents_error.is_some() || settings_error.is_some() {
         let message = format!(
-            "Não foi possível salvar completamente a sessão. Histórico: {:?}; filas: {:?}; torrents: {:?}.\nOs arquivos parciais existentes foram preservados.",
-            history_error, queues_error, torrents_error
+            "Não foi possível salvar completamente a sessão. Histórico: {:?}; filas: {:?}; torrents: {:?}; configuracoes: {:?}.\nOs arquivos parciais existentes foram preservados.",
+            history_error, queues_error, torrents_error, settings_error
         );
         MessageBoxW(
             window,
@@ -417,6 +429,29 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
 #[cfg(test)]
 mod persistence_catalog_tests {
     use super::*;
+    #[test]
+    fn catalog_v1_migrates_to_default_eight_connections() {
+        let mut d=Download::demo();
+        d.real=true;
+        d.id=21;
+        d.name="arquivo.bin".into();
+        d.destination=std::env::temp_dir().join("fluxodm-v1-migration-test.bin").to_string_lossy().into();
+        d.url="https://example.org/arquivo.bin".into();
+        d.connections=2;
+        let bytes=write_catalog(&[d]).unwrap();
+        let mut body=bytes[..bytes.len()-32].to_vec();
+        body[8..12].copy_from_slice(&1u32.to_le_bytes());
+        // Header (16), ID (8), 4 flags, total (8); catalog v1 had no connection-count byte.
+        body.remove(36);
+        let digest=ring::digest::digest(&ring::digest::SHA256,&body);
+        body.extend_from_slice(digest.as_ref());
+        let original=read_catalog(&body).unwrap();
+        assert_eq!(original.len(),1);
+        assert_eq!(original[0].connections,8);
+        assert_eq!(original[0].id,21);
+        let new=write_catalog(&original).unwrap();
+        assert_eq!(read_catalog(&new).unwrap()[0].connections,8);
+    }
     #[test]
     fn catalog_roundtrip_and_corruption_rejected() {
         let mut d = Download::demo();

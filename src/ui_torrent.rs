@@ -98,7 +98,7 @@ unsafe fn open_torrent() {
         return;
     }
     let h = window(
-        "FluxoDM 0.0.9 - Torrent / Magnet",
+        "FluxoDM 0.1.0 - Torrent / Magnet",
         850,
         690,
         (*APP).main,

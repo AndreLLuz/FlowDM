@@ -1,5 +1,7 @@
 //! UI independent worker wrapper for a single transport transfer.
-use crate::transport::{run_transfer_auto_into, TransferControl, TransferOutcome, TransferState};
+use crate::transport::{
+    run_transfer_auto_into_with_connections, TransferControl, TransferOutcome, TransferState,
+};
 use std::{
     io,
     path::Path,
@@ -31,17 +33,27 @@ pub struct Worker {
 }
 impl Worker {
     pub fn start(url: String, destination: &Path) -> io::Result<Self> {
+        Self::start_with_connections(url, destination, 8)
+    }
+    pub fn start_with_connections(
+        url: String,
+        destination: &Path,
+        connections: u8,
+    ) -> io::Result<Self> {
         let state = TransferState::new(destination)?;
-        Ok(Self::from_state(url, state))
+        Ok(Self::from_state(url, state, connections))
     }
     pub fn resume(url: String, state: TransferState) -> Self {
-        Self::from_state(url, state)
+        Self::resume_with_connections(url, state, 8)
     }
-    fn from_state(url: String, state: TransferState) -> Self {
+    pub fn resume_with_connections(url: String, state: TransferState, connections: u8) -> Self {
+        Self::from_state(url, state, connections)
+    }
+    fn from_state(url: String, state: TransferState, connections: u8) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = Arc::new(TransferControl::new());
         let worker_control = Arc::clone(&control);
-        let join = thread::spawn(move || run_worker(url, state, worker_control, tx));
+        let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections));
         Self {
             events: rx,
             control,
@@ -61,12 +73,14 @@ fn run_worker(
     mut state: TransferState,
     control: Arc<TransferControl>,
     tx: Sender<Event>,
+    connections: u8,
 ) {
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-    let result = run_transfer_auto_into(
+    let result = run_transfer_auto_into_with_connections(
         &url,
         &mut state,
         control,
+        connections,
         |bytes, total, segments, segment_lengths| {
             if last.elapsed() >= std::time::Duration::from_millis(100) {
                 let _ = tx.send(Event::Snapshot {

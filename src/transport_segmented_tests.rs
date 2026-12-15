@@ -79,6 +79,10 @@ mod segmented_tests {
         mode: Mode,
         slow: bool,
     ) {
+        // TcpListener is nonblocking for clean shutdown; accepted sockets may inherit it.
+        // Use blocking I/O to avoid WSAEWOULDBLOCK when writing full files in this fixture.
+        stream.set_nonblocking(false).unwrap();
+        stream.set_write_timeout(Some(Duration::from_secs(10))).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -96,7 +100,17 @@ mod segmented_tests {
                 .strip_prefix("range: bytes=")
                 .map(str::to_owned)
         });
-        let Some(range) = range else { return };
+        let Some(range) = range else {
+            log.lock().unwrap().push((0,body.len() as u64-1));
+            let response=format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"fixture-v1\"\r\nConnection: close\r\n\r\n",body.len());
+            if stream.write_all(response.as_bytes()).is_ok() {
+                for chunk in body.chunks(4096) {
+                    if stream.write_all(chunk).is_err() {break}
+                    if slow {thread::sleep(Duration::from_millis(3));}
+                }
+            }
+            return
+        };
         let Some((start, end)) = range.split_once('-') else {
             return;
         };
@@ -178,6 +192,40 @@ mod segmented_tests {
         assert_eq!(fs::read(&dest).unwrap(), expected);
         assert_eq!(fixture.request_count(), 9); // one probe + eight ranges
         assert!(!part_path(&dest).exists());
+        cleanup(&dest);
+    }
+    #[test]
+    fn configurable_http_connection_counts_download_exact_bytes() {
+        for desired in [1u8, 2, 4, 8] {
+            let expected = body(1_048_576);
+            let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+            let dest = destination();
+            let mut state = TransferState::new(&dest).unwrap();
+            let mut most_connections = 0usize;
+            let result = run_transfer_auto_into_with_connections(
+                &fixture.url, &mut state, Arc::new(TransferControl::new()), desired,
+                |_, _, _, lengths| {
+                    most_connections = most_connections.max(lengths.iter().filter(|&&n|n>0).count());
+                },
+            ).unwrap_or_else(|e|panic!("Requested {desired} connections: {e:?}; got {} of {:?} bytes; requests={}",state.bytes,state.total,fixture.request_count()));
+            assert_eq!(result, TransferOutcome::Completed);
+            assert_eq!(fs::read(&dest).unwrap(), expected);
+            assert_eq!(most_connections, desired as usize);
+            assert_eq!(fixture.request_count(), if desired==1 {1} else {1 + desired as usize});
+            cleanup(&dest);
+        }
+    }
+    #[test]
+    fn invalid_http_connection_count_never_creates_network_requests() {
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        for invalid in [0u8,3,5,9,20] {
+            assert!(run_transfer_auto_into_with_connections(
+                "http://127.0.0.1:1/unused",&mut state,Arc::new(TransferControl::new()),
+                invalid,|_,_,_,_|{},
+            ).is_err());
+        }
+        drop(state);
         cleanup(&dest);
     }
     #[test]

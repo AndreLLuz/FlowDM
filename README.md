@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.9 — versão experimental
+﻿# FluxoDM 0.1.0 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -220,3 +220,43 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-torren
 **Segurança e distribuição:** Esta é uma versão experimental; testes com torrents externos, redes restritivas, sistemas Windows diferentes e auditoria de dependências ainda são necessários para uma versão pública estável. Não houve registro de protocolo Magnet, mudanças no Windows Defender/firewall, push GitHub ou Release público. O Native Messaging registrado anteriormente no HKCU de Brave, Chrome e Edge continua apontando para a **0.0.7**; a preparação do manifesto 0.0.9 não altera o Registro. Para usar a versão 0.0.9 com extensão em perfis pessoais, será preciso aprovar uma migração posterior e conferir os IDs das extensões.
 
 A próxima etapa prevista no roadmap é **0.1.0**, com opções avançadas, ajustes finos da interface e escolha manual do número de conexões HTTP/HTTPS; **nada disso foi iniciado** sem nova autorização.
+
+## 0.1.0 — Opções avançadas, conexões HTTP configuráveis e botões de conclusão
+
+**Executável de desenvolvimento:** `C:\Users\AndreLL\Documents\FluxoDM-Chat\target\release-v010\release\fluxodm.exe`. A pasta antiga v0.0.9 continua preservada. A versão 0.1.0 não é um instalador e continua experimental.
+
+### Como ajustar as conexões
+
+Abra **Configurações/Opções** na janela principal. Em **Configurações do FluxoDM - Avançado**, escolha o padrão para **novos downloads**: **1, 2, 4 ou 8 conexões**. Também pode decidir se quer exibir a janela de download completo, usar tema escuro e lembrar a pasta por categoria. Clique **Salvar opções** para gravar; **Cancelar** não altera preferências. As configurações ficam em `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat`, com checksum e gravação atômica.
+
+Ao abrir a janela **Informação do arquivo de download**, o campo **Conexões HTTP** permite escolher 1, 2, 4 ou 8 **somente para aquele novo arquivo**. Quando há suporte a `Range` e ETag forte, o FluxoDM divide o arquivo em até essa quantidade de segmentos. Se o servidor não permitir, utiliza uma conexão segura. Para um arquivo já parcialmente baixado e recuperável, conserva a divisão de segmentos anteriormente validada em vez de modificar a distribuição no meio da transferência. O catálogo local `downloads-v1.dat` agora tem formato v2; registros históricos v1 permanecem legíveis e são migrados ao salvar.
+
+### Janela Download completo — correção solicitada no print do IDM
+
+Depois que um download HTTP/HTTPS realmente termina, o programa apresenta **Download completo**. Agora:
+
+- **Abrir:** solicita ao Windows abrir o arquivo pelo aplicativo padrão associado à extensão.
+- **Abrir com...:** solicita ao Windows escolher outro aplicativo para abrir o arquivo.
+- **Abrir pasta:** abre o Explorador na pasta de destino com o arquivo baixado selecionado.
+- **Fechar:** fecha somente o diálogo de conclusão.
+
+Os três primeiros botões são habilitados **apenas quando o arquivo final realmente existe**. Não são habilitados em uma simulação nem em downloads parciais/incompletos. Caso o arquivo seja removido e a lista seja restaurada, a tarefa torna-se um erro, não uma conclusão falsa. As ações verificam o caminho local antes de executar, e não passam URL para o shell.
+
+**Testes concluídos:** simulações isoladas de interface e download PDF HTTP de 8 MiB com 4 conexões e SHA-256, botões habilitados no diálogo e após reiniciar, opções Salvar/Cancelar, verificação de segurança do caminho e regressões HTTP, filas, agendamento, Torrent/Magnet, Native Messaging e extensão MV3 Brave/Chrome/Edge. **Não** se clicou automaticamente em **Abrir** ou **Abrir com...** durante os testes para não iniciar aplicativos externos ou abrir seletores na área de trabalho pessoal; esses dois botões devem receber a avaliação visual do usuário com um arquivo conhecido.
+
+### Comandos de teste e limites
+
+```powershell
+Set-Location 'C:\Users\AndreLL\Documents\FluxoDM-Chat'
+cargo fmt --check
+cargo check --locked --offline
+cargo test --locked --offline
+cargo build --release --locked --offline --target-dir target\release-v010
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-options-v010.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-complete-v010.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v010.ps1
+```
+
+O relatório de testes, a lista das alterações e as limitações restantes constam em `docs/testes/v0.1.0.md`. O GitHub continua sem push e sem Release público até aprovação explícita. O registro Native Messaging existente no Windows continua apontando para a **0.0.7**. Para a v0.1.0, foi apenas preparado `target\release-v010\release\native-host.json` localmente, sem gravar HKCU, instalar extensão em perfis de uso pessoal ou alterar o firewall/Defender.
+
+**Próxima fase ainda depende de aprovação:** conferência visual de todas as abas do IDM pelo usuário com prints e um possível backup do código no GitHub, seguido de pequenas correções. Publicação estável e auditoria de distribuição não fazem parte da 0.1.0.

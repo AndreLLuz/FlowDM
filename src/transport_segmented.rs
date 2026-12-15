@@ -317,8 +317,30 @@ pub fn run_transfer_auto_into(
     url: &str,
     state: &mut TransferState,
     control: Arc<TransferControl>,
+    progress: impl FnMut(u64, Option<u64>, [u64; 8], [u64; 8]),
+) -> io::Result<TransferOutcome> {
+    run_transfer_auto_into_with_connections(url, state, control, 8, progress)
+}
+pub fn run_transfer_auto_into_with_connections(
+    url: &str,
+    state: &mut TransferState,
+    control: Arc<TransferControl>,
+    requested: u8,
     mut progress: impl FnMut(u64, Option<u64>, [u64; 8], [u64; 8]),
 ) -> io::Result<TransferOutcome> {
+    if !matches!(requested, 1 | 2 | 4 | 8) {
+        return Err(invalid("Numero de conexoes deve ser 1, 2, 4 ou 8."));
+    }
+    // A single connection uses the existing safe streaming transport without a probe.
+    if requested == 1 && state.segments.is_none() {
+        return run_transfer_into(url, state, control, |bytes, total| {
+            let mut amounts = [0u64; 8];
+            let mut lengths = [0u64; 8];
+            amounts[0] = bytes;
+            lengths[0] = total.unwrap_or(0);
+            progress(bytes, total, amounts, lengths);
+        });
+    }
     if state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
         match probe_segments(url)? {
           ProbeResult::Stream(request) => {
@@ -333,7 +355,7 @@ pub fn run_transfer_auto_into(
           ProbeResult::RetryUnsegmented => {}
           ProbeResult::Segmented(total, validator) => {
             validate_destination(&state.destination)?;
-            let ranges = plan_segments(total, ((total / 65536).min(8)) as usize)?;
+            let ranges = plan_segments(total, ((total / 65536).min(u64::from(requested))) as usize)?;
             let file = state.file.as_ref()
                 .ok_or_else(|| invalid("Estado sem arquivo parcial."))?;
             if file.metadata()?.len() != 0 {

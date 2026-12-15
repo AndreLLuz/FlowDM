@@ -26,6 +26,8 @@ pub struct Download {
     pub segment_lengths: [u64; 8],
     pub status: Status,
     pub limit: Option<u64>,
+    /// Requested HTTP connections for a new transfer (1, 2, 4 or 8). Stored in catalog v2.
+    pub connections: u8,
 }
 impl Download {
     pub fn demo() -> Self {
@@ -47,6 +49,7 @@ impl Download {
             segment_lengths: [0; 8],
             status: Status::Paused,
             limit: None,
+            connections: 8,
         }
     }
     pub fn bound(&self, i: usize) -> u64 {
