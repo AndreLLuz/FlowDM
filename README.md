@@ -13,6 +13,7 @@ A interface abaixo mostra a janela principal e os fluxos de download HTTP/HTTPS,
 | Torrent / Magnet | Filas e agendamento |
 |---|---|
 | ![Janela de tarefas Torrent e Magnet](docs/images/showcase-v011/pt-BR-magnet.png) | ![Gerenciador de filas, categorias e agendamento](docs/images/showcase-v011/pt-BR-schedule.png) |
+
 ## Executar
 
 O executável principal compilado é `fluxodm.exe` (não exige instalador ou privilégios de administrador). Para compilar no Windows:
