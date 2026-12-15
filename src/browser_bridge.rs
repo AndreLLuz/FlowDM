@@ -1,4 +1,4 @@
-//! Native Messaging v0.1.0: host independente e canal local de integracao.
+//! Native Messaging v0.1.1: host independente e canal local de integracao.
 //! Nenhuma URL recebida sera executada por shell ou baixada automaticamente.
 use serde_json::{json, Value};
 use std::{
@@ -47,7 +47,7 @@ pub fn process_message(
     }
     match obj.get("type").and_then(Value::as_str) {
         Some("hello") if obj.len() == 2 => {
-            json!({"ok":true,"version":1,"app":"FluxoDM","release":"0.1.0"})
+            json!({"ok":true,"version":1,"app":"FluxoDM","release":"0.1.1"})
         }
         Some("download") if obj.len() == 3 => {
             let Some(url) = obj.get("url").and_then(Value::as_str) else {

@@ -5,25 +5,27 @@ struct UserSettings {
     show_complete:bool,
     dark:bool,
     remember_path:bool,
+    language:u8,
 }
 impl Default for UserSettings {
- fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true}}
+ fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:30}}
 }
 const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
- if matches!(s.connections,1|2|4|8){Ok(())}
- else{Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Numero de conexoes invalido"))}
+ if matches!(s.connections,1|2|4|8) && (s.language as usize) < LANGUAGES.len(){Ok(())}
+ else{Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Preferencia de conexoes ou idioma invalida"))}
 }
 fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
  settings_check(&s)?;
  let json=serde_json::to_vec(&serde_json::json!({
-  "version":1,
+  "version":2,
   "connections":s.connections,
   "show_complete":s.show_complete,
   "dark":s.dark,
-  "remember_path":s.remember_path
+  "remember_path":s.remember_path,
+  "language":s.language
  })).map_err(std::io::Error::other)?;
  let digest=ring::digest::digest(&ring::digest::SHA256,&json);
  let mut result=Vec::with_capacity(44+json.len());
@@ -42,10 +44,13 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  if ring::digest::digest(&ring::digest::SHA256,body).as_ref()!=&data[12..44]{return Err(invalid())}
  let fields:serde_json::Value=serde_json::from_slice(body).map_err(|_|invalid())?;
  let map=fields.as_object().ok_or_else(invalid)?;
- if map.len()!=5||map.get("version").and_then(|v|v.as_u64())!=Some(1){return Err(invalid())}
+ let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
+ if !((version==1 && map.len()==5)||(version==2 && map.len()==6)){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
  let connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
- let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?};
+ // Version 1 settings predate localization; preserve all existing preferences.
+ let language=if version==1 {30} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
+ let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language};
  settings_check(&s)?;
  Ok(s)
 }
@@ -80,7 +85,7 @@ fn write_user_settings(dir:&Path,s:UserSettings)->std::io::Result<()>{
 }
 unsafe fn active_user_settings()->UserSettings{
  UserSettings{connections:(*APP).default_connections,show_complete:(*APP).show_complete,
-  dark:(*APP).dark,remember_path:(*APP).remember_path}
+  dark:(*APP).dark,remember_path:(*APP).remember_path,language:(*APP).language}
 }
 unsafe fn save_current_settings()->std::io::Result<()>{
  if (*APP).settings_blocked {
@@ -96,6 +101,7 @@ unsafe fn restore_user_settings(){
    (*APP).show_complete=s.show_complete;
    (*APP).dark=s.dark;
    (*APP).remember_path=s.remember_path;
+   (*APP).language=s.language;
   },
   Err(e)=>{(*APP).settings_error=Some(e.to_string());(*APP).settings_blocked=true;}
  }
@@ -107,10 +113,23 @@ mod settings_tests {
   let defaults=UserSettings::default();
   assert_eq!(decode_settings(&encode_settings(defaults).unwrap()).unwrap(),defaults);
   for n in [1,2,4,8] {
-   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false};
+   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:30};
    assert_eq!(decode_settings(&encode_settings(set).unwrap()).unwrap(),set)
   }
   for n in [0,3,5,9,20] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
+ }
+ #[test]fn legacy_v1_settings_migrate_to_default_language(){
+  let body=serde_json::to_vec(&serde_json::json!({
+   "version":1,"connections":4,"show_complete":false,"dark":false,"remember_path":true
+  })).unwrap();
+  let digest=ring::digest::digest(&ring::digest::SHA256,&body);
+  let mut data=Vec::new();
+  data.extend_from_slice(SETTINGS_MAGIC);
+  data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+  data.extend_from_slice(digest.as_ref());
+  data.extend_from_slice(&body);
+  let decoded=decode_settings(&data).unwrap();
+  assert_eq!(decoded,UserSettings{connections:4,show_complete:false,dark:false,remember_path:true,language:30});
  }
  #[test]fn checksum_and_fields_fail_closed(){
   let mut bytes=encode_settings(UserSettings::default()).unwrap();
@@ -131,4 +150,118 @@ mod settings_tests {
   assert_eq!(read_user_settings(&dir).unwrap(),Some(b));
   std::fs::remove_dir_all(dir).unwrap();
  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FontPreferences {
+    family: String,
+    size: i32,
+    weight: i32,
+    italic: bool,
+    underline: bool,
+    strikeout: bool,
+}
+impl Default for FontPreferences {
+    fn default() -> Self {
+        Self { family: "Segoe UI".into(), size: 10, weight: 400, italic: false, underline: false, strikeout: false }
+    }
+}
+const FONT_MAGIC: &[u8; 8] = b"FLUXF010";
+fn font_preferences_path(dir: &Path) -> PathBuf { dir.join("font-v1.dat") }
+fn validate_font_preferences(p: &FontPreferences) -> std::io::Result<()> {
+    if p.family.trim().is_empty() || p.family.encode_utf16().count() > 31 ||
+        p.family.chars().any(|c| c.is_control()) || !(6..=32).contains(&p.size) ||
+        !(100..=900).contains(&p.weight) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Preferencias de fonte invalidas"));
+    }
+    Ok(())
+}
+fn encode_font_preferences(p: &FontPreferences) -> std::io::Result<Vec<u8>> {
+    validate_font_preferences(p)?;
+    let body = serde_json::to_vec(&serde_json::json!({
+        "version": 1, "family": p.family, "size": p.size, "weight": p.weight,
+        "italic": p.italic, "underline": p.underline, "strikeout": p.strikeout
+    })).map_err(std::io::Error::other)?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, &body);
+    let mut out = Vec::with_capacity(44 + body.len());
+    out.extend_from_slice(FONT_MAGIC);
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(digest.as_ref());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+fn decode_font_preferences(data: &[u8]) -> std::io::Result<FontPreferences> {
+    let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, "Preferencias de fonte invalidas ou alteradas");
+    if data.len() < 46 || data.len() > 8192 || &data[..8] != FONT_MAGIC { return Err(invalid()); }
+    let n = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+    if n + 44 != data.len() { return Err(invalid()); }
+    let body = &data[44..];
+    if ring::digest::digest(&ring::digest::SHA256, body).as_ref() != &data[12..44] { return Err(invalid()); }
+    let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| invalid())?;
+    let map = value.as_object().ok_or_else(invalid)?;
+    if map.len() != 7 || map.get("version").and_then(|v| v.as_u64()) != Some(1) { return Err(invalid()); }
+    let family = map.get("family").and_then(|v| v.as_str()).ok_or_else(invalid)?.to_owned();
+    let number = |key: &str| map.get(key).and_then(|v| v.as_i64()).and_then(|v| i32::try_from(v).ok()).ok_or_else(invalid);
+    let boolean = |key: &str| map.get(key).and_then(|v| v.as_bool()).ok_or_else(invalid);
+    let p = FontPreferences { family, size: number("size")?, weight: number("weight")?,
+        italic: boolean("italic")?, underline: boolean("underline")?, strikeout: boolean("strikeout")? };
+    validate_font_preferences(&p)?;
+    Ok(p)
+}
+fn read_font_preferences(dir: &Path) -> std::io::Result<Option<FontPreferences>> {
+    let path = font_preferences_path(dir);
+    let size = match std::fs::metadata(&path) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if size > 8192 { return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Arquivo de fonte muito grande")); }
+    decode_font_preferences(&std::fs::read(path)?).map(Some)
+}
+fn write_font_preferences(dir: &Path, p: &FontPreferences) -> std::io::Result<()> {
+    let bytes = encode_font_preferences(p)?;
+    std::fs::create_dir_all(dir)?;
+    let temporary = dir.join("font-v1.dat.new");
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
+    #[link(name = "kernel32")]
+    extern "system" { fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32; }
+    let target = font_preferences_path(dir);
+    let from = wide(&temporary.to_string_lossy());
+    let to = wide(&target.to_string_lossy());
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1 | 0x8) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod font_preferences_tests {
+    use super::*;
+    #[test]
+    fn font_preferences_roundtrip_and_validation() {
+        let p = FontPreferences { family: "Tahoma".into(), size: 8, weight: 700, italic: true, underline: false, strikeout: true };
+        assert_eq!(decode_font_preferences(&encode_font_preferences(&p).unwrap()).unwrap(), p);
+        let mut invalid = p.clone(); invalid.size = 40;
+        assert!(encode_font_preferences(&invalid).is_err());
+        invalid = p.clone(); invalid.family = "X".repeat(32);
+        assert!(encode_font_preferences(&invalid).is_err());
+    }
+    #[test]
+    fn font_preferences_checksum_and_file_roundtrip() {
+        let p = FontPreferences::default();
+        let mut bytes = encode_font_preferences(&p).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        assert!(decode_font_preferences(&bytes).is_err());
+        let dir = std::env::temp_dir().join(format!("fluxodm-font-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        assert_eq!(read_font_preferences(&dir).unwrap(), None);
+        write_font_preferences(&dir, &p).unwrap();
+        assert_eq!(read_font_preferences(&dir).unwrap(), Some(p));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

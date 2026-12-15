@@ -70,3 +70,140 @@ Novo `src/ui_settings.rs` salva `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat` com
 - Não alterar Windows registry ou políticas de segurança; **HKCU host v007 permanece registrado**, não migrar sem autorização.
 - Git `main` commit final da v0.1.0 ainda deve ser conferido (`git log -1`); **não fazer git push sem aprovação explícita do usuário.**
 - O próximo objetivo do usuário: **enviar prints de cada aba do IDM**, comparar passo a passo, ajustar funcionalidades e UI. Considerar backup em GitHub **somente mediante aprovação** e, preferencialmente, repositório privado enquanto experimental. Não iniciar nova versão/release até o usuário decidir.
+
+## Atualização de continuidade — menu Tarefas 0.1.1 (em avaliação)
+
+- O usuário autorizou iniciar o refinamento local e reservou GitHub para possível publicação/backup somente por volta da versão 2.0. Não fazer push nem Releases.
+- Branch atual: work/ui-refinement-0.1.1. A branch main e a referência 0.1.0 não foram modificadas.
+- A limpeza anterior removeu somente diretórios gerados de build/teste 0.0.3–0.0.9 dentro de target; fontes, scripts, relatórios, histórico Git e build release-v010 foram preservados.
+- Alterado src/ui.rs nesta primeira etapa: menu Tarefas agora possui Adicionar novo download, Adicionar torrent/Magnet, comandos de lote (desabilitados), captura de site (desabilitada), coletor de links (desabilitado), submenus Exportar/Importar com opções desabilitadas e Sair. Os três comandos ativos continuam usando handlers existentes.
+- Exportação/importação, lotes, Grabber e coletor ainda não foram implementados; estão desabilitados intencionalmente.
+- Build local: target\release-v011\release\fluxodm.exe. cargo fmt --check, cargo check --locked --offline, cargo test --locked --offline (67 aprovados, 2 fixtures torrent ignoradas) e cargo build --release --locked --offline --target-dir target\release-v011 passaram. Permanecem dois avisos Rust dead_code preexistentes em engine.rs e transport_segmented.rs.
+- Documentação atualizada em README, CHANGELOG, roadmap e docs/testes/v0.1.1.md.
+- Pendente: usuário abrir o executável 0.1.1 e conferir visualmente o menu Tarefas e seus submenus. Não avançar para os outros menus nem ativar comandos desabilitados sem avaliação/aprovação.
+- A versão de desenvolvimento desta branch é 0.1.1 em Cargo.toml, Cargo.lock, título da janela, diálogos, Native Messaging e manifesto da extensão. A referência 0.1.0 no Git permanece como backup intocado.
+
+### Continuação 0.1.1 — menu Arquivo
+
+- A pedido do usuário, o menu Arquivo foi ajustado para conter exatamente quatro itens: Parar download (ID 102), Apagar (ID 104), Baixar agora (ID 101), Baixar novamente (ID 144).
+- O menu é habilitado dinamicamente conforme a tarefa selecionada: parar apenas em execução; apagar quando há seleção; baixar agora em pausado/na fila/cancelado/erro; baixar novamente em HTTP/HTTPS concluído.
+- Baixar novamente abre a janela de confirmação existente com URL original e caminho novo numerado (por exemplo, nome (2).ext), verificando destino final e arquivo parcial para não sobrescrever dados.
+- Arquivos de código alterados nesta etapa: src/ui.rs e src/win32.rs. Motores de transferência e torrent não foram modificados.
+- Build Release recompilada em target\release-v011\release\fluxodm.exe. cargo fmt/check, cargo check, cargo test e cargo build passaram; 96 testes aprovados e 2 testes Torrent ignorados por exigirem fixture externa.
+- Pendente: usuário validar visualmente o menu Arquivo e testar Baixar novamente com um download HTTP concluído. Não avançar para o próximo menu sem aprovação.
+
+### Continuação 0.1.1 — menu Downloads
+
+- Menu Downloads montado com os itens das capturas: Pausar todos (170), Parar todos (171), Apagar todos os completos (105), Localizar (Ctrl+F, 172), Localizar próxima (F3, 173), Agendar (107), submenus Iniciar fila (Principal ID 1 / Sincronização ID 2) e Parar fila (IDs 1/2), Limitador de Velocidade (Ligado 180, Desligado 181, Configurações 182) e Opções (106).
+- Pausar todos preserva tarefas e parciais; Parar todos cancela HTTP/HTTPS preservando parciais e pausa torrents sem removê-los. Apagar todos os completos reutiliza o fluxo existente de remoção de concluídos.
+- Busca procura nome, URL e descrição; F3 percorre os resultados. Ctrl+F abre a janela de busca.
+- Limitador global HTTP/HTTPS: valor em KiB/s (1–102400), compartilhado entre as transferências ativas; respeita limites individuais mais restritivos. É temporário por sessão; torrents/Magnets não são limitados por esse controle.
+- Estado habilitado dos comandos globais acompanha a lista; Ligado/Desligado é marcado como opção de rádio.
+- A janela de configuração do limitador e a busca foram incluídas no tema e no roteamento de diálogos.
+- Build/testes após a implementação devem ser registrados abaixo. Validação visual manual do menu no desktop permanece pendente.
+
+- Resultado final da etapa Downloads: `cargo fmt --check`, `cargo check --offline`, `cargo test --offline`, build Release e `git diff --check` passaram; 96 testes aprovados, 2 ignorados por fixtures Torrent externas, 0 falhas. Executável em `target/release-v011/release/fluxodm.exe`. Nenhum commit ou push realizado. Teste visual/funcional manual ainda precisa ser feito no computador do usuário.
+
+
+### Ajuste visual adicional — menu Downloads
+- O limitador inicia desligado (`speed_limiter_enabled = false`) e a opção **Desligado** é marcada explicitamente ao montar o submenu, além da atualização dinâmica do estado.
+- Ajustada a margem esquerda dos itens de popup que abrem submenus (Iniciar fila, Parar fila e Limitador de Velocidade) para usar a mesma margem dos demais comandos. A barra principal mantém sua margem própria.
+- Validação após o ajuste: `cargo fmt`, `cargo check --offline`, `cargo test --offline` (96 aprovados, 2 ignorados, 0 falhas), build Release e `git diff --check` concluídos. Executável atualizado em `target/release-v011/release/fluxodm.exe`.
+
+
+### Indicador de seleção do limitador — 0.1.1
+- O submenu do Limitador de Velocidade agora define explicitamente **Desligado** como opção de rádio selecionada na criação do menu.
+- O desenho owner-draw renderiza um marcador circular (•) na coluna à esquerda do texto sempre que o item está marcado; a seleção é atualizada para **Ligado** ou **Desligado** conforme o comando escolhido.
+- Testes: 96 aprovados, 2 ignorados (fixtures externas), 0 falhas; `cargo check --offline`, build Release, `cargo fmt --check` e `git diff --check` concluídos.
+- Executável atualizado: `target/release-v011/release/fluxodm.exe`.
+
+
+## 0.1.1 — menu Visualizar (refinamento funcional)
+
+- A aba **Visualizar** passou a oferecer **Ocultar categorias**, que recolhe/expande o painel lateral e redimensiona a lista principal.
+- **Organizar arquivos por...** possui seleção por bolinha e ordena a lista ativa por data de início (ordem de criação/ID), nome, tamanho, progresso, tempo restante, taxa de transferência, descrição, caminho e URL (referência/página principal). A ordenação é apenas visual e não altera a prioridade das filas nem os dados persistidos.
+- **Barra de ferramentas** permite alternar entre botões grandes e pequenos. O estado escolhido vale para a sessão atual.
+- **Habilitar suporte para o Modo Escuro** agora aparece com tique quando ativo e alterna o tema já existente; não interfere nos motores, conexões ou segurança do Windows. A preferência do tema continua usando a persistência existente.
+- Foram deliberadamente adiados: personalização individual/reordenação de botões, ícone de bandeja (o aplicativo ainda não tem integração de tray completa), lista personalizada de URLs (não há regras/coleção de URLs no modelo atual), seletor de fontes e troca de idioma (a interface ainda não tem catálogo de tradução). Não foram incluídos itens cenográficos sem função.
+- Nenhum motor HTTP/HTTPS, Torrent/Magnet, fila, scheduler ou integração do navegador foi alterado.
+- Build: cargo fmt, cargo check --offline, cargo test --offline e cargo build --release --offline --target-dir target\release-v011 concluídos. Testes: 65 app + 27 transporte + 4 host aprovados (96), 2 fixtures Torrent ignoradas no teste padrão, 0 falhas. cargo fmt --check e git diff --check passaram.
+- Executável: target\release-v011\release\fluxodm.exe. Validação visual manual dos novos submenus e do comportamento de ordenar/ocultar/redimensionar ainda depende da conferência do usuário.
+- Nenhum commit, push ou Release GitHub foi realizado.
+
+
+## Refinamento de 14/12/2026 — bandeja do sistema e ícone Concluídos
+
+- O botão **Concluídos** passou a usar a forma de lixeira com marca de confirmação fornecida pelo usuário; a cor continua sendo aplicada pela paleta original do botão (rosa/lilás), sem alteração da cor.
+- Em **Visualizar**, foi adicionado o submenu **Ícone do FluxoDM na Área de Notificação**, com as opções **Estilo 3D**, **Estilo clássico** e **Não mostrar**. A preferência de estilo é persistida em `tray-style-v1.dat` dentro da pasta de dados do FluxoDM.
+- Foi adicionado **Iniciar automaticamente com o Windows**. Quando habilitado, grava uma entrada `FluxoDM` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, sem exigir privilégios de administrador; a inicialização usa `--tray`.
+- Com um estilo de bandeja ativo, fechar/minimizar a janela principal a oculta em vez de encerrar o processo. Clique no ícone abre a janela; clique direito mostra **Abrir FluxoDM** e **Sair**. A opção **Não mostrar** remove o ícone e mantém o fechamento convencional.
+- Limitação pendente: o mecanismo de bandeja está compilado, mas os dois arquivos ICO finais derivados dos logotipos enviados ainda precisam ser incorporados como recursos distintos. Nesta compilação, o estilo 3D usa o ícone de aplicativo já existente e o estilo clássico usa o ícone genérico do Windows. Portanto, a seleção e a mecânica da bandeja não devem ser consideradas visualmente aprovadas ainda.
+- Build `target\release-v012\release\fluxodm.exe`: `cargo check --offline`, `cargo test --offline` (65 app + 27 transporte + 4 host aprovados; 2 testes Torrent ignorados), `cargo build --release --offline`, `cargo fmt --check` e `git diff --check` aprovados. Dois avisos de código não utilizado permanecem.
+- Não houve commit, push ou publicação de Release. A versão continua 0.1.1 em desenvolvimento.
+
+
+## Ajuste visual de 15/12/2026 — ação de excluir concluídos
+
+- Substituído o ícone defeituoso do botão da barra de ferramentas pelo desenho do arquivo SVG reenviado pelo usuário (lixeira com marca de confirmação), vetorizado para o renderizador nativo da barra.
+- Mantida a paleta original do botão: rosa/lilás.
+- Texto do botão alterado de `Concluídos` para `Excluir...`, seguindo o padrão do IDM.
+- O comando mantém a função de excluir todos os downloads concluídos; no menu Downloads, a ação aparece como `Excluir todos os concluídos`.
+- Arquivo de origem atualizado: `assets/toolbar/07-concluidos.svg`.
+- Verificação: `cargo check --offline`, `cargo test --offline` (65 + 27 + 4 testes aprovados; 2 testes Torrent ignorados), `cargo build --release --offline --target-dir target/release-v012`, `cargo fmt --check` e `git diff --check` aprovados.
+- Executável atualizado: `target/release-v012/release/fluxodm.exe`. Versão continua 0.1.1; nenhuma publicação no GitHub foi feita.
+
+
+## Ajuste da bandeja — ícone clássico em 15/12/2026
+
+- Corrigida a opção `Visualizar > Ícone do FluxoDM na Área de Notificação > Estilo clássico` para usar o arquivo de imagem clássico enviado pelo usuário, em vez do ícone genérico do Windows.
+- A imagem foi convertida para ICO com transparência e variantes 32×32 e 16×16, adequadas à bandeja do Windows: `assets/fluxodm-classic.ico`.
+- O recurso Win32 `ICON` de ID 2 foi adicionado no `build.rs`; o estilo 3D permanece associado ao recurso de ID 1, sem alteração.
+- O estilo `Não mostrar`, a persistência da preferência e a opção de inicialização com Windows não foram alterados.
+- Verificação: `cargo check --offline`; `cargo test --offline` (65 + 27 + 4 testes aprovados; 2 testes Torrent ignorados); `cargo build --release --offline --target-dir target/tray-icon-fix`; `cargo fmt --check`; `git diff --check` — todos aprovados.
+- Executável de teste: `target/tray-icon-fix/release/fluxodm.exe`. Versão permanece 0.1.1. Nenhum push ou release foi publicado.
+
+
+## Personalizar lista de URLs / colunas — 15/12/2026
+
+- Adicionado ao menu `Visualizar` o item `Personalizar lista de URLs...`, comando 669, que abre uma janela `Colunas` inspirada no diálogo de referência do IDM.
+- A janela oferece 12 colunas: Nome de arquivo, Fila, Tamanho, Progresso, Tempo restante, Taxa de transferência, Data da última tentativa, Descrição, Data de início, Caminho, Referência e Página da web principal.
+- Permite marcar/desmarcar colunas, selecionar uma coluna, mover para cima/baixo, Mostrar, Ocultar, Restaurar e ajustar a largura (24–1200 px). Mantém pelo menos uma coluna visível.
+- A ordem, visibilidade e largura são aplicadas à lista principal e salvas localmente em `columns-v1.dat`, dentro da pasta de persistência do FluxoDM. Cancelar ou fechar a janela descarta alterações não confirmadas.
+- Padrão inicial inspirado nos prints: as oito primeiras colunas visíveis; Data de início, Caminho, Referência e Página da web principal ocultas.
+- Limitação de dados: Data de início, Referência e Página da web principal já estão disponíveis como colunas configuráveis, mas ficam vazias enquanto o modelo e a integração do navegador não coletarem esses metadados. Não preencher com dados inferidos ou incorretos.
+- Verificação: `cargo check --offline`; `cargo test --offline` (65 + 27 + 4 aprovados; 2 testes Torrent ignorados); `cargo build --release --offline --target-dir target/columns-customization`; `cargo fmt --check`; `git diff --check` — aprovados.
+- Executável compilado: `target/columns-customization/release/fluxodm.exe`. Versão continua 0.1.1; não houve commit, push ou release.
+
+
+## Identidade da janela, remoção da barra inferior e acesso ao GitHub — 15/12/2026
+
+- Título da janela principal atualizado para `Flux Download Manager v0.1.1`.
+- Removido o rótulo/barra de status inferior que exibia texto técnico; a lista principal agora ocupa a área vertical liberada, sem a faixa inferior cinza.
+- Adicionado botão `GitHub` ao final da barra de ferramentas, com ícone vetorial Octocat desenhado no mesmo sistema de ícones da interface. O botão abre o repositório configurado no Git: `https://github.com/AndreLLuz/FluxDM` (no momento privado; visitantes sem permissão podem não conseguir visualizar até a publicação).
+- O novo botão acompanha a configuração de botões grandes/pequenos e usa a abertura padrão do navegador via ShellExecuteW. Se a abertura falhar, mostra aviso.
+- Compilação e validação: `cargo check --offline`, `cargo test --offline` (65 + 27 + 4 aprovados; 2 testes Torrent ignorados), `cargo build --release --offline --target-dir target/branding-github`, `cargo fmt --check` e `git diff --check` — aprovados.
+- Executável: `target/branding-github/release/fluxodm.exe`. Versão mantida em 0.1.1; sem commit, push ou publicação.
+
+
+## Fonte personalizável, indicador do Modo Escuro e ícone GitHub — 15/12/2026
+
+- O botão GitHub agora usa o desenho do SVG enviado pelo usuário (marca circular GitHub com o recorte interno do Octocat), convertido em contorno vetorial para a renderização nativa da barra de ferramentas. O SVG de referência foi incluído em `assets/toolbar/13-github.svg`.
+- No menu Visualizar, o estado de `Habilitar suporte para o Modo Escuro` agora é marcado por ✓ somente quando o tema escuro está ativo; no tema claro, o indicador é removido. Corrigido o uso de `CheckMenuItem` para endereçar o comando pelo ID, em vez de posição.
+- Adicionado submenu `Fonte` com `Escolher fonte...` e `Redefinir para fonte padrão`.
+- `Escolher fonte...` abre o diálogo nativo de fontes do Windows (família, estilo, tamanho, efeitos e prévia), permitindo selecionar a tipografia. A escolha é aplicada às janelas e controles do FluxoDM.
+- Preferências de fonte persistem separadamente em `font-v1.dat`, com validação e SHA-256; arquivo inválido é preservado e o aplicativo usa a fonte padrão.
+- Fonte padrão: Segoe UI, 10 pt, regular. Faixa de seleção: 6 a 32 pt.
+- Validação: `cargo check --offline`, `cargo test --offline` (67 testes da aplicação + 27 do fetch + 4 do host aprovados; 2 testes Torrent ignorados), `cargo build --release --offline --target-dir target/font-menu-github`, `cargo fmt --check` e `git diff --check` — aprovados.
+- Executável: `target/font-menu-github/release/fluxodm.exe`. Versão mantida em 0.1.1; sem commit, push ou publicação.
+
+## Continuação 15/12/2026 — idioma English (0.1.1)
+
+- Branch local: work/ui-refinement-0.1.1. Repositório remoto origin aponta para https://github.com/AndreLLuz/FluxDM.git. A branch main/baseline 0.1.0 permanece separada.
+- O usuário pediu que, se a implementação e os testes fossem concluídos com sucesso, o trabalho fosse enviado ao Git. Não foi feito push nesta etapa porque a tradução integral ainda tem pendências em diálogos secundários; não criar Release pública.
+- Arquivo novo src/ui_i18n.rs: catálogo de 39 idiomas conforme referência do IDM. Apenas English (índice 0) e Português(Brasil) (índice 30) estão habilitados; os outros itens permanecem visíveis, porém desativados.
+- Corrigido o erro de índice: a rotina de tradução agora reconhece English no índice 0. A seleção salva a preferência e recria os menus imediatamente.
+- English já cobre menus principais e submenus, barra de ferramentas, categorias, cabeçalhos das colunas, status da lista e valores padrão Main/Synchronization/Unknown/Current session/Demonstration.
+- Teste visual feito na janela real: comando English mudou a interface imediatamente; depois de encerrar e abrir novamente, o FluxoDM iniciou em inglês, confirmando persistência. A captura de validação está em target/language-en-v011-final/screen-startup2.png.
+- Pendência obrigatória antes de chamar a tradução integral de concluída: localizar e traduzir os textos dos diálogos secundários (Adicionar/confirmar download, progresso/conclusão, Opções, Agendar/filas, Torrent/Magnet, mensagens de erro e janelas auxiliares), e validar cada um em English. Não habilitar outros idiomas até revisão completa de cada catálogo.
+- Validação executada: cargo fmt --check, cargo check --locked --offline, cargo test --locked --offline: 69 testes do app + 27 fetch + 4 host aprovados; 2 testes Torrent ignorados no fluxo padrão por dependerem da fixture. Build Release: target/language-en-v011-final/release/fluxodm.exe. Dois avisos dead_code preexistentes em engine.rs e transport_segmented.rs.
+- Próximo passo: concluir a internacionalização dos diálogos secundários, acrescentar testes de catálogo para as novas chaves, validar a troca e a persistência novamente, atualizar README/CHANGELOG/HANDOFF e então realizar o push da branch de trabalho após a validação final solicitada pelo usuário.

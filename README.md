@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.1.0 — versão experimental
+﻿# FluxoDM 0.1.1 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -260,3 +260,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-native-v01
 O relatório de testes, a lista das alterações e as limitações restantes constam em `docs/testes/v0.1.0.md`. O GitHub continua sem push e sem Release público até aprovação explícita. O registro Native Messaging existente no Windows continua apontando para a **0.0.7**. Para a v0.1.0, foi apenas preparado `target\release-v010\release\native-host.json` localmente, sem gravar HKCU, instalar extensão em perfis de uso pessoal ou alterar o firewall/Defender.
 
 **Próxima fase ainda depende de aprovação:** conferência visual de todas as abas do IDM pelo usuário com prints e um possível backup do código no GitHub, seguido de pequenas correções. Publicação estável e auditoria de distribuição não fazem parte da 0.1.0.
+
+## Menu Tarefas — ciclo visual 0.1.1 em desenvolvimento
+
+O menu Tarefas foi reorganizado com separadores e submenus Exportar e Importar, seguindo a referência visual fornecida do IDM sem copiar recursos proprietários. O FluxoDM mantém Adicionar torrent / Magnet como comando próprio.
+
+Nesta etapa, Adicionar novo download, Adicionar torrent / Magnet e Sair continuam ativos e ligados aos fluxos já existentes. As opções de download em lote, captura de site, coletor de links e importação/exportação estão visíveis, mas desabilitadas até que suas funções sejam implementadas e testadas. Isso evita apresentar comandos que parecem funcionais mas não executam uma operação real.
+
+Executável de avaliação: target\release-v011\release\fluxodm.exe. A referência funcional 0.1.0 permanece em target\release-v010\release\fluxodm.exe.
+
+### Menu Arquivo — refinamento 0.1.1
+
+O menu Arquivo agora contém os quatro comandos da referência: Parar download, Apagar, Baixar agora e Baixar novamente. A disponibilidade acompanha a tarefa selecionada. Baixar novamente está disponível para downloads HTTP/HTTPS concluídos e abre a confirmação com a URL original e um novo destino numerado, preservando o arquivo concluído.
+
+### Menu Downloads — refinamento 0.1.1
+
+O menu Downloads oferece Pausar todos, Parar todos, Apagar todos os completos, Localizar (Ctrl+F), Localizar próxima (F3), Agendar, iniciar/parar as filas Principal e Sincronização, Limitador de Velocidade (Ligado/Desligado/Configurações) e Opções.
+
+A busca percorre nome do arquivo, URL e descrição. O limitador global aceita 1 a 102400 KiB/s e distribui o teto entre os downloads HTTP/HTTPS ativos; limites individuais mais baixos continuam valendo. A configuração global é temporária e volta ao padrão ao reiniciar o FluxoDM. Torrents/Magnets não entram nesse limitador.
+
+## Idiomas — estado atual da 0.1.1
+
+O menu Visualizar > Idioma apresenta os 39 idiomas da lista de referência. Nesta etapa, somente English e Português(Brasil) estão habilitados, pois os demais idiomas ainda não possuem traduções revisadas.
+
+A seleção de English é aplicada imediatamente e salva para as próximas inicializações. Menus principais, barra de ferramentas, categorias, cabeçalhos e valores principais da lista já mudam de idioma. A tradução dos diálogos secundários e de algumas mensagens ainda está pendente; por isso, o inglês está funcional na interface principal, mas ainda não é uma tradução integral do aplicativo.

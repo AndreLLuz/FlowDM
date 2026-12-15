@@ -1,10 +1,55 @@
 use crate::{engine::*, model::*, transport::*, win32::*};
+include!("ui_i18n.rs");
 use std::{collections::HashMap, path::PathBuf, time::Instant};
 use std::{
     ffi::c_void,
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
 };
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct LogFontW {
+    height: i32,
+    width: i32,
+    escapement: i32,
+    orientation: i32,
+    weight: i32,
+    italic: u8,
+    underline: u8,
+    strikeout: u8,
+    charset: u8,
+    out_precision: u8,
+    clip_precision: u8,
+    quality: u8,
+    pitch_and_family: u8,
+    face_name: [u16; 32],
+}
+#[repr(C)]
+struct ChooseFontW {
+    size: u32,
+    owner: Hwnd,
+    dc: Handle,
+    log_font: *mut LogFontW,
+    point_size: i32,
+    flags: u32,
+    color: u32,
+    custom_data: isize,
+    hook: Handle,
+    template_name: *const u16,
+    instance: Handle,
+    style: *mut u16,
+    font_type: u16,
+    alignment: u16,
+    size_min: i32,
+    size_max: i32,
+}
+#[link(name = "comdlg32")]
+extern "system" {
+    #[link_name = "ChooseFontW"]
+    fn choose_font_dialog_native(data: *mut ChooseFontW) -> i32;
+}
+
 const CATS: [&str; 7] = [
     "Geral",
     "Compactados",
@@ -14,6 +59,17 @@ const CATS: [&str; 7] = [
     "Vídeo",
     "Torrents",
 ];
+fn category_text(index: usize) -> &'static str {
+    match index {
+        0 => tr(unsafe { (*APP).language }, "all_downloads"),
+        1 => tr(unsafe { (*APP).language }, "compressed"),
+        2 => tr(unsafe { (*APP).language }, "documents"),
+        3 => tr(unsafe { (*APP).language }, "music"),
+        4 => tr(unsafe { (*APP).language }, "programs"),
+        5 => tr(unsafe { (*APP).language }, "video"),
+        _ => tr(unsafe { (*APP).language }, "torrents"),
+    }
+}
 const FOLDERS: [&str; 7] = [
     "Downloads",
     "Compressed",
@@ -23,7 +79,7 @@ const FOLDERS: [&str; 7] = [
     "Video",
     "Torrents",
 ];
-const HEADS: [&str; 9] = [
+const HEADS: [&str; 12] = [
     "Nome de arquivo",
     "Fila",
     "Tamanho",
@@ -32,7 +88,36 @@ const HEADS: [&str; 9] = [
     "Taxa de transferência",
     "Data da última tentativa",
     "Descrição",
+    "Data de início",
     "Caminho",
+    "Referência",
+    "Página da web principal",
+];
+const HEADS_EN: [&str; 12] = [
+    "File name",
+    "Queue",
+    "Size",
+    "Progress",
+    "Time left",
+    "Transfer rate",
+    "Last attempt date",
+    "Description",
+    "Start date",
+    "Path",
+    "Reference",
+    "Main web page",
+];
+fn headings() -> &'static [&'static str; 12] {
+    if unsafe { (*APP).language == 0 } {
+        &HEADS_EN
+    } else {
+        &HEADS
+    }
+}
+const DEFAULT_COLUMN_WIDTHS: [i32; 12] =
+    [240, 120, 95, 105, 110, 145, 155, 230, 135, 320, 220, 260];
+const DEFAULT_COLUMN_VISIBILITY: [bool; 12] = [
+    true, true, true, true, true, true, true, true, false, false, false, false,
 ];
 const TOOLS: [&str; 11] = [
     "Adicionar",
@@ -40,7 +125,7 @@ const TOOLS: [&str; 11] = [
     "Parar",
     "Parar tudo",
     "Excluir",
-    "Concluídos",
+    "Excluir...",
     "Opções",
     "Agendar",
     "Iniciar fila",
@@ -73,6 +158,8 @@ struct App {
     connections: Hwnd,
     controls: Vec<Control>,
     fonts: Vec<(Hwnd, Handle)>,
+    font_preferences: FontPreferences,
+    language: u8,
     dark: bool,
     bg: Handle,
     edit_bg: Handle,
@@ -80,6 +167,32 @@ struct App {
     selection: usize,
     active: usize,
     menu_labels: Vec<Box<MenuLabel>>,
+    root_menu: Handle,
+    file_menu: Handle,
+    downloads_menu: Handle,
+    speed_menu: Handle,
+    view_menu: Handle,
+    sort_menu: Handle,
+    language_menu: Handle,
+    sort_mode: usize,
+    categories_visible: bool,
+    toolbar_large: bool,
+    tray_style: u8,
+    tray_icon: Handle,
+    tray_added: bool,
+    startup_enabled: bool,
+    exit_requested: bool,
+    find_window: Hwnd,
+    speed_window: Hwnd,
+    columns_window: Hwnd,
+    columns_checks: Vec<Hwnd>,
+    columns_order: Vec<usize>,
+    columns_visible: [bool; 12],
+    columns_widths: [i32; 12],
+    columns_selected: usize,
+    search_term: String,
+    speed_limiter_enabled: bool,
+    speed_limit_kib: u64,
     visible: Vec<usize>,
     category: isize,
     split: i32,
@@ -119,21 +232,33 @@ static mut APP: *mut App = null_mut();
 thread_local! {
     static SUGGESTED_DESTINATION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
-fn status(d: &Download) -> String {
+unsafe fn status(d: &Download) -> String {
     match d.status {
         Status::Running => {
             if d.total_known {
                 format!("{}%", decimal(d.fraction() * 100.0, 2))
             } else {
-                "Recebendo...".into()
+                tr((*APP).language, "receiving").into()
             }
         }
-        Status::Paused => "Pausado".into(),
-        Status::Queued => "Na fila".into(),
-        Status::Complete => "Completo".into(),
-        Status::Cancelled => "Cancelado".into(),
-        Status::Stopping => "Aguardando término da operação...".into(),
-        Status::Error => "Erro — abrir detalhes".into(),
+        Status::Paused => tr((*APP).language, "paused").into(),
+        Status::Queued => tr((*APP).language, "queued").into(),
+        Status::Complete => tr((*APP).language, "complete").into(),
+        Status::Cancelled => tr((*APP).language, "cancelled").into(),
+        Status::Stopping => {
+            if (*APP).language == 0 {
+                "Waiting for operation to finish...".into()
+            } else {
+                "Aguardando término da operação...".into()
+            }
+        }
+        Status::Error => {
+            if (*APP).language == 0 {
+                "Error — open details".into()
+            } else {
+                "Erro — abrir detalhes".into()
+            }
+        }
     }
 }
 unsafe fn pal() -> (u32, u32, u32, u32, u32) {
@@ -197,21 +322,26 @@ unsafe fn font(h: Hwnd) -> Handle {
         .unwrap_or(null_mut())
 }
 unsafe fn make_font(h: Hwnd) {
+    if h.is_null() {
+        return;
+    }
+    let prefs = &(*APP).font_preferences;
+    let pixel_height = (prefs.size * 4 + 2) / 3;
     let f = CreateFontW(
-        -sc(h, 14),
+        -sc(h, pixel_height),
         0,
         0,
         0,
-        400,
-        0,
-        0,
-        0,
+        prefs.weight,
+        prefs.italic as u32,
+        prefs.underline as u32,
+        prefs.strikeout as u32,
         1,
         0,
         0,
         5,
         0,
-        wide("Segoe UI").as_ptr(),
+        wide(&prefs.family).as_ptr(),
     );
     let old = (*APP).fonts.iter().position(|(w, _)| *w == h);
     let previous = old.map(|i| {
@@ -231,6 +361,90 @@ unsafe fn make_font(h: Hwnd) {
     if let Some(f) = previous {
         DeleteObject(f);
     }
+}
+unsafe fn apply_font_preferences() {
+    for h in [
+        (*APP).main,
+        (*APP).progress,
+        (*APP).confirm,
+        (*APP).complete,
+        (*APP).options,
+        (*APP).scheduler,
+        (*APP).find_window,
+        (*APP).speed_window,
+        (*APP).columns_window,
+        (*APP).torrent_window,
+    ] {
+        if !h.is_null() {
+            make_font(h);
+            InvalidateRect(h, null(), 1);
+        }
+    }
+    if !(*APP).main.is_null() {
+        style_menu(GetMenu((*APP).main));
+        DrawMenuBar((*APP).main);
+    }
+}
+unsafe fn choose_application_font() {
+    let prefs = (*APP).font_preferences.clone();
+    let mut lf: LogFontW = zeroed();
+    lf.height = -((prefs.size * 96 + 36) / 72);
+    lf.weight = prefs.weight;
+    lf.italic = prefs.italic as u8;
+    lf.underline = prefs.underline as u8;
+    lf.strikeout = prefs.strikeout as u8;
+    lf.charset = 1;
+    for (dst, src) in lf.face_name.iter_mut().zip(prefs.family.encode_utf16()) {
+        *dst = src;
+    }
+    let mut data: ChooseFontW = zeroed();
+    data.size = size_of::<ChooseFontW>() as u32;
+    data.owner = (*APP).main;
+    data.log_font = &mut lf;
+    data.point_size = prefs.size * 10;
+    data.flags = 0x00000001 | 0x00000040 | 0x00000100 | 0x00002000;
+    data.size_min = 6;
+    data.size_max = 32;
+    if choose_font_dialog_native(&mut data) == 0 {
+        return;
+    }
+    let end = lf.face_name.iter().position(|c| *c == 0).unwrap_or(32);
+    let family = String::from_utf16_lossy(&lf.face_name[..end]);
+    let updated = FontPreferences {
+        family,
+        size: ((data.point_size + 5) / 10).clamp(6, 32),
+        weight: lf.weight.clamp(100, 900),
+        italic: lf.italic != 0,
+        underline: lf.underline != 0,
+        strikeout: lf.strikeout != 0,
+    };
+    if let Err(e) = write_font_preferences(&(*APP).persistence_dir, &updated) {
+        MessageBoxW(
+            (*APP).main,
+            wide(&format!(
+                "A fonte foi aplicada, mas nao foi possivel salvar a preferencia: {e}"
+            ))
+            .as_ptr(),
+            wide("Flux Download Manager").as_ptr(),
+            0x30,
+        );
+    }
+    (*APP).font_preferences = updated;
+    apply_font_preferences();
+}
+unsafe fn reset_application_font() {
+    let defaults = FontPreferences::default();
+    if let Err(e) = write_font_preferences(&(*APP).persistence_dir, &defaults) {
+        MessageBoxW(
+            (*APP).main,
+            wide(&format!("Nao foi possivel salvar a fonte padrao: {e}")).as_ptr(),
+            wide("Flux Download Manager").as_ptr(),
+            0x30,
+        );
+        return;
+    }
+    (*APP).font_preferences = defaults;
+    apply_font_preferences();
 }
 unsafe fn ctrl(h: Hwnd, class: &str, text: &str, id: i32, style: u32, r: [i32; 4]) -> Hwnd {
     let c = CreateWindowExW(
@@ -325,6 +539,9 @@ unsafe fn theme() {
         (*APP).complete,
         (*APP).options,
         (*APP).scheduler,
+        (*APP).find_window,
+        (*APP).speed_window,
+        (*APP).columns_window,
         (*APP).torrent_window,
     ] {
         if h.is_null() {
@@ -386,6 +603,7 @@ unsafe fn menu_add(menu: Handle, text: &str, id: usize, flags: u32) {
     let data = Box::new(MenuLabel {
         text: text.into(),
         top: flags & 0x10 != 0,
+        root: menu == (*APP).root_menu,
     });
     let ptr = &*data as *const MenuLabel as usize;
     (*APP).menu_labels.push(data);
@@ -397,50 +615,423 @@ unsafe fn menu_add(menu: Handle, text: &str, id: usize, flags: u32) {
     SetMenuItemInfoW(menu, (GetMenuItemCount(menu) - 1) as u32, 1, &info);
     style_menu(menu);
 }
+unsafe fn menu_separator(menu: Handle) {
+    AppendMenuW(menu, 0x800, 0, null());
+}
+
+const TRAY_CALLBACK_MESSAGE: u32 = 0x8001;
+const TRAY_UID: u32 = 1;
+unsafe fn tray_data() -> NotifyIconDataW {
+    let mut data: NotifyIconDataW = zeroed();
+    data.cb_size = size_of::<NotifyIconDataW>() as u32;
+    data.hwnd = (*APP).main;
+    data.id = TRAY_UID;
+    data.flags = 0x1 | 0x2 | 0x4; // message, icon, tooltip
+    data.callback_message = TRAY_CALLBACK_MESSAGE;
+    data.icon = (*APP).tray_icon;
+    let tip = wide("FluxoDM — Gerenciador de downloads");
+    let n = tip.len().min(data.tip.len());
+    data.tip[..n].copy_from_slice(&tip[..n]);
+    data
+}
+fn tray_style_path(dir: &std::path::Path) -> PathBuf {
+    dir.join("tray-style-v1.dat")
+}
+fn read_tray_style(dir: &std::path::Path) -> u8 {
+    std::fs::read(tray_style_path(dir))
+        .ok()
+        .and_then(|b| b.first().copied())
+        .filter(|v| *v <= 2)
+        .unwrap_or(1)
+}
+fn write_tray_style(dir: &std::path::Path, style: u8) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(tray_style_path(dir), [style])
+}
+fn startup_is_enabled() -> bool {
+    std::process::Command::new("reg.exe")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "FluxoDM",
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    if enabled {
+        let exe = std::env::current_exe()?;
+        let value = format!("\"{}\" --tray", exe.to_string_lossy());
+        let output = std::process::Command::new("reg.exe")
+            .args([
+                "add", key, "/v", "FluxoDM", "/t", "REG_SZ", "/d", &value, "/f",
+            ])
+            .output()?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            ))
+        }
+    } else {
+        let output = std::process::Command::new("reg.exe")
+            .args(["delete", key, "/v", "FluxoDM", "/f"])
+            .output()?;
+        if output.status.success() {
+            Ok(())
+        } else if String::from_utf8_lossy(&output.stderr)
+            .to_lowercase()
+            .contains("unable to find")
+        {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            ))
+        }
+    }
+}
+unsafe fn tray_remove() {
+    if (*APP).tray_added {
+        let mut data = tray_data();
+        Shell_NotifyIconW(2, &mut data);
+        (*APP).tray_added = false;
+    }
+}
+unsafe fn tray_apply_style() {
+    tray_remove();
+    (*APP).tray_icon = match (*APP).tray_style {
+        1 => LoadIconW(GetModuleHandleW(null()), 1usize as *const u16),
+        2 => LoadIconW(GetModuleHandleW(null()), 2usize as *const u16),
+        _ => null_mut(),
+    };
+    if (*APP).tray_style == 0 || (*APP).tray_icon.is_null() {
+        return;
+    }
+    let mut data = tray_data();
+    if Shell_NotifyIconW(0, &mut data) != 0 {
+        (*APP).tray_added = true;
+    }
+}
+unsafe fn tray_show_main() {
+    ShowWindow((*APP).main, 9);
+    SetForegroundWindow((*APP).main);
+}
+unsafe fn tray_exit() {
+    (*APP).exit_requested = true;
+    tray_remove();
+    request_shutdown();
+}
+unsafe fn tray_context_menu() {
+    let menu = CreatePopupMenu();
+    AppendMenuW(menu, 0, 1, wide(tr((*APP).language, "open")).as_ptr());
+    AppendMenuW(menu, 0x800, 0, null());
+    AppendMenuW(menu, 0, 2, wide(tr((*APP).language, "exit")).as_ptr());
+    let mut point = Point::default();
+    GetCursorPos(&mut point);
+    SetForegroundWindow((*APP).main);
+    let selected = TrackPopupMenu(menu, 0x100 | 0x2, point.x, point.y, 0, (*APP).main, null());
+    DestroyMenu(menu);
+    PostMessageW((*APP).main, 0, 0, 0);
+    match selected {
+        1 => tray_show_main(),
+        2 => tray_exit(),
+        _ => {}
+    }
+}
+unsafe fn tray_callback(event: isize) {
+    match event as u32 {
+        0x202 | 0x203 => tray_show_main(), // left click / double click
+        0x205 => tray_context_menu(),      // right click
+        _ => {}
+    }
+}
+
 unsafe fn make_menu() {
     let m = CreateMenu();
+    (*APP).root_menu = m;
+
+    // Tarefas: estrutura inspirada no IDM, mantendo os recursos próprios do FluxoDM.
+    let tasks = CreatePopupMenu();
+    menu_add(tasks, tr((*APP).language, "new_download"), 100, 0);
+    menu_add(tasks, tr((*APP).language, "add_torrent"), 150, 0);
+    menu_add(tasks, tr((*APP).language, "add_batch"), 160, 0x101);
+    menu_add(
+        tasks,
+        tr((*APP).language, "add_clipboard_batch"),
+        161,
+        0x101,
+    );
+    menu_add(tasks, tr((*APP).language, "site_capture"), 162, 0x101);
+    menu_separator(tasks);
+    menu_add(tasks, tr((*APP).language, "link_grabber"), 163, 0x101);
+    menu_separator(tasks);
+
+    let export_menu = CreatePopupMenu();
+    menu_add(export_menu, tr((*APP).language, "export_flux"), 164, 0x101);
+    menu_add(export_menu, tr((*APP).language, "export_text"), 165, 0x101);
+    menu_add(
+        tasks,
+        tr((*APP).language, "export"),
+        export_menu as usize,
+        0x10,
+    );
+
+    let import_menu = CreatePopupMenu();
+    menu_add(import_menu, tr((*APP).language, "import_flux"), 166, 0x101);
+    menu_add(import_menu, tr((*APP).language, "import_text"), 167, 0x101);
+    menu_add(
+        tasks,
+        tr((*APP).language, "import"),
+        import_menu as usize,
+        0x10,
+    );
+
+    menu_separator(tasks);
+    menu_add(tasks, tr((*APP).language, "exit"), 199, 0);
+    menu_add(m, tr((*APP).language, "tasks"), tasks as usize, 0x10);
+
     for (name, entries) in [
         (
-            "&Tarefas",
+            tr((*APP).language, "file"),
             vec![
-                ("&Adicionar novo download\tCtrl+N", 100, 0),
-                ("Adicionar torrent / Magnet", 150, 0),
-                ("Sair", 199, 0),
+                (tr((*APP).language, "stop_download"), 102, 0),
+                (tr((*APP).language, "erase"), 104, 0),
+                (tr((*APP).language, "download_now"), 101, 0),
+                (tr((*APP).language, "download_again"), 144, 0),
             ],
         ),
+        (tr((*APP).language, "downloads"), vec![]),
+        (tr((*APP).language, "view"), vec![]),
         (
-            "&Arquivo",
-            vec![
-                ("Propriedades\tEnter", 120, 0),
-                ("Mover/Renomear (indisponível no protótipo)", 151, 1),
-                ("Remover da lista\tDel", 104, 0),
-            ],
+            tr((*APP).language, "help"),
+            vec![(tr((*APP).language, "about"), 130, 0)],
         ),
-        (
-            "&Downloads",
-            vec![
-                ("Iniciar / Continuar", 101, 0),
-                ("Parar download", 102, 0),
-                ("Parar todos", 103, 0),
-                ("Agendar", 107, 0),
-            ],
-        ),
-        (
-            "&Visualizar",
-            vec![
-                ("Alternar tema claro/escuro\tCtrl+T", 110, 0),
-                ("Mostrar progresso", 120, 0),
-            ],
-        ),
-        ("A&juda", vec![("Sobre FluxoDM", 130, 0)]),
     ] {
         let sub = CreatePopupMenu();
-        for (s, id, flags) in entries {
-            menu_add(sub, s, id, flags);
+        if name == tr((*APP).language, "view") {
+            (*APP).view_menu = sub;
+            menu_add(sub, tr((*APP).language, "hide_categories"), 661, 0);
+            let sort = CreatePopupMenu();
+            (*APP).sort_menu = sort;
+            for (label, id) in [
+                (tr((*APP).language, "sort_start_date"), 650),
+                (tr((*APP).language, "sort_filename"), 651),
+                (tr((*APP).language, "sort_size"), 652),
+                (tr((*APP).language, "sort_progress"), 653),
+                (tr((*APP).language, "sort_remaining"), 654),
+                (tr((*APP).language, "sort_rate"), 655),
+                (tr((*APP).language, "sort_description"), 656),
+                (tr((*APP).language, "sort_path"), 657),
+                (tr((*APP).language, "sort_reference"), 658),
+                (tr((*APP).language, "sort_web_page"), 659),
+            ] {
+                menu_add(sort, label, id, 0);
+            }
+            menu_add(sub, tr((*APP).language, "organize"), sort as usize, 0x10);
+            let toolbar = CreatePopupMenu();
+            menu_add(toolbar, tr((*APP).language, "toolbar_large"), 662, 0);
+            menu_add(toolbar, tr((*APP).language, "toolbar_small"), 663, 0);
+            menu_add(sub, tr((*APP).language, "toolbar"), toolbar as usize, 0x10);
+            let tray = CreatePopupMenu();
+            menu_add(tray, tr((*APP).language, "tray_3d"), 665, 0);
+            menu_add(tray, tr((*APP).language, "tray_classic"), 666, 0);
+            menu_add(tray, tr((*APP).language, "tray_none"), 667, 0);
+            menu_add(sub, tr((*APP).language, "tray_icon"), tray as usize, 0x10);
+            CheckMenuRadioItem(
+                tray,
+                665,
+                667,
+                match (*APP).tray_style {
+                    1 => 665,
+                    2 => 666,
+                    _ => 667,
+                },
+                0,
+            );
+            // Preferência própria do FluxoDM, posicionada após o ícone da bandeja.
+            menu_add(sub, tr((*APP).language, "startup"), 668, 0);
+            CheckMenuItem(sub, 668, if (*APP).startup_enabled { 0x8 } else { 0 });
+            // Ordem das opções nativas segue a referência visual do IDM.
+            menu_add(sub, tr((*APP).language, "custom_urls"), 669, 0);
+            menu_add(sub, tr((*APP).language, "dark_mode"), 664, 0);
+            CheckMenuItem(sub, 664, if (*APP).dark { 0x8 } else { 0 });
+            let font_menu = CreatePopupMenu();
+            menu_add(font_menu, tr((*APP).language, "choose_font"), 670, 0);
+            menu_add(font_menu, tr((*APP).language, "default_font"), 671, 0);
+            menu_add(sub, tr((*APP).language, "font"), font_menu as usize, 0x10);
+            menu_separator(sub);
+            let languages = CreatePopupMenu();
+            (*APP).language_menu = languages;
+            for (index, (display_name, _code)) in LANGUAGES.iter().enumerate() {
+                let flags = if index == 0 || index == 30 { 0 } else { 1 };
+                menu_add(languages, display_name, (750 + index) as usize, flags);
+            }
+            CheckMenuRadioItem(languages, 750, 788, 750 + (*APP).language as u32, 0);
+            menu_add(
+                sub,
+                tr((*APP).language, "language"),
+                languages as usize,
+                0x10,
+            );
+        }
+        if name == tr((*APP).language, "file") {
+            (*APP).file_menu = sub;
+        }
+        if name == tr((*APP).language, "downloads") {
+            (*APP).downloads_menu = sub;
+            menu_add(sub, tr((*APP).language, "pause_all"), 170, 0);
+            menu_add(sub, tr((*APP).language, "stop_all"), 171, 0);
+            menu_separator(sub);
+            menu_add(sub, tr((*APP).language, "delete_all_completed"), 105, 0);
+            menu_separator(sub);
+            menu_add(sub, tr((*APP).language, "find"), 172, 0);
+            menu_add(sub, tr((*APP).language, "find_next"), 173, 0);
+            menu_separator(sub);
+            menu_add(sub, tr((*APP).language, "schedule"), 107, 0);
+            let start_queue = CreatePopupMenu();
+            menu_add(start_queue, tr((*APP).language, "start_main_queue"), 108, 0);
+            menu_add(start_queue, tr((*APP).language, "start_sync_queue"), 178, 0);
+            menu_add(
+                sub,
+                tr((*APP).language, "start_queue"),
+                start_queue as usize,
+                0x10,
+            );
+            let stop_queue = CreatePopupMenu();
+            menu_add(stop_queue, tr((*APP).language, "stop_main_queue"), 109, 0);
+            menu_add(stop_queue, tr((*APP).language, "stop_sync_queue"), 179, 0);
+            menu_add(
+                sub,
+                tr((*APP).language, "stop_queue"),
+                stop_queue as usize,
+                0x10,
+            );
+            menu_separator(sub);
+            let speed = CreatePopupMenu();
+            (*APP).speed_menu = speed;
+            menu_add(speed, tr((*APP).language, "enabled"), 180, 0);
+            menu_add(speed, tr((*APP).language, "disabled"), 181, 0);
+            // Estado inicial: limitador desligado e selecionado.
+            CheckMenuRadioItem(speed, 180, 181, 181, 0);
+            menu_separator(speed);
+            menu_add(speed, tr((*APP).language, "speed_settings"), 182, 0);
+            menu_add(
+                sub,
+                tr((*APP).language, "speed_limiter"),
+                speed as usize,
+                0x10,
+            );
+            menu_separator(sub);
+            menu_add(sub, tr((*APP).language, "options"), 106, 0);
+        } else {
+            for (text, id, flags) in entries {
+                menu_add(sub, text, id, flags);
+            }
         }
         menu_add(m, name, sub as usize, 0x10);
     }
     SetMenu((*APP).main, m);
+    DrawMenuBar((*APP).main);
+}
+unsafe fn apply_language_ui() {
+    if (*APP).main.is_null() {
+        return;
+    }
+    let lang = (*APP).language;
+    SetWindowTextW((*APP).main, wide("Flux Download Manager v0.1.1").as_ptr());
+    for (id, key) in [
+        (100, "add"),
+        (101, "start"),
+        (102, "stop"),
+        (103, "stop_all"),
+        (104, "delete"),
+        (105, "delete_completed"),
+        (106, "options"),
+        (107, "schedule"),
+        (108, "start_queue"),
+        (109, "stop_queue"),
+        (110, "theme"),
+        (150, "magnet"),
+        (111, "github"),
+    ] {
+        SetWindowTextW(item((*APP).main, id), wide(tr(lang, key)).as_ptr());
+    }
+    SetWindowTextW(item((*APP).main, 10), wide(tr(lang, "categories")).as_ptr());
+    rebuild_category_tree();
+    if !(*APP).list.is_null() {
+        for (column, heading) in headings().iter().enumerate() {
+            let mut definition: LvColumn = zeroed();
+            let mut text = wide(heading);
+            definition.mask = 4;
+            definition.text = text.as_mut_ptr();
+            definition.text_max = text.len() as i32;
+            SendMessageW(
+                (*APP).list,
+                0x101a,
+                column,
+                &definition as *const _ as isize,
+            );
+        }
+        rebuild_list();
+        rebuild_list();
+        InvalidateRect((*APP).list, null(), 1);
+    }
+    InvalidateRect((*APP).main, null(), 1);
+}
+unsafe fn apply_toolbar_size() {
+    let h = (*APP).main;
+    if h.is_null() {
+        return;
+    }
+    let (width, height) = if (*APP).toolbar_large {
+        (80, 66)
+    } else {
+        (64, 52)
+    };
+    for i in 0..11 {
+        let slot = if i == 0 { 0 } else { i + 1 };
+        let b = item(h, 100 + i);
+        if !b.is_null() {
+            SetWindowPos(
+                b,
+                null_mut(),
+                sc(h, 8 + slot * 82),
+                sc(h, 4),
+                sc(h, width),
+                sc(h, height),
+                0x4,
+            );
+        }
+    }
+    let github = item(h, 111);
+    if !github.is_null() {
+        SetWindowPos(
+            github,
+            null_mut(),
+            sc(h, 8 + 12 * 82),
+            sc(h, 4),
+            sc(h, width),
+            sc(h, height),
+            0x4,
+        );
+    }
+    let b = item(h, 150);
+    if !b.is_null() {
+        SetWindowPos(
+            b,
+            null_mut(),
+            sc(h, 90),
+            sc(h, 4),
+            sc(h, width),
+            sc(h, height),
+            0x4,
+        );
+    }
 }
 unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i32]) -> Hwnd {
     let l = ctrl(
@@ -462,6 +1053,281 @@ unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i
         SendMessageW(l, 0x1061, i, &col as *const _ as isize);
     }
     l
+}
+fn columns_path(dir: &std::path::Path) -> PathBuf {
+    dir.join("columns-v1.dat")
+}
+fn read_columns(dir: &std::path::Path) -> (Vec<usize>, [bool; 12], [i32; 12]) {
+    let mut order = (0..12).collect::<Vec<_>>();
+    let mut visible = DEFAULT_COLUMN_VISIBILITY;
+    let mut widths = DEFAULT_COLUMN_WIDTHS;
+    let Ok(raw) = std::fs::read_to_string(columns_path(dir)) else {
+        return (order, visible, widths);
+    };
+    let mut seen = [false; 12];
+    let mut loaded = Vec::new();
+    for line in raw.lines().take(12) {
+        let fields = line.split(',').collect::<Vec<_>>();
+        if fields.len() != 3 {
+            return (
+                (0..12).collect(),
+                DEFAULT_COLUMN_VISIBILITY,
+                DEFAULT_COLUMN_WIDTHS,
+            );
+        }
+        let (Ok(id), Ok(show), Ok(width)) = (
+            fields[0].parse::<usize>(),
+            fields[1].parse::<u8>(),
+            fields[2].parse::<i32>(),
+        ) else {
+            return (
+                (0..12).collect(),
+                DEFAULT_COLUMN_VISIBILITY,
+                DEFAULT_COLUMN_WIDTHS,
+            );
+        };
+        if id >= 12 || seen[id] || show > 1 || !(24..=1200).contains(&width) {
+            return (
+                (0..12).collect(),
+                DEFAULT_COLUMN_VISIBILITY,
+                DEFAULT_COLUMN_WIDTHS,
+            );
+        }
+        seen[id] = true;
+        loaded.push(id);
+        visible[id] = show == 1;
+        widths[id] = width;
+    }
+    if loaded.len() != 12 {
+        return (
+            (0..12).collect(),
+            DEFAULT_COLUMN_VISIBILITY,
+            DEFAULT_COLUMN_WIDTHS,
+        );
+    }
+    order = loaded;
+    (order, visible, widths)
+}
+fn write_columns(
+    dir: &std::path::Path,
+    order: &[usize],
+    visible: &[bool; 12],
+    widths: &[i32; 12],
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut raw = String::new();
+    for id in order {
+        raw.push_str(&format!("{},{},{}\n", id, visible[*id] as u8, widths[*id]));
+    }
+    std::fs::write(columns_path(dir), raw)
+}
+unsafe fn apply_columns() {
+    if (*APP).list.is_null() {
+        return;
+    }
+    for id in 0..12 {
+        let mut col: LvColumn = zeroed();
+        col.mask = 1;
+        col.width = if (*APP).columns_visible[id] {
+            sc((*APP).main, (*APP).columns_widths[id])
+        } else {
+            0
+        };
+        SendMessageW((*APP).list, 0x1060, id, &col as *const _ as isize);
+    }
+    let order = (*APP)
+        .columns_order
+        .iter()
+        .map(|v| *v as i32)
+        .collect::<Vec<_>>();
+    SendMessageW((*APP).list, 0x103a, order.len(), order.as_ptr() as isize);
+    InvalidateRect((*APP).list, null(), 1);
+}
+unsafe fn columns_commit_width(h: Hwnd) {
+    if h.is_null() {
+        return;
+    }
+    let value = get_text(item(h, 917)).trim().parse::<i32>();
+    if let Ok(width) = value {
+        if (24..=1200).contains(&width) {
+            (*APP).columns_widths[(*APP).columns_selected] = width;
+        }
+    }
+}
+unsafe fn columns_dialog_refresh(h: Hwnd) {
+    for (row, id) in (*APP).columns_order.clone().iter().enumerate() {
+        let check = (&(*APP).columns_checks)[*id];
+        SetWindowTextW(
+            check,
+            wide(&format!(
+                "{}{}",
+                if *id == (*APP).columns_selected {
+                    "› "
+                } else {
+                    ""
+                },
+                HEADS[*id]
+            ))
+            .as_ptr(),
+        );
+        MoveWindow(
+            check,
+            sc(h, 24),
+            sc(h, 137 + row as i32 * 27),
+            sc(h, 440),
+            sc(h, 25),
+            1,
+        );
+        SendMessageW(check, 0xf1, (*APP).columns_visible[*id] as usize, 0);
+    }
+    set_text(
+        item(h, 917),
+        &(*APP).columns_widths[(*APP).columns_selected].to_string(),
+    );
+    set_text(
+        item(h, 920),
+        &format!("Coluna selecionada: {}", HEADS[(*APP).columns_selected]),
+    );
+    enable(
+        h,
+        912,
+        (*APP).columns_order.first() != Some(&(*APP).columns_selected),
+    );
+    enable(
+        h,
+        913,
+        (*APP).columns_order.last() != Some(&(*APP).columns_selected),
+    );
+    enable(h, 914, !(*APP).columns_visible[(*APP).columns_selected]);
+    enable(h, 915, (*APP).columns_visible[(*APP).columns_selected]);
+}
+unsafe fn open_columns_dialog() {
+    if !(*APP).columns_window.is_null() {
+        ShowWindow((*APP).columns_window, 5);
+        SetForegroundWindow((*APP).columns_window);
+        return;
+    }
+    let h = window("Colunas", 740, 590, (*APP).main, false);
+    (*APP).columns_window = h;
+    (*APP).columns_checks.clear();
+    (*APP).columns_selected = 0;
+    label(h, "Selecione as colunas que você gostaria de deixar visíveis. Utilize os botões mover para cima e mover para baixo para organizar as colunas.", 921, [22, 18, 690, 92]);
+    for (id, title) in HEADS.iter().enumerate() {
+        checkbox(
+            h,
+            title,
+            900 + id as i32,
+            [24, 137 + id as i32 * 27, 440, 25],
+        );
+        let check = item(h, 900 + id as i32);
+        SendMessageW(check, 0xf1, (*APP).columns_visible[id] as usize, 0);
+        (*APP).columns_checks.push(check);
+    }
+    button(h, "Mover para cima", 912, [500, 135, 205, 42]);
+    button(h, "Mover para baixo", 913, [500, 187, 205, 42]);
+    button(h, "Mostrar", 914, [500, 239, 205, 42]);
+    button(h, "Ocultar", 915, [500, 291, 205, 42]);
+    button(h, "Restaurar", 916, [500, 355, 205, 42]);
+    label(h, "A coluna selecionada deve ter", 922, [24, 490, 250, 28]);
+    edit(
+        h,
+        &(*APP).columns_widths[0].to_string(),
+        917,
+        [282, 486, 76, 32],
+    );
+    label(h, "pixels de largura", 923, [366, 490, 150, 28]);
+    label(h, "", 920, [24, 464, 460, 24]);
+    button(h, "OK", 918, [390, 535, 145, 36]);
+    button(h, "Cancelar", 919, [555, 535, 145, 36]);
+    columns_dialog_refresh(h);
+    EnableWindow((*APP).main, 0);
+    theme();
+    ShowWindow(h, 5);
+    SetForegroundWindow(h);
+}
+unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
+    if h != (*APP).columns_window {
+        return false;
+    }
+    match id {
+        900..=911 => {
+            columns_commit_width(h);
+            let col = (id - 900) as usize;
+            (*APP).columns_selected = col;
+            let requested = check(h, id);
+            if !requested && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
+                MessageBoxW(
+                    h,
+                    wide("Mantenha pelo menos uma coluna visível.").as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+            } else {
+                (*APP).columns_visible[col] = requested;
+            }
+            columns_dialog_refresh(h);
+        }
+        912 | 913 => {
+            columns_commit_width(h);
+            let pos = (*APP)
+                .columns_order
+                .iter()
+                .position(|v| *v == (*APP).columns_selected)
+                .unwrap_or(0);
+            if id == 912 && pos > 0 {
+                (*APP).columns_order.swap(pos, pos - 1);
+            }
+            if id == 913 && pos + 1 < 12 {
+                (*APP).columns_order.swap(pos, pos + 1);
+            }
+            columns_dialog_refresh(h);
+        }
+        914 | 915 => {
+            if id == 915 && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
+                MessageBoxW(
+                    h,
+                    wide("Mantenha pelo menos uma coluna visível.").as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+            } else {
+                (*APP).columns_visible[(*APP).columns_selected] = id == 914;
+            }
+            columns_dialog_refresh(h);
+        }
+        916 => {
+            columns_commit_width(h);
+            (*APP).columns_order = (0..12).collect();
+            (*APP).columns_visible = DEFAULT_COLUMN_VISIBILITY;
+            (*APP).columns_widths = DEFAULT_COLUMN_WIDTHS;
+            (*APP).columns_selected = 0;
+            columns_dialog_refresh(h);
+        }
+        918 => {
+            columns_commit_width(h);
+            apply_columns();
+            if let Err(e) = write_columns(
+                &(*APP).persistence_dir,
+                &(*APP).columns_order,
+                &(*APP).columns_visible,
+                &(*APP).columns_widths,
+            ) {
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar a personalização das colunas: {e}"
+                    ))
+                    .as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+            }
+            close_window(h);
+        }
+        919 => close_window(h),
+        _ => return false,
+    }
+    true
 }
 unsafe fn cell(l: Hwnd, row: usize, col: usize, text: &str, insert: bool) {
     if !insert {
@@ -524,6 +1390,45 @@ unsafe fn rebuild_list() {
         })
         .map(|(i, _)| i)
         .collect();
+    let mode = (*APP).sort_mode;
+    let downloads = &(*APP).downloads;
+    (*APP).visible.sort_by(|a, b| {
+        let da = &downloads[*a];
+        let db = &downloads[*b];
+        match mode {
+            0 => da.id.cmp(&db.id),
+            1 => da.name.to_lowercase().cmp(&db.name.to_lowercase()),
+            2 => da.total.cmp(&db.total),
+            3 => da
+                .fraction()
+                .partial_cmp(&db.fraction())
+                .unwrap_or(std::cmp::Ordering::Equal),
+            4 => {
+                let ra = if da.rate() == 0 || !da.total_known {
+                    u64::MAX
+                } else {
+                    da.total.saturating_sub(da.downloaded()) / da.rate()
+                };
+                let rb = if db.rate() == 0 || !db.total_known {
+                    u64::MAX
+                } else {
+                    db.total.saturating_sub(db.downloaded()) / db.rate()
+                };
+                ra.cmp(&rb)
+            }
+            5 => db.rate().cmp(&da.rate()),
+            6 => da
+                .description
+                .to_lowercase()
+                .cmp(&db.description.to_lowercase()),
+            7 => da
+                .destination
+                .to_lowercase()
+                .cmp(&db.destination.to_lowercase()),
+            8 | 9 => da.url.to_lowercase().cmp(&db.url.to_lowercase()),
+            _ => da.id.cmp(&db.id),
+        }
+    });
     let indices = (*APP).visible.clone();
     for (row, idx) in indices.iter().enumerate() {
         cell(
@@ -549,29 +1454,40 @@ unsafe fn update_list() {
     for (row, idx) in (*APP).visible.clone().iter().enumerate() {
         let d = (&(*APP).downloads)[*idx].clone();
         let rate = if d.rate() > 0 {
-            format!("{}/seg", size(d.rate()))
+            format!(
+                "{}/{}",
+                size(d.rate()),
+                if (*APP).language == 0 { "s" } else { "seg" }
+            )
         } else {
             String::new()
         };
         let remaining = if d.rate() > 0 && d.total_known {
             format!(
-                "{} seg.",
-                (d.total.saturating_sub(d.downloaded())) / d.rate()
+                "{} {}",
+                (d.total.saturating_sub(d.downloaded())) / d.rate(),
+                if (*APP).language == 0 { "s" } else { "seg." }
             )
         } else {
             String::new()
+        };
+        let queue_name = (*APP).queue_plan.queue_name(d.id);
+        let queue_name = match queue_name {
+            "Principal" => tr((*APP).language, "main_queue_name"),
+            "Sincronização" => tr((*APP).language, "sync_queue_name"),
+            other => other,
         };
         let vals = [
             d.name.clone(),
             if torrent_source(&d.url) {
                 "BitTorrent".into()
             } else {
-                (*APP).queue_plan.queue_name(d.id).into()
+                queue_name.into()
             },
             if d.total_known {
                 size(d.total)
             } else {
-                "Desconhecido".into()
+                tr((*APP).language, "unknown").into()
             },
             status(&d),
             remaining,
@@ -579,20 +1495,49 @@ unsafe fn update_list() {
             if torrent_source(&d.url) {
                 "BitTorrent".into()
             } else if d.real {
-                "Sessão atual".into()
+                tr((*APP).language, "current_session").into()
             } else {
-                "Demonstração".into()
+                tr((*APP).language, "demonstration").into()
             },
             d.description.clone(),
+            String::new(), // Data de início ainda não é registrada pelo modelo atual.
             d.destination.clone(),
+            String::new(), // Referência HTTP não é coletada atualmente.
+            String::new(), // A página de origem ainda não é fornecida pela integração do navegador.
         ];
         for (col, v) in vals.iter().enumerate() {
             cell((*APP).list, row, col, v, false);
         }
     }
 }
+unsafe fn rebuild_category_tree() {
+    if (*APP).tree.is_null() {
+        return;
+    }
+    SendMessageW((*APP).tree, 0x1101, 0, (-65536isize) as isize);
+    let root = tree_node(category_text(0), (-65536isize) as Handle, -1);
+    for i in 1..CATS.len() {
+        tree_node(category_text(i), root, i as isize);
+    }
+    SendMessageW((*APP).tree, 0x1102, 2, root as isize);
+    tree_node(
+        tr((*APP).language, "incomplete"),
+        (-65536isize) as Handle,
+        -2,
+    );
+    tree_node(
+        tr((*APP).language, "completed"),
+        (-65536isize) as Handle,
+        -3,
+    );
+    tree_node(
+        tr((*APP).language, "tasks_category"),
+        (-65536isize) as Handle,
+        -4,
+    );
+}
 unsafe fn create_main() {
-    let h = window("FluxoDM v0.1.0 - Downloads", 1160, 720, null_mut(), true);
+    let h = window("Flux Download Manager v0.1.1", 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -600,6 +1545,7 @@ unsafe fn create_main() {
         button(h, s, 100 + i as i32, [8 + slot as i32 * 82, 4, 80, 66]);
     }
     button(h, "Magnet", 150, [90, 4, 80, 66]);
+    button(h, "GitHub", 111, [992, 4, 80, 66]);
     label(h, "Categorias", 10, [12, 79, 160, 22]);
     (*APP).tree = ctrl(
         h,
@@ -610,27 +1556,17 @@ unsafe fn create_main() {
         [8, 103, 206, 560],
     );
     category_icons::install((*APP).tree, sc(h, 16));
-    let root = tree_node("Todos os downloads", (-65536isize) as Handle, -1);
-    for (i, c) in CATS.iter().enumerate().skip(1) {
-        tree_node(c, root, i as isize);
-    }
-    SendMessageW((*APP).tree, 0x1102, 2, root as isize);
-    tree_node("Incompletos", (-65536isize) as Handle, -2);
-    tree_node("Completos", (-65536isize) as Handle, -3);
-    tree_node("Tarefas", (-65536isize) as Handle, -4);
+    rebuild_category_tree();
     (*APP).list = list_create(
         h,
         12,
         [224, 78, 928, 600],
-        &HEADS,
-        &[240, 120, 95, 105, 110, 145, 155, 230, 320],
+        headings(),
+        &DEFAULT_COLUMN_WIDTHS,
     );
-    label(
-        h,
-        "HTTP/HTTPS • até 8 conexões • filas reais, categorias e agendamento",
-        13,
-        [8, 690, 1000, 24],
-    );
+    // A barra de status inferior foi removida para manter a lista em tela cheia, como no IDM.
+    apply_columns();
+    apply_language_ui();
     layout_main();
     rebuild_list();
     theme();
@@ -644,11 +1580,18 @@ unsafe fn layout_main() {
     }
     let (w, height) = client(h);
     (*APP).split = (*APP).split.clamp(160, (w - 400).max(160));
-    let s = (*APP).split;
-    place(h, 10, [12, 79, s - 22, 22]);
-    place(h, 11, [8, 103, s - 14, height - 132]);
-    place(h, 12, [s + 6, 78, w - s - 14, height - 107]);
-    place(h, 13, [8, height - 25, w - 16, 22]);
+    let s = if (*APP).categories_visible {
+        (*APP).split
+    } else {
+        0
+    };
+    show(h, 10, (*APP).categories_visible);
+    show(h, 11, (*APP).categories_visible);
+    if (*APP).categories_visible {
+        place(h, 10, [12, 79, s - 22, 22]);
+        place(h, 11, [8, 103, s - 14, height - 132]);
+    }
+    place(h, 12, [s + 6, 78, w - s - 14, height - 83]);
 }
 unsafe fn selected() -> Option<Download> {
     (&(*APP).downloads).get((*APP).selection).cloned()
@@ -875,7 +1818,11 @@ unsafe fn update_progress() {
     let rate = if d.rate() == 0 {
         "—".into()
     } else {
-        format!("{}/seg", size(d.rate()))
+        format!(
+            "{}/{}",
+            size(d.rate()),
+            if (*APP).language == 0 { "s" } else { "seg" }
+        )
     };
     let remain = if d.rate() == 0 || !d.total_known {
         "—".into()
@@ -898,7 +1845,7 @@ unsafe fn update_progress() {
             if d.total_known {
                 size(d.total)
             } else {
-                "Desconhecido".into()
+                tr((*APP).language, "unknown").into()
             },
         ),
         (223, downloaded),
@@ -1000,6 +1947,10 @@ unsafe fn close_window(h: Hwnd) {
         return;
     }
     if h == (*APP).main && !h.is_null() {
+        if (*APP).tray_style != 0 && !(*APP).exit_requested {
+            ShowWindow(h, 0);
+            return;
+        }
         request_shutdown();
         return;
     }
@@ -1052,8 +2003,8 @@ unsafe fn open_confirm() {
         TABSTOP | 0x200003,
         [115, 59, 280, 250],
     );
-    for c in CATS {
-        SendMessageW(combo, 0x143, 0, wide(c).as_ptr() as isize);
+    for i in 0..CATS.len() {
+        SendMessageW(combo, 0x143, 0, wide(category_text(i)).as_ptr() as isize);
     }
     SendMessageW(combo, 0x14e, 0, 0);
     label(h, "Fila", 314, [450, 63, 35, 24]);
@@ -1391,7 +2342,104 @@ unsafe fn stroke(dc: Handle, points: &[(i32, i32)], color: u32, width: i32) {
     SelectObject(dc, old);
     DeleteObject(p);
 }
+unsafe fn github_icon(dc: Handle, h: Hwnd, x: i32, y: i32, disabled: bool) {
+    // Contorno vetorial extraido do SVG fornecido pelo usuario.
+    const CONTOUR: &[(i32, i32)] = &[
+        (3438, 1250),
+        (2578, 1719),
+        (1875, 2344),
+        (1094, 3672),
+        (938, 4219),
+        (859, 5312),
+        (1172, 6641),
+        (1719, 7578),
+        (2422, 8281),
+        (3516, 8906),
+        (3828, 8906),
+        (3906, 8828),
+        (3906, 8047),
+        (3047, 8047),
+        (2578, 7656),
+        (2422, 7266),
+        (1875, 6719),
+        (2266, 6641),
+        (2578, 6797),
+        (2891, 7266),
+        (3281, 7500),
+        (3906, 7422),
+        (3984, 7109),
+        (4141, 6875),
+        (3750, 6875),
+        (3047, 6562),
+        (2578, 6094),
+        (2422, 5781),
+        (2266, 4766),
+        (2422, 4141),
+        (2734, 3750),
+        (2656, 3594),
+        (2656, 2891),
+        (2734, 2734),
+        (2969, 2578),
+        (3438, 2734),
+        (3906, 3047),
+        (4531, 2891),
+        (5391, 2891),
+        (6016, 3047),
+        (6641, 2656),
+        (7031, 2578),
+        (7266, 2891),
+        (7266, 3594),
+        (7188, 3750),
+        (7500, 4141),
+        (7656, 5000),
+        (7578, 5078),
+        (7578, 5547),
+        (7344, 6094),
+        (6875, 6562),
+        (6172, 6875),
+        (5781, 6875),
+        (6016, 7344),
+        (6016, 8828),
+        (6406, 8906),
+        (7422, 8359),
+        (8203, 7578),
+        (8750, 6641),
+        (9062, 5312),
+        (8984, 4219),
+        (8828, 3672),
+        (8047, 2344),
+        (7344, 1719),
+        (6484, 1250),
+        (5703, 1016),
+        (4297, 1016),
+    ];
+    let size = sc(h, 32);
+    let sx = sc(h, x - 2);
+    let sy = sc(h, y - 2);
+    let points: Vec<Point> = CONTOUR
+        .iter()
+        .map(|&(px, py)| Point {
+            x: sx + (px * size + 5000) / 10000,
+            y: sy + (py * size + 5000) / 10000,
+        })
+        .collect();
+    let brush = CreateSolidBrush(if disabled {
+        0x777777
+    } else {
+        rgb(190, 190, 190)
+    });
+    let old_brush = SelectObject(dc, brush);
+    let old_pen = SelectObject(dc, GetStockObject(8));
+    PolyPolygon(dc, points.as_ptr(), [points.len() as i32].as_ptr(), 1);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(brush);
+}
 unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
+    if id == 111 {
+        github_icon(dc, h, x, y, disabled);
+        return;
+    }
     let colors = [
         rgb(92, 182, 164),
         rgb(172, 192, 200),
@@ -1417,7 +2465,11 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
     } else {
         (id - 99) as usize
     };
-    let Some(paths) = toolbar_icons::ICONS.get(index) else {
+    let paths = if id == 105 {
+        toolbar_icons::COMPLETED_ICON
+    } else if let Some(paths) = toolbar_icons::ICONS.get(index) {
+        *paths
+    } else {
         return;
     };
     let size = sc(h, 32);
@@ -1427,7 +2479,7 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
     let old_brush = SelectObject(dc, brush);
     let old_pen = SelectObject(dc, GetStockObject(8));
     let old_mode = SetPolyFillMode(dc, 1);
-    for path in *paths {
+    for path in paths {
         let mut points = Vec::new();
         let mut counts = Vec::new();
         for contour in *path {
@@ -1475,13 +2527,13 @@ unsafe fn draw_button(d: &DrawItem) {
     fill(
         d.dc,
         d.rect,
-        if ((100..=110).contains(&d.ctl_id) || d.ctl_id == 150) && !pressed && HOT != d.hwnd {
+        if ((100..=111).contains(&d.ctl_id) || d.ctl_id == 150) && !pressed && HOT != d.hwnd {
             bg
         } else {
             color
         },
     );
-    if !(100..=110).contains(&d.ctl_id) && d.ctl_id != 150 {
+    if !(100..=111).contains(&d.ctl_id) && d.ctl_id != 150 {
         frame(
             d.dc,
             d.rect,
@@ -1493,7 +2545,7 @@ unsafe fn draw_button(d: &DrawItem) {
         );
     }
     let text = get_text(d.hwnd);
-    if (100..=110).contains(&d.ctl_id) || d.ctl_id == 150 {
+    if (100..=111).contains(&d.ctl_id) || d.ctl_id == 150 {
         icon(d.dc, parent, d.ctl_id, 26, 6, disabled);
         let mut r = d.rect;
         r.top = sc(parent, 43);
@@ -1516,6 +2568,96 @@ unsafe fn draw_button(d: &DrawItem) {
             1 | 4 | 0x20,
         );
     }
+}
+unsafe fn open_find_dialog() {
+    if !(*APP).find_window.is_null() {
+        ShowWindow((*APP).find_window, 5);
+        return;
+    }
+    let h = window("Localizar download - FluxoDM", 430, 160, (*APP).main, false);
+    (*APP).find_window = h;
+    label(
+        h,
+        "Localizar por nome, URL ou descrição:",
+        790,
+        [18, 16, 385, 24],
+    );
+    edit(h, &(*APP).search_term, 791, [18, 45, 385, 30]);
+    button(h, "Localizar próxima", 800, [190, 91, 130, 32]);
+    button(h, "Fechar", 801, [330, 91, 73, 32]);
+    theme();
+    ShowWindow(h, 5);
+}
+unsafe fn find_next() {
+    let term = (*APP).search_term.trim().to_lowercase();
+    if term.is_empty() {
+        open_find_dialog();
+        return;
+    }
+    let count = (*APP).downloads.len();
+    if count == 0 {
+        return;
+    }
+    let start = ((*APP).selection + 1) % count;
+    let found = (0..count).map(|n| (start + n) % count).find(|&idx| {
+        let d = &(&(*APP).downloads)[idx];
+        d.name.to_lowercase().contains(&term)
+            || d.url.to_lowercase().contains(&term)
+            || d.description.to_lowercase().contains(&term)
+    });
+    if let Some(idx) = found {
+        (*APP).selection = idx;
+        (*APP).category = -1;
+        rebuild_list();
+        update_controls();
+        set_text(
+            item((*APP).main, 13),
+            &format!("Resultado localizado: {}", (&(*APP).downloads)[idx].name),
+        );
+    } else {
+        MessageBoxW(
+            (*APP).main,
+            wide("Nenhum download correspondente foi encontrado.").as_ptr(),
+            wide("Localizar - FluxoDM").as_ptr(),
+            0x40,
+        );
+    }
+}
+unsafe fn open_speed_dialog() {
+    if !(*APP).speed_window.is_null() {
+        ShowWindow((*APP).speed_window, 5);
+        return;
+    }
+    let h = window(
+        "Limitador de Velocidade - FluxoDM",
+        430,
+        205,
+        (*APP).main,
+        false,
+    );
+    (*APP).speed_window = h;
+    label(
+        h,
+        "Limite global de velocidade (KiB/s):",
+        810,
+        [18, 18, 385, 24],
+    );
+    edit(
+        h,
+        &(*APP).speed_limit_kib.to_string(),
+        811,
+        [18, 48, 385, 30],
+    );
+    label(
+        h,
+        "O limite total será dividido entre os downloads HTTP/HTTPS ativos.",
+        813,
+        [18, 86, 385, 38],
+    );
+    button(h, "Salvar", 814, [230, 137, 82, 32]);
+    button(h, "Cancelar", 815, [320, 137, 82, 32]);
+    theme();
+    ShowWindow(h, 5);
 }
 unsafe fn paint(h: Hwnd) {
     let mut ps: Paint = zeroed();
@@ -1623,6 +2765,108 @@ unsafe fn update_controls() {
         103,
         (*APP).downloads.iter().any(|d| d.status == Status::Running),
     );
+    if !(*APP).file_menu.is_null() {
+        let selected = selected();
+        let states = [
+            selected
+                .as_ref()
+                .is_some_and(|d| d.status == Status::Running),
+            selected.is_some(),
+            selected.as_ref().is_some_and(|d| {
+                matches!(
+                    d.status,
+                    Status::Paused | Status::Queued | Status::Cancelled | Status::Error
+                )
+            }),
+            selected
+                .as_ref()
+                .is_some_and(|d| d.real && !torrent_source(&d.url) && d.status == Status::Complete),
+        ];
+        for (position, enabled) in states.into_iter().enumerate() {
+            EnableMenuItem(
+                (*APP).file_menu,
+                position as u32,
+                0x400 | if enabled { 0 } else { 1 },
+            );
+        }
+        DrawMenuBar(h);
+    }
+    if !(*APP).downloads_menu.is_null() {
+        let running = (*APP)
+            .downloads
+            .iter()
+            .any(|d| matches!(d.status, Status::Running | Status::Queued));
+        let completed = (*APP)
+            .downloads
+            .iter()
+            .any(|d| d.status == Status::Complete);
+        EnableMenuItem((*APP).downloads_menu, 170, if running { 0 } else { 1 });
+        EnableMenuItem((*APP).downloads_menu, 171, if running { 0 } else { 1 });
+        EnableMenuItem((*APP).downloads_menu, 105, if completed { 0 } else { 1 });
+    }
+    if !(*APP).sort_menu.is_null() {
+        CheckMenuRadioItem(
+            (*APP).sort_menu,
+            650,
+            659,
+            (650 + (*APP).sort_mode) as u32,
+            0,
+        );
+    }
+    if !(*APP).view_menu.is_null() {
+        CheckMenuItem(
+            (*APP).view_menu,
+            661,
+            0x400 | if (*APP).categories_visible { 0 } else { 0x8 },
+        );
+        CheckMenuItem(
+            (*APP).view_menu,
+            664,
+            0x400 | if (*APP).dark { 0x8 } else { 0 },
+        );
+        let toolbar = GetSubMenu((*APP).view_menu, 2);
+        if !toolbar.is_null() {
+            CheckMenuRadioItem(
+                toolbar,
+                662,
+                663,
+                if (*APP).toolbar_large { 662 } else { 663 },
+                0,
+            );
+        }
+        let tray = GetSubMenu((*APP).view_menu, 3);
+        if !tray.is_null() {
+            CheckMenuRadioItem(
+                tray,
+                665,
+                667,
+                match (*APP).tray_style {
+                    1 => 665,
+                    2 => 666,
+                    _ => 667,
+                },
+                0,
+            );
+        }
+        CheckMenuItem(
+            (*APP).view_menu,
+            668,
+            0x400 | if (*APP).startup_enabled { 0x8 } else { 0 },
+        );
+    }
+    if !(*APP).speed_menu.is_null() {
+        CheckMenuRadioItem(
+            (*APP).speed_menu,
+            180,
+            181,
+            if (*APP).speed_limiter_enabled {
+                180
+            } else {
+                181
+            },
+            0,
+        );
+    }
 }
 unsafe fn context_menu() {
     let Some(d) = selected() else { return };
@@ -1665,10 +2909,115 @@ unsafe fn context_menu() {
     }
 }
 unsafe fn command(h: Hwnd, id: i32, code: u32) {
+    if columns_dialog_command(h, id) {
+        return;
+    }
     match id {
+        800 if h == (*APP).find_window => {
+            let term = get_text(item(h, 791)).trim().to_owned();
+            if !term.is_empty() {
+                (*APP).search_term = term;
+                close_window(h);
+                find_next();
+            }
+        }
+        801 if h == (*APP).find_window => close_window(h),
+        814 if h == (*APP).speed_window => {
+            let value = get_text(item(h, 811)).trim().parse::<u64>();
+            match value {
+                Ok(kib) if (1..=102_400).contains(&kib) => {
+                    (*APP).speed_limit_kib = kib;
+                    (*APP).speed_limiter_enabled = true;
+                    close_window(h);
+                    sync_all_real_limits();
+                    set_text(
+                        item((*APP).main, 13),
+                        &format!("Limitador global ligado: {kib} KiB/s."),
+                    );
+                }
+                _ => {
+                    MessageBoxW(
+                        h,
+                        wide("Informe um limite entre 1 e 102400 KiB/s.").as_ptr(),
+                        wide("FluxoDM").as_ptr(),
+                        0x30,
+                    );
+                }
+            }
+        }
+        815 if h == (*APP).speed_window => close_window(h),
         150 => {
             torrent_new_view();
             open_torrent();
+        }
+        650..=659 => {
+            (*APP).sort_mode = (id - 650) as usize;
+            if !(*APP).sort_menu.is_null() {
+                CheckMenuRadioItem((*APP).sort_menu, 650, 659, id as u32, 0);
+            }
+            rebuild_list();
+        }
+        661 => {
+            (*APP).categories_visible = !(*APP).categories_visible;
+            if !(*APP).view_menu.is_null() {
+                CheckMenuItem(
+                    (*APP).view_menu,
+                    661,
+                    0x400 | if (*APP).categories_visible { 0 } else { 0x8 },
+                );
+            }
+            layout_main();
+        }
+        662 | 663 => {
+            (*APP).toolbar_large = id == 662;
+            apply_toolbar_size();
+            let toolbar = GetSubMenu((*APP).view_menu, 2);
+            if !toolbar.is_null() {
+                CheckMenuRadioItem(toolbar, 662, 663, id as u32, 0);
+            }
+        }
+        665..=667 => {
+            (*APP).tray_style = match id {
+                665 => 1,
+                666 => 2,
+                _ => 0,
+            };
+            if let Err(e) = write_tray_style(&(*APP).persistence_dir, (*APP).tray_style) {
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar a preferência do ícone: {e}"
+                    ))
+                    .as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+            }
+            tray_apply_style();
+            let tray = GetSubMenu((*APP).view_menu, 3);
+            if !tray.is_null() {
+                CheckMenuRadioItem(tray, 665, 667, id as u32, 0);
+            }
+        }
+        668 => {
+            let enabled = !(*APP).startup_enabled;
+            match set_startup_enabled(enabled) {
+                Ok(()) => {
+                    (*APP).startup_enabled = enabled;
+                    CheckMenuItem((*APP).view_menu, 668, 0x400 | if enabled { 0x8 } else { 0 });
+                }
+                Err(e) => {
+                    MessageBoxW(
+                        h,
+                        wide(&format!(
+                            "Não foi possível alterar a inicialização com o Windows: {e}"
+                        ))
+                        .as_ptr(),
+                        wide("FluxoDM").as_ptr(),
+                        0x30,
+                    );
+                }
+            }
         }
         600..=640 => {
             if queue_ui_commands(id, code) {
@@ -1676,7 +3025,51 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         146 => open_scheduler(),
+        750..=788 => {
+            let selected_language = (id - 750) as u8;
+            // Only locales with reviewed translations are currently enabled.
+            if selected_language != 0 && selected_language != 30 {
+                return;
+            }
+            let previous_language = (*APP).language;
+            (*APP).language = selected_language;
+            if let Err(error) = save_current_settings() {
+                (*APP).language = previous_language;
+                MessageBoxW(
+                    h,
+                    wide(&format!("Não foi possível salvar o idioma: {error}")).as_ptr(),
+                    wide("Flux Download Manager").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
+            let old_menu = GetMenu((*APP).main);
+            make_menu();
+            if !old_menu.is_null() {
+                DestroyMenu(old_menu);
+            }
+            apply_language_ui();
+        }
         700..=719 => torrent_command(h, id),
+        111 => {
+            let result = ShellExecuteW(
+                h,
+                wide("open").as_ptr(),
+                wide("https://github.com/AndreLLuz/FluxDM").as_ptr(),
+                null(),
+                null(),
+                1,
+            );
+            if result as usize <= 32 {
+                MessageBoxW(
+                    h,
+                    wide("Não foi possível abrir a página do Flux Download Manager no GitHub.")
+                        .as_ptr(),
+                    wide("Flux Download Manager").as_ptr(),
+                    0x30,
+                );
+            }
+        }
         100 => {
             if !(*APP).closing {
                 open_confirm();
@@ -1711,8 +3104,105 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             update_list();
             update_progress();
         }
-        108 => queue_start((*APP).queue_plan.default_queue),
-        109 => queue_stop((*APP).queue_plan.default_queue),
+        108 => queue_start(1),
+        109 => queue_stop(1),
+        178 => queue_start(2),
+        179 => queue_stop(2),
+        170 | 171 => {
+            let cancel = id == 171;
+            let indices: Vec<usize> = (*APP)
+                .downloads
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.status != Status::Complete && d.status != Status::Stopping)
+                .map(|(idx, _)| idx)
+                .collect();
+            for idx in indices {
+                if let Some(d) = (&(*APP).downloads).get(idx) {
+                    if torrent_source(&d.url) {
+                        torrent_pause_id(d.id);
+                    } else {
+                        stop_real(idx, cancel);
+                    }
+                }
+            }
+            update_list();
+            update_controls();
+            if cancel {
+                set_text(
+                    item((*APP).main, 13),
+                    "Parada de todos os downloads solicitada; parciais preservados.",
+                );
+            } else {
+                set_text(
+                    item((*APP).main, 13),
+                    "Todos os downloads ativos foram pausados.",
+                );
+            }
+        }
+        172 => open_find_dialog(),
+        173 => find_next(),
+        180 => {
+            (*APP).speed_limiter_enabled = true;
+            sync_all_real_limits();
+            set_text(
+                item((*APP).main, 13),
+                &format!("Limitador global ligado: {} KiB/s.", (*APP).speed_limit_kib),
+            );
+        }
+        181 => {
+            (*APP).speed_limiter_enabled = false;
+            sync_all_real_limits();
+            set_text(item((*APP).main, 13), "Limitador global desligado.");
+        }
+        182 => open_speed_dialog(),
+        144 => {
+            if let Some(d) = selected() {
+                if d.real && !torrent_source(&d.url) && d.status == Status::Complete {
+                    let original = PathBuf::from(&d.destination);
+                    let parent = original
+                        .parent()
+                        .unwrap_or_else(|| std::path::Path::new(""));
+                    let stem = original
+                        .file_stem()
+                        .and_then(|v| v.to_str())
+                        .unwrap_or("download");
+                    let extension = original.extension().and_then(|v| v.to_str()).unwrap_or("");
+                    let mut number = 2u32;
+                    let destination = loop {
+                        let filename = if extension.is_empty() {
+                            format!("{stem} ({number})")
+                        } else {
+                            format!("{stem} ({number}).{extension}")
+                        };
+                        let candidate = parent.join(filename);
+                        if !candidate.exists()
+                            && !crate::transport::part_path_public(&candidate).exists()
+                        {
+                            break candidate.to_string_lossy().into_owned();
+                        }
+                        number = number.saturating_add(1);
+                        if number == u32::MAX {
+                            MessageBoxW(
+                                h,
+                                wide("Não foi possível encontrar um nome de destino livre.")
+                                    .as_ptr(),
+                                wide("FluxoDM").as_ptr(),
+                                0x30,
+                            );
+                            return;
+                        }
+                    };
+                    open_confirm();
+                    if !(*APP).confirm.is_null() {
+                        set_text(item((*APP).confirm, 301), &d.url);
+                        update_suggested_destination((*APP).confirm, &d.url);
+                        set_text(item((*APP).confirm, 306), &destination);
+                        SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = None);
+                    }
+                }
+            }
+        }
         104 => {
             if let Some(d) = selected() {
                 let message = format!(
@@ -1771,9 +3261,15 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             rebuild_list();
         }
         106 => open_options(),
+        669 => open_columns_dialog(),
+        670 => choose_application_font(),
+        671 => reset_application_font(),
         107 => open_scheduler(),
-        110 | 509 => {
+        110 | 509 | 664 => {
             (*APP).dark = !(*APP).dark;
+            if !(*APP).view_menu.is_null() {
+                CheckMenuItem((*APP).view_menu, 664, if (*APP).dark { 0x8 } else { 0 });
+            }
             theme();
             if let Err(e) = save_current_settings() {
                 set_text(
@@ -1784,9 +3280,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.1.0\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents e Magnet integrados na lista principal, com sessões independentes e retomada manual.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.1.1\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents e Magnet integrados na lista principal, com sessões independentes e retomada manual.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
-        199 => request_shutdown(),
+        199 => tray_exit(),
         200..=202 => {
             (*APP).tab = (id - 200) as usize;
             tab_visibility();
@@ -1885,6 +3381,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 show_complete: check(h, 532),
                 dark: check(h, 533),
                 remember_path: check(h, 534),
+                language: (*APP).language,
             };
             if (*APP).settings_blocked {
                 MessageBoxW(h,wide("O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.").as_ptr(),
@@ -1951,7 +3448,7 @@ unsafe fn notify(lp: isize) -> isize {
                 fill(draw.dc, draw.rect, bg);
                 frame(draw.dc, draw.rect, border);
                 let headers: &[&str] = if hdr.hwnd == main_header {
-                    &HEADS
+                    headings()
                 } else {
                     &["N.", "Baixado", "Informações"]
                 };
@@ -2052,6 +3549,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         0x14 => 1,
         0x4a if h == (*APP).main => receive_browser_link(l),
+        TRAY_CALLBACK_MESSAGE if h == (*APP).main => {
+            tray_callback(l);
+            0
+        }
         0x2c => {
             let d = &mut *(l as *mut MeasureItem);
             if d.kind == 1 && d.data != 0 {
@@ -2112,6 +3613,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         5 => {
             if h == (*APP).main {
+                if w == 1 && (*APP).tray_style != 0 {
+                    ShowWindow(h, 0);
+                }
                 layout_main();
             }
             0
@@ -2250,6 +3754,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 DeleteObject(f);
             }
             if h == (*APP).main {
+                tray_remove();
                 category_icons::release();
                 KillTimer(h, 1);
                 PostQuitMessage(0);
@@ -2275,6 +3780,22 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).scheduler {
                 (*APP).scheduler = null_mut();
+            }
+            if h == (*APP).find_window {
+                (*APP).find_window = null_mut();
+            }
+            if h == (*APP).speed_window {
+                (*APP).speed_window = null_mut();
+            }
+            if h == (*APP).columns_window {
+                (*APP).columns_window = null_mut();
+                (*APP).columns_checks.clear();
+                let (order, visible, widths) = read_columns(&(*APP).persistence_dir);
+                (*APP).columns_order = order;
+                (*APP).columns_visible = visible;
+                (*APP).columns_widths = widths;
+                apply_columns();
+                EnableWindow((*APP).main, 1);
             }
             0
         }
@@ -2312,6 +3833,8 @@ pub fn run() {
             connections: null_mut(),
             controls: vec![],
             fonts: vec![],
+            font_preferences: FontPreferences::default(),
+            language: 30,
             dark: true,
             bg: CreateSolidBrush(0x383838),
             edit_bg: CreateSolidBrush(0x303030),
@@ -2319,6 +3842,32 @@ pub fn run() {
             selection: 0,
             active: 0,
             menu_labels: Vec::new(),
+            root_menu: null_mut(),
+            file_menu: null_mut(),
+            downloads_menu: null_mut(),
+            speed_menu: null_mut(),
+            view_menu: null_mut(),
+            sort_menu: null_mut(),
+            language_menu: null_mut(),
+            sort_mode: 0,
+            categories_visible: true,
+            toolbar_large: true,
+            tray_style: 1,
+            tray_icon: null_mut(),
+            tray_added: false,
+            startup_enabled: false,
+            exit_requested: false,
+            find_window: null_mut(),
+            speed_window: null_mut(),
+            columns_window: null_mut(),
+            columns_checks: Vec::new(),
+            columns_order: (0..12).collect(),
+            columns_visible: DEFAULT_COLUMN_VISIBILITY,
+            columns_widths: DEFAULT_COLUMN_WIDTHS,
+            columns_selected: 0,
+            search_term: String::new(),
+            speed_limiter_enabled: false,
+            speed_limit_kib: 512,
             visible: vec![],
             category: -1,
             split: 220,
@@ -2375,7 +3924,29 @@ pub fn run() {
         queue_load();
         torrent_load();
         restore_user_settings();
+        let font_preferences_error = match read_font_preferences(&(*APP).persistence_dir) {
+            Ok(Some(preferences)) => {
+                (*APP).font_preferences = preferences;
+                None
+            }
+            Ok(None) => None,
+            Err(error) => Some(error.to_string()),
+        };
+        let (column_order, column_visible, column_widths) = read_columns(&(*APP).persistence_dir);
+        (*APP).columns_order = column_order;
+        (*APP).columns_visible = column_visible;
+        (*APP).columns_widths = column_widths;
+        (*APP).tray_style = read_tray_style(&(*APP).persistence_dir);
+        (*APP).startup_enabled = startup_is_enabled();
         create_main();
+        if let Some(error) = font_preferences_error {
+            MessageBoxW((*APP).main, wide(&format!("As preferencias de fonte nao puderam ser carregadas; o arquivo foi preservado e a fonte padrao sera usada.\\n{error}")).as_ptr(),
+                wide("Flux Download Manager").as_ptr(), 0x30);
+        }
+        tray_apply_style();
+        if startup_argument("--tray").is_some() && (*APP).tray_style != 0 {
+            ShowWindow((*APP).main, 0);
+        }
         update_controls();
         if let Some(error) = &(*APP).persistence_error {
             let message = format!("O histórico anterior não pôde ser carregado: {error}\\n\\nO arquivo original foi preservado e a gravação automática está bloqueada para evitar perda dos dados.");
@@ -2431,6 +4002,14 @@ pub fn run() {
                     command((*APP).main, 110, 0);
                     continue;
                 }
+                if ctrl && m.wp == 0x46 {
+                    open_find_dialog();
+                    continue;
+                }
+                if m.wp == 0x72 {
+                    find_next();
+                    continue;
+                }
                 if ctrl && m.wp == 9 && !(*APP).progress.is_null() {
                     (*APP).tab = ((*APP).tab + 1) % 3;
                     tab_visibility();
@@ -2443,6 +4022,10 @@ pub fn run() {
                         (*APP).options
                     } else if !(*APP).scheduler.is_null() {
                         (*APP).scheduler
+                    } else if !(*APP).find_window.is_null() {
+                        (*APP).find_window
+                    } else if !(*APP).speed_window.is_null() {
+                        (*APP).speed_window
                     } else if !(*APP).complete.is_null() {
                         (*APP).complete
                     } else {
@@ -2474,6 +4057,10 @@ pub fn run() {
                 (*APP).complete,
                 (*APP).options,
                 (*APP).scheduler,
+                (*APP).find_window,
+                (*APP).speed_window,
+                (*APP).find_window,
+                (*APP).speed_window,
                 (*APP).main,
             ];
             if dialogs
@@ -2517,6 +4104,7 @@ unsafe extern "system" fn list_subclass(
 struct MenuLabel {
     text: String,
     top: bool,
+    root: bool,
 }
 
 static mut HOT: Hwnd = null_mut();
@@ -2554,11 +4142,23 @@ unsafe fn menu_draw(d: &DrawItem) {
         },
     );
     let mut r = d.rect;
-    r.left += sc((*APP).main, if info.top { 8 } else { 22 });
+    r.left += sc((*APP).main, if info.root { 8 } else { 22 });
     r.right -= sc((*APP).main, 8);
     let old = SelectObject(d.dc, font((*APP).main));
     SetBkMode(d.dc, 1);
     SetTextColor(d.dc, if d.state & 6 != 0 { 0x777777 } else { fg });
+    // Indicador visual de rádio na coluna reservada à esquerda do texto.
+    if d.state & 8 != 0 && !info.root {
+        let mut mark = d.rect;
+        mark.left += sc((*APP).main, 7);
+        mark.right = mark.left + sc((*APP).main, 13);
+        let glyph = if d.item_id == 661 || d.item_id == 664 {
+            "✓"
+        } else {
+            "•"
+        };
+        DrawTextW(d.dc, wide(glyph).as_ptr(), -1, &mut mark, 4 | 0x20);
+    }
     DrawTextW(d.dc, wide(&info.text).as_ptr(), -1, &mut r, 4 | 0x20);
     SelectObject(d.dc, old);
 }
@@ -2926,10 +4526,42 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         (*APP).persistence_dirty = true;
     }
 }
+unsafe fn effective_rate_limit(download_id: u64) -> Option<u64> {
+    let d = (*APP).downloads.iter().find(|d| d.id == download_id)?;
+    let mut limit = d.limit;
+    if (*APP).speed_limiter_enabled
+        && d.status == Status::Running
+        && d.real
+        && !torrent_source(&d.url)
+    {
+        let active = (*APP)
+            .downloads
+            .iter()
+            .filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running)
+            .count()
+            .max(1) as u64;
+        let global = ((*APP).speed_limit_kib.saturating_mul(1024) / active).max(1);
+        limit = Some(limit.map_or(global, |own| own.min(global)));
+    }
+    limit
+}
 unsafe fn sync_real_limit(idx: usize) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
         if let Some(w) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
-            w.control.set_rate_limit(d.limit);
+            w.control.set_rate_limit(effective_rate_limit(d.id));
+        }
+    }
+}
+unsafe fn sync_all_real_limits() {
+    let ids: Vec<u64> = (*APP)
+        .downloads
+        .iter()
+        .filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running)
+        .map(|d| d.id)
+        .collect();
+    for id in ids {
+        if let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) {
+            sync_real_limit(idx);
         }
     }
 }

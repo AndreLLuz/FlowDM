@@ -225,6 +225,8 @@ extern "system" {
     pub fn CreatePopupMenu() -> Handle;
     pub fn AppendMenuW(h: Handle, flags: u32, id: usize, text: *const u16) -> i32;
     pub fn SetMenu(h: Hwnd, menu: Handle) -> i32;
+    pub fn EnableMenuItem(menu: Handle, item: u32, enable: u32) -> u32;
+    pub fn CheckMenuRadioItem(menu: Handle, first: u32, last: u32, check: u32, flags: u32) -> i32;
     pub fn DestroyMenu(h: Handle) -> i32;
     pub fn TrackPopupMenu(
         h: Handle,
@@ -236,6 +238,16 @@ extern "system" {
         r: *const Rect,
     ) -> i32;
     pub fn GetCursorPos(p: *mut Point) -> i32;
+    pub fn SetForegroundWindow(h: Hwnd) -> i32;
+    pub fn PostMessageW(h: Hwnd, m: u32, w: usize, l: isize) -> i32;
+    pub fn LoadImageW(
+        instance: Handle,
+        name: *const u16,
+        kind: u32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> Handle;
     pub fn ClientToScreen(h: Hwnd, p: *mut Point) -> i32;
     pub fn MessageBoxW(h: Hwnd, text: *const u16, title: *const u16, flags: u32) -> i32;
     pub fn LoadCursorW(h: Handle, name: *const u16) -> Handle;
@@ -358,6 +370,8 @@ extern "system" {
 extern "system" {
     pub fn GetParent(h: Hwnd) -> Hwnd;
     pub fn GetMenu(h: Hwnd) -> Handle;
+    pub fn GetSubMenu(menu: Handle, position: i32) -> Handle;
+    pub fn CheckMenuItem(menu: Handle, item: u32, flags: u32) -> u32;
     pub fn SetMenuInfo(h: Handle, info: *const MenuInfo) -> i32;
     pub fn DrawMenuBar(h: Hwnd) -> i32;
     pub fn TrackMouseEvent(info: *mut TrackMouse) -> i32;
@@ -385,4 +399,28 @@ extern "system" {
     pub fn GetDC(h: Hwnd) -> Handle;
     pub fn ReleaseDC(h: Hwnd, dc: Handle) -> i32;
     pub fn GetScrollPos(h: Hwnd, bar: i32) -> i32;
+}
+
+#[repr(C)]
+pub struct NotifyIconDataW {
+    pub cb_size: u32,
+    pub hwnd: Hwnd,
+    pub id: u32,
+    pub flags: u32,
+    pub callback_message: u32,
+    pub icon: Handle,
+    pub tip: [u16; 128],
+    pub state: u32,
+    pub state_mask: u32,
+    pub info: [u16; 256],
+    pub timeout_or_version: u32,
+    pub info_title: [u16; 64],
+    pub info_flags: u32,
+    pub guid_item: [u8; 16],
+    pub balloon_icon: Handle,
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    pub fn Shell_NotifyIconW(message: u32, data: *mut NotifyIconDataW) -> i32;
 }
