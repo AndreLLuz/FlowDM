@@ -1,7 +1,18 @@
-﻿# FluxoDM 0.1.1 — versão experimental
+# FluxoDM 0.1.1 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
+## PrÃ©via visual
+
+A interface abaixo mostra a janela principal e os fluxos de download HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas e agendamentos.
+
+| Janela principal | Adicionar download HTTP/HTTPS |
+|---|---|
+| ![Janela principal do FluxoDM 0.1.1, com barra de ferramentas e categorias](docs/images/showcase-v011/pt-BR-main.png) | ![Janela para adicionar um download HTTP ou HTTPS e escolher categoria e fila](docs/images/showcase-v011/pt-BR-add.png) |
+
+| Torrent / Magnet | Filas e agendamento |
+|---|---|
+| ![Janela de tarefas Torrent e Magnet](docs/images/showcase-v011/pt-BR-magnet.png) | ![Gerenciador de filas, categorias e agendamento](docs/images/showcase-v011/pt-BR-schedule.png) |
 ## Executar
 
 O executável principal compilado é `fluxodm.exe` (não exige instalador ou privilégios de administrador). Para compilar no Windows:
