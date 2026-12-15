@@ -149,8 +149,12 @@ mod segmented_tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory =
-            std::env::temp_dir().join(format!("fluxodm-segments-{}-{unique}", std::process::id()));
+        // The Windows clock can return the same timestamp to parallel tests.
+        static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "fluxodm-segments-{}-{unique}-{sequence}", std::process::id()
+        ));
         fs::create_dir(&directory).unwrap();
         directory.join("actual.bin")
     }
@@ -196,8 +200,8 @@ mod segmented_tests {
     }
     #[test]
     fn configurable_http_connection_counts_download_exact_bytes() {
-        for desired in [1u8, 2, 4, 8] {
-            let expected = body(1_048_576);
+        for desired in [1u8, 2, 3, 4, 6, 8, 10, 12, 16, 20] {
+            let expected = body(2_097_152);
             let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
             let dest = destination();
             let mut state = TransferState::new(&dest).unwrap();
@@ -219,7 +223,7 @@ mod segmented_tests {
     fn invalid_http_connection_count_never_creates_network_requests() {
         let dest = destination();
         let mut state = TransferState::new(&dest).unwrap();
-        for invalid in [0u8,3,5,9,20] {
+        for invalid in [0u8, 21, 22, 255] {
             assert!(run_transfer_auto_into_with_connections(
                 "http://127.0.0.1:1/unused",&mut state,Arc::new(TransferControl::new()),
                 invalid,|_,_,_,_|{},
@@ -272,7 +276,7 @@ mod segmented_tests {
         cleanup(&dest);
     }
     #[test]
-    fn interrupted_segmented_transfer_survives_full_state_reopen() {
+    fn twenty_segment_transfer_survives_full_state_reopen() {
         let expected = body(2_097_152);
         let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
         let dest = destination();
@@ -293,7 +297,7 @@ mod segmented_tests {
             })
         };
         let result =
-            run_transfer_auto_into(&fixture.url, &mut original, control, |bytes, _, _, _| {
+            run_transfer_auto_into_with_connections(&fixture.url, &mut original, control, 20, |bytes, _, _, _| {
                 received.store(bytes, Ordering::Release);
             })
             .unwrap();
@@ -305,17 +309,18 @@ mod segmented_tests {
             .snapshot_for_recovery(&fixture.url)
             .unwrap()
             .unwrap();
-        assert_eq!(info.segments.len(), 8);
+        assert_eq!(info.segments.len(), 20);
         save_recovery(&dest, &info).unwrap();
         drop(original);
         let saved = load_recovery(&dest).unwrap();
         assert_eq!(saved.url, fixture.url);
         let mut restored = TransferState::open_recovery(&dest, &saved).unwrap();
         assert_eq!(restored.bytes, previous);
-        let result = run_transfer_auto_into(
+        let result = run_transfer_auto_into_with_connections(
             &fixture.url,
             &mut restored,
             Arc::new(TransferControl::new()),
+            20,
             |_, _, _, _| {},
         )
         .unwrap();

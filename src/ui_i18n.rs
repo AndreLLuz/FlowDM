@@ -1,6 +1,5 @@
 // Language catalog for Flux Download Manager.
-// The catalog intentionally exposes the IDM language list; only fully translated
-// locales are selectable until their UI strings have been reviewed.
+// Stable menu/persistence indices. Catalogs are embedded and require no network.
 const LANGUAGES: [(&str, &str); 39] = [
     ("English", "en"),
     ("Arabic", "ar"),
@@ -14,7 +13,6 @@ const LANGUAGES: [(&str, &str); 39] = [
     ("Dansk", "da"),
     ("Spanish", "es"),
     ("Estonian", "et"),
-    ("Farsi", "fa"),
     ("Finnish", "fi"),
     ("Français", "fr"),
     ("Georgian", "ka"),
@@ -23,7 +21,6 @@ const LANGUAGES: [(&str, &str); 39] = [
     ("Hungarian", "hu"),
     ("Indonesian", "id"),
     ("Italiano", "it"),
-    ("עברית", "he"),
     ("Japanese", "ja"),
     ("Korean(한국어)", "ko"),
     ("Mongolian", "mn"),
@@ -31,8 +28,8 @@ const LANGUAGES: [(&str, &str); 39] = [
     ("Dutch", "nl"),
     ("Norwegian(Bokmål)", "nb"),
     ("Polski", "pl"),
-    ("Português", "pt"),
-    ("Português(Brasil)", "pt-BR"),
+    ("Português (Portugal)", "pt"),
+    ("Português (Brasil)", "pt-BR"),
     ("Romanian", "ro"),
     ("Russian", "ru"),
     ("Slovak", "sk"),
@@ -41,131 +38,174 @@ const LANGUAGES: [(&str, &str); 39] = [
     ("Thai (ไทย)", "th"),
     ("Türkçe", "tr"),
     ("Tiếng Việt", "vi"),
+    ("Farsi (فارسی)", "fa"),
+    ("Hebrew (עברית)", "he"),
 ];
+// Restored languages are appended to preserve saved v3 indices, but shown in their original positions.
+const LANGUAGE_MENU_ORDER: [usize; 39] = [0,1,2,3,4,5,6,7,8,9,10,11,37,12,13,14,15,16,17,18,19,38,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36];
 
+static UI_LANGUAGE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(28);
+fn active_language() -> u8 { UI_LANGUAGE.load(std::sync::atomic::Ordering::Relaxed) }
+const LOCALE_SOURCES: [&str; 39] = [
+    include_str!("../locales/en.json"),
+    include_str!("../locales/ar.json"),
+    include_str!("../locales/bs.json"),
+    include_str!("../locales/nl-BE.json"),
+    include_str!("../locales/bg.json"),
+    include_str!("../locales/zh-CN.json"),
+    include_str!("../locales/zh-TW.json"),
+    include_str!("../locales/cs.json"),
+    include_str!("../locales/de.json"),
+    include_str!("../locales/da.json"),
+    include_str!("../locales/es.json"),
+    include_str!("../locales/et.json"),
+    include_str!("../locales/fi.json"),
+    include_str!("../locales/fr.json"),
+    include_str!("../locales/ka.json"),
+    include_str!("../locales/el.json"),
+    include_str!("../locales/hi.json"),
+    include_str!("../locales/hu.json"),
+    include_str!("../locales/id.json"),
+    include_str!("../locales/it.json"),
+    include_str!("../locales/ja.json"),
+    include_str!("../locales/ko.json"),
+    include_str!("../locales/mn.json"),
+    include_str!("../locales/ms.json"),
+    include_str!("../locales/nl.json"),
+    include_str!("../locales/nb.json"),
+    include_str!("../locales/pl.json"),
+    include_str!("../locales/pt.json"),
+    include_str!("../locales/pt-BR.json"),
+    include_str!("../locales/ro.json"),
+    include_str!("../locales/ru.json"),
+    include_str!("../locales/sk.json"),
+    include_str!("../locales/sr.json"),
+    include_str!("../locales/sv.json"),
+    include_str!("../locales/th.json"),
+    include_str!("../locales/tr.json"),
+    include_str!("../locales/vi.json"),
+    include_str!("../locales/fa.json"),
+    include_str!("../locales/he.json"),
+ ];
+fn locale_catalog(language: u8) -> &'static serde_json::Value {
+    static CATALOGS: std::sync::OnceLock<Vec<serde_json::Value>> = std::sync::OnceLock::new();
+    let catalogs = CATALOGS.get_or_init(|| LOCALE_SOURCES.iter().map(|source|
+        serde_json::from_str(source).expect("validated embedded locale")).collect());
+    &catalogs[if (language as usize) < LANGUAGES.len() { language as usize } else { 28 }]
+}
 fn tr(language: u8, key: &'static str) -> &'static str {
-    if language == 0 {
-        match key {
-            "tasks" => "&Tasks", "file" => "&File", "downloads" => "&Downloads",
-            "new_download" => "&Add new download\tCtrl+N", "add_torrent" => "Add torrent / Magnet",
-            "add_batch" => "Add batch download", "add_clipboard_batch" => "Add batch download from clipboard",
-            "site_capture" => "Start site capture", "link_grabber" => "Show link grabber",
-            "export" => "Export", "export_flux" => "To FluxDM export file", "export_text" => "To text file",
-            "import" => "Import", "import_flux" => "From FluxDM export file", "import_text" => "From text file",
-            "exit" => "Exit", "erase" => "Delete", "download_now" => "Download now",
-            "download_again" => "Download again", "about" => "About Flux Download Manager",
-            "sort_start_date" => "Start date", "sort_filename" => "File name", "sort_size" => "Size",
-            "sort_progress" => "Progress", "sort_remaining" => "Time left", "sort_rate" => "Transfer rate",
-            "sort_description" => "Description", "sort_path" => "Path", "sort_reference" => "Reference",
-            "sort_web_page" => "Main web page", "open" => "Open FluxoDM",
-            "unknown" => "Unknown", "current_session" => "Current session", "demonstration" => "Demonstration",
-            "main_queue_name" => "Main", "sync_queue_name" => "Synchronization",
-            "view" => "&View", "help" => "&Help", "hide_categories" => "Hide categories",
-            "organize" => "Arrange files by...", "toolbar" => "Toolbar",
-            "tray_icon" => "FluxoDM icon in notification area",
-            "startup" => "Start automatically with Windows", "custom_urls" => "Customize URL list...",
-            "dark_mode" => "Enable dark mode support", "font" => "Font",
-            "language" => "Language", "choose_font" => "Choose font...",
-            "default_font" => "Reset to default font", "large_buttons" => "Large buttons",
-            "small_buttons" => "Small buttons", "tray_3d" => "3D style",
-            "tray_classic" => "Classic style", "tray_none" => "Do not show",
-            "add" => "Add", "magnet" => "Magnet", "start" => "Start",
-            "stop" => "Stop", "stop_all" => "Stop all", "delete" => "Delete",
-            "delete_completed" => "Delete...", "options" => "Options",
-            "schedule" => "Schedule", "start_queue" => "Start queue",
-            "stop_queue" => "Stop queue", "theme" => "Theme", "github" => "GitHub",
-            "categories" => "Categories", "all_downloads" => "All downloads",
-            "incomplete" => "Incomplete", "completed" => "Completed", "tasks_category" => "Tasks",
-            "compressed" => "Compressed", "documents" => "Documents",
-            "music" => "Music", "programs" => "Programs", "video" => "Video",
-            "torrents" => "Torrents", "filename" => "File name", "queue" => "Queue",
-            "size" => "Size", "progress" => "Progress", "remaining" => "Time left",
-            "transfer_rate" => "Transfer rate", "last_attempt" => "Last attempt date",
-            "description" => "Description", "start_date" => "Start date",
-            "path" => "Path", "reference" => "Reference", "web_page" => "Main web page",
-            "paused" => "Paused", "queued" => "Queued", "complete" => "Complete",
-            "cancelled" => "Cancelled", "receiving" => "Receiving...",
-            "stop_download" => "Stop download",
-            "pause_all" => "Pause all", "delete_all_completed" => "Delete all completed",
-            "find" => "Find (Ctrl+F)", "find_next" => "Find next (F3)",
-            "start_main_queue" => "Start main download queue", "start_sync_queue" => "Start synchronization queue",
-            "stop_main_queue" => "Stop main download queue", "stop_sync_queue" => "Stop synchronization queue",
-            "enabled" => "On", "disabled" => "Off", "speed_settings" => "Settings...",
-            "speed_limiter" => "Speed limiter", "toolbar_large" => "Large buttons",
-            "toolbar_small" => "Small buttons",
-            _ => return key,
+    locale_catalog(language).get(key).and_then(|v| v.as_str())
+        .or_else(|| locale_catalog(0).get(key).and_then(|v| v.as_str())).unwrap_or(key)
+}
+fn ui_text(text: &'static str) -> &'static str { tr(active_language(), text) }
+fn render_localized(template: &str, values: &[String]) -> String {
+    // One pass: braces in a file name, URL or error message are never reinterpreted.
+    let mut result = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        result.push_str(&rest[..start]);
+        let tail = &rest[start + 1..];
+        if let Some(end) = tail.find('}') {
+            if let Ok(index) = tail[..end].parse::<usize>() {
+                if let Some(value) = values.get(index) {
+                    result.push_str(value);
+                    rest = &tail[end + 1..];
+                    continue;
+                }
+            }
         }
-    } else {
-        match key {
-            "tasks" => "&Tarefas", "file" => "&Arquivo", "downloads" => "&Downloads",
-            "new_download" => "&Adicionar novo download\tCtrl+N", "add_torrent" => "Adicionar torrent / Magnet",
-            "add_batch" => "Adicionar download de arquivo por lotes", "add_clipboard_batch" => "Adicionar o download de lote da área de transferência",
-            "site_capture" => "Iniciar captura do site", "link_grabber" => "Mostrar coletor de links",
-            "export" => "Exportar", "export_flux" => "Para arquivo de exportação do FluxoDM", "export_text" => "Para arquivo de texto",
-            "import" => "Importar", "import_flux" => "Do arquivo de exportação do FluxoDM", "import_text" => "Do arquivo de texto",
-            "exit" => "Sair", "erase" => "Apagar", "download_now" => "Baixar agora",
-            "download_again" => "Baixar novamente", "about" => "Sobre o Flux Download Manager",
-            "sort_start_date" => "Data de início", "sort_filename" => "Nome de arquivo", "sort_size" => "Tamanho",
-            "sort_progress" => "Progresso", "sort_remaining" => "Tempo restante", "sort_rate" => "Taxa de transferência",
-            "sort_description" => "Descrição", "sort_path" => "Caminho", "sort_reference" => "Referência",
-            "sort_web_page" => "Página da web principal", "open" => "Abrir FluxoDM",
-            "unknown" => "Desconhecido", "current_session" => "Sessão atual", "demonstration" => "Demonstração",
-            "main_queue_name" => "Principal", "sync_queue_name" => "Sincronização",
-            "view" => "&Visualizar", "help" => "A&juda", "hide_categories" => "Ocultar categorias",
-            "organize" => "Organizar arquivos por...", "toolbar" => "Barra de ferramentas",
-            "tray_icon" => "Ícone do FluxoDM na Área de Notificação",
-            "startup" => "Iniciar automaticamente com o Windows", "custom_urls" => "Personalizar lista de URLs...",
-            "dark_mode" => "Habilitar suporte para o Modo Escuro", "font" => "Fonte",
-            "language" => "Idioma", "choose_font" => "Escolher fonte...",
-            "default_font" => "Redefinir para fonte padrão", "large_buttons" => "Botões grandes",
-            "small_buttons" => "Botões pequenos", "tray_3d" => "Estilo 3D",
-            "tray_classic" => "Estilo clássico", "tray_none" => "Não mostrar",
-            "add" => "Adicionar", "magnet" => "Magnet", "start" => "Iniciar",
-            "stop" => "Parar", "stop_all" => "Parar tudo", "delete" => "Excluir",
-            "delete_completed" => "Excluir...", "options" => "Opções",
-            "schedule" => "Agendar", "start_queue" => "Iniciar fila",
-            "stop_queue" => "Parar fila", "theme" => "Tema", "github" => "GitHub",
-            "categories" => "Categorias", "all_downloads" => "Todos os downloads",
-            "incomplete" => "Incompletos", "completed" => "Completos", "tasks_category" => "Tarefas",
-            "compressed" => "Compactados", "documents" => "Documentos",
-            "music" => "Música", "programs" => "Programas", "video" => "Vídeo",
-            "torrents" => "Torrents", "filename" => "Nome de arquivo", "queue" => "Fila",
-            "size" => "Tamanho", "progress" => "Progresso", "remaining" => "Tempo restante",
-            "transfer_rate" => "Taxa de transferência", "last_attempt" => "Data da última tentativa",
-            "description" => "Descrição", "start_date" => "Data de início",
-            "path" => "Caminho", "reference" => "Referência", "web_page" => "Página da web principal",
-            "paused" => "Pausado", "queued" => "Na fila", "complete" => "Completo",
-            "cancelled" => "Cancelado", "receiving" => "Recebendo...",
-            "stop_download" => "Parar download",
-            "pause_all" => "Pausar todos", "delete_all_completed" => "Excluir todos os concluídos",
-            "find" => "Localizar (Ctrl+F)", "find_next" => "Localizar próxima (F3)",
-            "start_main_queue" => "Iniciar Fila Principal de Download", "start_sync_queue" => "Iniciar Fila de Sincronização",
-            "stop_main_queue" => "Parar Fila Principal de Download", "stop_sync_queue" => "Parar Fila de Sincronização",
-            "enabled" => "Ligado", "disabled" => "Desligado", "speed_settings" => "Configurações...",
-            "speed_limiter" => "Limitador de Velocidade", "toolbar_large" => "Botões grandes",
-            "toolbar_small" => "Botões pequenos",
-            _ => return key,
+        result.push('{');
+        rest = tail;
+    }
+    result.push_str(rest);
+    result
+}
+fn ui_format(key: &'static str, values: &[String]) -> String {
+    render_localized(ui_text(key), values)
+}
+fn toolbar_tooltip(language: u8, id: i32) -> &'static str {
+    let key = match id {
+        100 => "tooltip_100",
+        101 => "tooltip_101",
+        102 => "tooltip_102",
+        103 => "tooltip_103",
+        104 => "tooltip_104",
+        105 => "tooltip_105",
+        106 => "tooltip_106",
+        107 => "tooltip_107",
+        108 => "tooltip_108",
+        109 => "tooltip_109",
+        110 => "tooltip_110",
+        111 => "tooltip_111",
+        112 => "tooltip_112",
+        150 => "tooltip_150",
+        _ => return "",
+    };
+    tr(language, key)
+}
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    fn placeholders(s: &str) -> Vec<usize> {
+        let mut result = Vec::new();
+        for part in s.split('{').skip(1) {
+            if let Some((token, _)) = part.split_once('}') {
+                if let Ok(n) = token.parse::<usize>() { result.push(n); }
+            }
         }
+        result.sort_unstable(); result
+    }
+    #[test]
+    fn all_embedded_catalogs_are_complete_and_preserve_parameters() {
+        let base = locale_catalog(28).as_object().unwrap();
+        assert_eq!(LANGUAGES.len(), LOCALE_SOURCES.len());
+        for i in 0..LANGUAGES.len() {
+            let catalog = locale_catalog(i as u8).as_object().unwrap();
+            assert_eq!(catalog.len(), base.len(), "{} key count", LANGUAGES[i].1);
+            for (key, original) in base {
+                let value = catalog.get(key).and_then(|v| v.as_str()).expect(key);
+                assert!(!value.trim().is_empty(), "{}: {key}", LANGUAGES[i].1);
+                assert_eq!(placeholders(original.as_str().unwrap()), placeholders(value), "{}: {key}", LANGUAGES[i].1);
+                assert!(!value.contains("ZXQ"), "unresolved translation marker");
+                if let Some((_, shortcut)) = original.as_str().unwrap().split_once('\t') {
+                    assert!(value.ends_with(shortcut), "shortcut lost: {key}");
+                }
+            }
+            for id in TOOLTIP_BUTTON_IDS { assert!(!toolbar_tooltip(i as u8, id).is_empty()); }
+            let settings = UserSettings { language: i as u8, ..UserSettings::default() };
+            assert_eq!(decode_settings(&encode_settings(settings).unwrap()).unwrap(), settings);
+        }
+    }
+    #[test]
+    fn substitutions_preserve_user_data_and_support_reordering() {
+        assert_eq!(render_localized("{1}: {0}", &["name{1}.zip".into(), "42".into()]), "42: name{1}.zip");
+        assert_eq!(tr(255, "language"), "Idioma");
+        assert_eq!(tr(0, "filename"), "File name");
+        assert_eq!(LANGUAGES[28].1, "pt-BR");
+        assert_eq!(toolbar_tooltip(0, 999), "");
     }
 }
 
+fn locale_key_for_text(text: &str) -> Option<&'static str> {
+    // Identity, not content: never reinterpret user data that happens to match a label.
+    locale_catalog(active_language()).as_object()?.iter().find_map(|(key, value)| {
+        let translated = value.as_str()?;
+        if translated.as_ptr() == text.as_ptr() && translated.len() == text.len() { Some(key.as_str()) } else { None }
+    })
+}
+
 #[cfg(test)]
-mod language_catalog_tests {
-    use super::*;
-    #[test]
-    fn catalog_matches_reference_and_enabled_locales() {
-        assert_eq!(LANGUAGES.len(), 39);
-        assert_eq!(LANGUAGES[0], ("English", "en"));
-        assert_eq!(LANGUAGES[30], ("Português(Brasil)", "pt-BR"));
-        assert_eq!(tr(0, "language"), "Language");
-        assert_eq!(tr(30, "language"), "Idioma");
-        assert_eq!(tr(0, "filename"), "File name");
-        assert_eq!(tr(30, "filename"), "Nome de arquivo");
-        assert_eq!(tr(0, "new_download"), "&Add new download\tCtrl+N");
-        assert_eq!(tr(0, "add_torrent"), "Add torrent / Magnet");
-        assert_eq!(tr(0, "sort_rate"), "Transfer rate");
-        assert_eq!(tr(0, "unknown"), "Unknown");
-        assert_eq!(tr(0, "main_queue_name"), "Main");
-        assert_eq!(tr(0, "sync_queue_name"), "Synchronization");
-    }
+#[test]
+fn restored_languages_keep_stable_indices_and_text_direction() {
+    let mut order = LANGUAGE_MENU_ORDER;
+    order.sort_unstable();
+    assert!(order.iter().copied().eq(0..LANGUAGES.len()));
+    assert_eq!(LANGUAGES[27], ("Português (Portugal)",
+        "pt"));
+    assert_eq!(LANGUAGES[28], ("Português (Brasil)",
+        "pt-BR"));
+    assert_eq!(LANGUAGES[37].1, "fa");
+    assert_eq!(LANGUAGES[38].1, "he");
+    for s in ["العربية", "فارسی", "עברית"] { assert_eq!(text_reading_flags(s), 0x20000); }
+    for s in ["Português", "https://example.com/file", "日本語", "中文", "한국어", "हिन्दी", "ไทย", "ქართული", "Русский"] { assert_eq!(text_reading_flags(s), 0); }
 }

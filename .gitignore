@@ -2,3 +2,7 @@
 *.part
 *.tmp
 .env
+
+/dist/
+/packaging/dist/
+/translation-progress-google.json

@@ -98,7 +98,7 @@ unsafe fn open_torrent() {
         return;
     }
     let h = window(
-        "FluxoDM 0.1.1 - Torrent / Magnet",
+        ui_text("FluxoDM 0.1.1 - Torrent / Magnet"),
         850,
         690,
         (*APP).main,
@@ -107,7 +107,7 @@ unsafe fn open_torrent() {
     (*APP).torrent_window = h;
     label(
         h,
-        "Link magnet ou caminho absoluto de um arquivo .torrent:",
+        ui_text("Link magnet ou caminho absoluto de um arquivo .torrent:"),
         700,
         [20, 15, 790, 22],
     );
@@ -119,7 +119,7 @@ unsafe fn open_torrent() {
     );
     label(
         h,
-        "Nova pasta de destino (uma por tarefa):",
+        ui_text("Nova pasta de destino (uma por tarefa):"),
         702,
         [20, 77, 790, 22],
     );
@@ -138,11 +138,11 @@ unsafe fn open_torrent() {
         703,
         [20, 102, 790, 28],
     );
-    button(h, "Ler metadados", 704, [20, 142, 150, 30]);
-    button(h, "Nova tarefa", 705, [190, 142, 150, 30]);
+    button(h, ui_text("Ler metadados"), 704, [20, 142, 150, 30]);
+    button(h, ui_text("Nova tarefa"), 705, [190, 142, 150, 30]);
     label(
         h,
-        "Arquivos: Ctrl+clique seleciona individualmente; Shift seleciona intervalo.",
+        ui_text("Arquivos: Ctrl+clique seleciona individualmente; Shift seleciona intervalo."),
         706,
         [20, 182, 790, 22],
     );
@@ -156,26 +156,26 @@ unsafe fn open_torrent() {
     );
     label(
         h,
-        "Limites em KiB/s (0 = ilimitado):",
+        ui_text("Limites em KiB/s (0 = ilimitado):"),
         708,
         [20, 383, 275, 22],
     );
-    label(h, "Download", 709, [300, 383, 85, 22]);
+    label(h, ui_text("Download"), 709, [300, 383, 85, 22]);
     edit(h, "0", 710, [390, 378, 95, 28]);
-    label(h, "Upload", 711, [510, 383, 65, 22]);
+    label(h, ui_text("Upload"), 711, [510, 383, 65, 22]);
     edit(h, "256", 712, [580, 378, 90, 28]);
-    button(h, "Aplicar", 713, [690, 378, 120, 30]);
-    button(h, "Iniciar selecionados", 714, [20, 421, 200, 32]);
-    button(h, "Pausar", 715, [240, 421, 140, 32]);
-    button(h, "Continuar", 716, [400, 421, 140, 32]);
+    button(h, ui_text("Aplicar"), 713, [690, 378, 120, 30]);
+    button(h, ui_text("Iniciar selecionados"), 714, [20, 421, 200, 32]);
+    button(h, ui_text("Pausar"), 715, [240, 421, 140, 32]);
+    button(h, ui_text("Continuar"), 716, [400, 421, 140, 32]);
     label(
         h,
-        "BitTorrent envia partes enquanto baixa; ao concluir, o envio e parado.",
+        ui_text("BitTorrent envia partes enquanto baixa; ao concluir, o envio e parado."),
         717,
         [20, 465, 790, 24],
     );
-    label(h,"Nova tarefa: informe uma origem e leia os metadados. Cada tarefa aparece na lista principal.",718,[20,496,790,135]);
-    button(h, "Fechar janela", 719, [650, 637, 160, 30]);
+    label(h,ui_text("Nova tarefa: informe uma origem e leia os metadados. Cada tarefa aparece na lista principal."),718,[20,496,790,135]);
+    button(h, ui_text("Fechar janela"), 719, [650, 637, 160, 30]);
     torrent_render_view();
     theme();
     ShowWindow(h, 5);
@@ -196,7 +196,7 @@ unsafe fn torrent_render_view() {
             SendMessageW(item(h, 707), 0x184, 0, 0);
             (*APP).torrent_displayed_id = None;
         }
-        set_text(item(h,718),"Informe a origem e clique em Ler metadados. Downloads existentes continuam em paralelo.");
+        set_text(item(h,718),ui_text("Informe a origem e clique em Ler metadados. Downloads existentes continuam em paralelo."));
         return;
     };
     let Some(job) = (*APP).torrent_jobs.get(&id) else {
@@ -249,15 +249,11 @@ unsafe fn torrent_render_view() {
     );
     set_text(
         item(h, 718),
-        &format!(
-            "Tarefa #{id} - {}\r\n{}",
-            status(task),
-            if job.last_text.is_empty() {
+        &ui_format("Tarefa #{id} - {}\r\n{}", &[format!("{}", id), format!("{}", status(task)), format!("{}", if job.last_text.is_empty() {
                 &task.description
             } else {
                 &job.last_text
-            }
-        ),
+            })]),
     );
 }
 unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32)> {
@@ -272,7 +268,7 @@ unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32)> {
     if values.is_none() {
         set_text(
             item(h, 718),
-            "Limites invalidos. Use valores de 0 a 4194303 KiB/s.",
+            ui_text("Limites invalidos. Use valores de 0 a 4194303 KiB/s."),
         );
     }
     values
@@ -291,7 +287,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     .to_string_lossy()
                     .eq_ignore_ascii_case(&dest.to_string_lossy())
             }) {
-                set_text(item(h, 718), "Pasta ja usada por outro torrent.");
+                set_text(item(h, 718), ui_text("Pasta ja usada por outro torrent."));
                 return;
             }
             match Worker::prepare(source.clone(), dest.clone()) {
@@ -305,13 +301,13 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     task.url = source.clone();
                     task.destination = dest.to_string_lossy().into_owned();
                     task.category = 6;
-                    task.description = "Torrent: preparando metadados".into();
+                    task.description = ui_text("Torrent: preparando metadados").into();
                     task.status = Status::Queued;
                     task.total = 0;
                     task.total_known = false;
                     task.resumable = true;
-                    task.parts = [0; 8];
-                    task.segment_lengths = [0; 8];
+                    task.parts = [0; 20];
+                    task.segment_lengths = [0; 20];
                     task.limit = None;
                     (*APP).downloads.push(task);
                     (*APP)
@@ -326,7 +322,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 }
                 Err(e) => set_text(
                     item(h, 718),
-                    &format!("Nao foi possivel preparar torrent: {e:#}"),
+                    &ui_format("Nao foi possivel preparar torrent: {e:#}", &[format!("{:#}", e)]),
                 ),
             }
         }
@@ -352,7 +348,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     .filter(|&i| SendMessageW(item(h, 707), 0x187, i, 0) > 0)
                     .collect::<Vec<_>>();
                 if selected.is_empty() {
-                    set_text(item(h, 718), "Selecione ao menos um arquivo.");
+                    set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
                     return;
                 }
                 job.selected_files = selected.clone();
@@ -366,7 +362,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 if let Some(i) = torrent_index(id_task) {
                     (&mut (*APP).downloads)[i].status = Status::Running;
                 }
-                job.last_text = "Iniciando transferencia e verificando pecas...".into();
+                job.last_text = ui_text("Iniciando transferencia e verificando pecas...").into();
             } else if let Some(w) = &job.worker {
                 w.send(Command::Limits { down, up });
             }
@@ -442,7 +438,7 @@ unsafe fn torrent_resume_id(id: u64) {
             Err(e) => {
                 (&mut (*APP).downloads)[idx].status = Status::Error;
                 (&mut (*APP).downloads)[idx].error = e.to_string();
-                job.last_text = format!("Retomada segura indisponivel: {e:#}");
+                job.last_text = ui_format("Retomada segura indisponivel: {e:#}", &[format!("{:#}", e)]);
             }
         }
     }
@@ -504,7 +500,7 @@ unsafe fn poll_torrent() {
                         d.total = total;
                         d.total_known = true;
                         d.segment_lengths[0] = total;
-                        d.description = format!("BitTorrent: {} arquivo(s)", job.files.len());
+                        d.description = ui_format("BitTorrent: {} arquivo(s)", &[format!("{}", job.files.len())]);
                         if job.pending_start {
                             job.pending_start = false;
                             if job.selected_files.iter().all(|i| *i < job.files.len())
@@ -518,7 +514,7 @@ unsafe fn poll_torrent() {
                                 d.status = Status::Running;
                             } else {
                                 d.status = Status::Error;
-                                d.error = "Indices de arquivo alterados; escolha novamente.".into();
+                                d.error = ui_text("Indices de arquivo alterados; escolha novamente.").into();
                                 worker.stop();
                             }
                         }
@@ -547,7 +543,7 @@ unsafe fn poll_torrent() {
                     } => {
                         job.last_text = text;
                         let d = &mut (&mut (*APP).downloads)[idx];
-                        d.description = format!("BitTorrent: enviado {}", size(uploaded_bytes));
+                        d.description = ui_format("BitTorrent: enviado {}", &[format!("{}", size(uploaded_bytes))]);
                         d.total = total_bytes;
                         d.total_known = total_bytes > 0;
                         d.segment_lengths[0] = total_bytes;
@@ -668,10 +664,10 @@ unsafe fn torrent_load() {
         d.url = entry.source.clone();
         d.destination = entry.destination.to_string_lossy().into_owned();
         d.total = entry.total;
-        d.parts = [0; 8];
+        d.parts = [0; 20];
         d.parts[0] = entry.progress;
         d.total_known = entry.total > 0;
-        d.segment_lengths = [0; 8];
+        d.segment_lengths = [0; 20];
         d.segment_lengths[0] = entry.total;
         d.resumable = true;
         d.actual_rate = 0;
@@ -682,7 +678,7 @@ unsafe fn torrent_load() {
         } else {
             Status::Paused
         };
-        d.description = "Torrent restaurado - iniciar manualmente para verificar pecas".into();
+        d.description = ui_text("Torrent restaurado - iniciar manualmente para verificar pecas").into();
         if entry.status == "pending" {
             d.status = Status::Queued;
         }

@@ -1,0 +1,230 @@
+# FluxoDM offline help, original content. Structure: @@id|parent|title
+@@0|-1|Sobre o FluxoDM
+O Flux Download Manager (FluxoDM) é um gerenciador de downloads experimental, desenvolvido em Rust com interface nativa para Windows 10 e 11. Ele combina downloads HTTP/HTTPS, filas programadas, histórico local e suporte experimental a Torrent e Magnet.
+
+## O que o programa oferece
+- Downloads HTTP e HTTPS, com 1 a 20 conexões reais por arquivo configuráveis (8 por padrão), quando servidor e tamanho do arquivo permitem.
+- Pausa e retomada segura de arquivos elegíveis, com verificação dos dados recebidos.
+- Categorias, pastas de destino, filas, prioridades e horários de início e parada.
+- Tarefas Torrent/Magnet independentes das filas HTTP.
+- Integração opcional com Brave, Chrome e Edge por extensão e Native Messaging.
+
+Este é um projeto independente, não afiliado ao Internet Download Manager. Alguns comandos exibidos em menus ainda são experimentais ou estão desabilitados. Não se trata de um produto final distribuído ao público.
+
+Versão instalada: 0.1.1. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
+
+@@1|-1|Primeiros passos
+## Antes de começar
+Abra o FluxoDM e escolha Adicionar para informar uma URL direta HTTP ou HTTPS. Na janela de novo download, confira o nome, a pasta de destino e a fila. O download só inicia depois de sua confirmação.
+
+## Primeiro download
+1. Clique em Adicionar ou pressione Ctrl+N.
+2. Cole o endereço completo do arquivo.
+3. Confira a pasta de destino existente e o nome sugerido.
+4. Escolha baixar agora ou adicionar à fila para baixar depois.
+5. Acompanhe o progresso na lista e abra os detalhes com um duplo clique.
+
+Use o botão Magnet para links magnet:? e arquivos .torrent; o procedimento é diferente do download HTTP. Consulte o capítulo Torrent e Magnet.
+
+Os downloads não são reiniciados automaticamente quando o programa é aberto novamente, salvo opções específicas de fila que tenham sido ativadas pelo usuário.
+
+@@2|-1|Utilizando o FluxoDM
+## Orientação
+A barra superior apresenta ações rápidas, o painel à esquerda organiza as categorias e a lista principal apresenta os downloads. Cada botão da barra possui um balão de ajuda ao passar o mouse, inclusive quando estiver desabilitado.
+
+Clique duas vezes em uma transferência para abrir seus detalhes. Use os menus Tarefas, Downloads e Visualizar para comandos e ajustes adicionais.
+
+As informações de velocidade e progresso só são reais para transferências iniciadas pelo mecanismo correspondente. Algumas áreas da interface são reservadas para funcionalidades futuras.
+
+@@3|2|Janela principal
+## Áreas da janela
+A barra de ferramentas reúne as operações comuns. À esquerda, a árvore permite filtrar downloads por categoria e estado. À direita ficam nome, fila, tamanho, progresso, tempo restante e outras colunas configuráveis.
+
+## Seleção e detalhes
+Selecione um download antes de utilizar Iniciar, Parar e Excluir. Clique duas vezes na linha para visualizar informações detalhadas. No menu Visualizar é possível reorganizar a apresentação, escolher colunas, idioma, tamanho dos ícones e aparência.
+
+As ações de iniciar e parar dependem do estado da transferência selecionada. Mesmo desabilitados, os botões continuam apresentando seu balão explicativo.
+
+@@4|2|Barra de ferramentas
+## Botões principais
+Adicionar: cria um novo download HTTP/HTTPS por URL manual.
+Magnet: cria tarefa BitTorrent com link magnet:? ou arquivo .torrent.
+Iniciar: inicia ou continua o arquivo selecionado.
+Parar: solicita a pausa do arquivo selecionado.
+Parar tudo: solicita a parada das transferências em execução.
+Excluir: remove registros selecionados da lista, após confirmação.
+Excluir...: remove da lista os downloads concluídos.
+Opções: abre as configurações disponíveis.
+Agendar: abre o gerenciador de filas, prioridades e horários.
+Iniciar fila e Parar fila: controlam a fila principal.
+Tema: alterna os temas claro e escuro.
+GitHub: abre o repositório do projeto.
+
+## Importante
+Excluir um registro da lista não apaga o arquivo baixado do disco. O FluxoDM mantém botões sem ação quando a operação não é aplicável ao estado atual.
+
+@@5|2|Adicionar downloads HTTP/HTTPS
+## Endereço e destino
+Use Adicionar, Ctrl+N ou Tarefas > Adicionar novo download. Informe uma URL http:// ou https:// direta. O FluxoDM sugere um nome a partir do endereço; confira se é adequado e edite quando necessário.
+
+Escolha o caminho completo do arquivo e confirme a pasta. O programa evita sobrescrever arquivos existentes e protege arquivos temporários .part de tarefas anteriores.
+
+## Segurança HTTP/HTTPS
+HTTPS criptografa a transferência e usa a validação de certificados TLS do Windows. HTTP não é criptografado; terceiros na rede podem observar ou adulterar o conteúdo. Prefira HTTPS de fontes confiáveis. Mesmo HTTPS não garante ausência de vírus: mantenha seu antivírus ativo.
+
+## Iniciar agora ou depois
+Selecione uma fila e uma categoria. Baixar agora inicia a tarefa; Baixar mais tarde a coloca na fila escolhida. Se o servidor exigir autenticação, cookies ou redirecionamentos não suportados, a transferência poderá não ser aceita nesta versão experimental.
+
+@@6|2|Conexões e segmentos
+## Até 20 conexões
+Quando o servidor anuncia tamanho conhecido, aceita requisições Range e fornece um ETag forte, o FluxoDM pode dividir o arquivo em segmentos paralelos. O progresso de cada conexão aparece na janela de detalhes.
+
+Nas configurações avançadas é possível escolher qualquer número de 1 a 20 conexões para novos downloads (padrão: 8). A quantidade efetiva pode ser menor, inclusive 1, conforme tamanho do arquivo e suporte do servidor a Range, Content-Range e ETag forte. A janela de detalhes mostra somente as conexões realmente usadas.
+
+## Integridade dos dados
+Antes de publicar um download concluído, o mecanismo verifica as partes recebidas. Não modifique manualmente arquivos .part ou .fluxresume enquanto uma tarefa estiver ativa ou pausada.
+
+@@7|2|Pausar e continuar
+## Durante o download
+Selecione a transferência e clique em Parar para pausar; depois use Iniciar para continuar. A conclusão da pausa pode depender do término de uma operação de rede. Parar tudo solicita a parada das transferências ativas.
+
+## Após fechar o programa
+Ao encerrar normalmente, o FluxoDM salva o histórico de downloads. Ao reabrir, selecione a tarefa e clique em Iniciar: não há reinício automático por padrão.
+
+A retomada real de um arquivo parcial depende de metadados válidos, tamanho conhecido e ETag forte. Falta de energia ou encerramento forçado podem deixar parciais sem estado seguro para retomada. O programa evita sobrescrever dados desconhecidos.
+
+@@8|2|Categorias e pastas
+## Organização automática
+O FluxoDM sugere categorias como Compactados, Documentos, Música, Programas, Vídeos e Torrents conforme a extensão do arquivo. As pastas padrão são criadas na pasta Downloads do usuário quando necessário.
+
+## Personalização
+Na janela Agendar, configure uma pasta existente por categoria. Destinos que você alterar manualmente não são substituídos automaticamente por classificações posteriores.
+
+O painel esquerdo permite filtrar a lista; os arquivos não são movidos fisicamente apenas por selecionar uma categoria.
+
+@@9|-1|Configurações
+## Opções
+O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrão de conexões, avisos de conclusão, tema e lembrança da pasta de destino.
+
+O menu Visualizar concentra escolhas de aparência, idioma, fonte, colunas e apresentação. Apenas Português (Brasil) e Inglês estão atualmente liberados integralmente para seleção no catálogo experimental.
+
+Recursos exibidos como indisponíveis ainda não devem ser considerados funcionais. As configurações aceitas são salvas localmente com validação dos dados.
+
+@@10|9|Integração com navegadores
+## Integração opcional
+O FluxoDM oferece uma extensão experimental para Brave, Chrome e Edge. A extensão e o host Native Messaging precisam ser preparados e instalados manualmente por quem utiliza o programa.
+
+Quando configurada, a extensão permite enviar URLs HTTP/HTTPS para confirmação no FluxoDM. Recursos opcionais de observação de downloads e descoberta de mídia direta dependem de ativação explícita no popup da extensão.
+
+## Limites
+A extensão não substitui downloads do navegador automaticamente. Não extrai cookies, senhas ou conteúdos DRM e não suporta streams HLS/DASH. Não ative permissões ou registros do Windows sem compreender o procedimento de instalação documentado no README.
+
+@@11|9|Aparência e idiomas
+## Personalizar
+No menu Visualizar, selecione botões grandes ou pequenos, escolha uma fonte, habilite/desabilite o modo escuro e abra o submenu Idioma.
+
+## Idiomas disponíveis
+O catálogo mostra diversos idiomas previstos. Atualmente somente Português (Brasil) e English estão liberados para seleção, pois as demais traduções ainda precisam de revisão.
+
+Os balões explicativos dos botões acompanham o idioma selecionado. As opções de tamanho e cor não alteram as tarefas em andamento.
+
+@@12|-1|Filas e agendamento
+## Filas
+Clique em Agendar para abrir o gerenciador de filas. A fila Principal e a fila Sincronização estão disponíveis inicialmente; outras podem ser cadastradas até o limite do programa.
+
+É possível controlar prioridade, ordem das tarefas, limite de downloads simultâneos, categoria e pasta padrão. Os botões da barra Iniciar fila e Parar fila atuam sobre a fila principal.
+
+## Agendamento
+Defina dias da semana e horários locais de início e parada para cada fila. O FluxoDM deve permanecer aberto para executar as ações programadas. Horários perdidos enquanto o aplicativo estava fechado não são recuperados retroativamente.
+
+O agendamento de filas é exclusivo dos downloads HTTP/HTTPS, e não controla os torrents. Consulte o capítulo Agendar filas para exemplos.
+
+@@13|12|Agendar filas
+## Exemplo de configuração
+1. Clique em Agendar.
+2. Escolha a fila Principal ou outra fila.
+3. Configure dias da semana e horários HH:MM de início e parada.
+4. Defina o máximo de transferências simultâneas.
+5. Salve e mantenha o FluxoDM aberto no horário programado.
+
+## Particularidades
+Um agendamento pode atravessar a meia-noite, considerando o dia de início. A opção de iniciar a fila ao abrir o FluxoDM é opcional e desativada por padrão.
+
+Ao parar uma fila, transferências pausadas podem voltar à espera. Uma transferência com erro não é reiniciada automaticamente. Os horários são baseados no relógio local do Windows.
+
+@@14|-1|Torrent e Magnet
+## Adicionar
+1. Clique no botão Magnet.
+2. Informe um link magnet:? ou o caminho de um arquivo .torrent.
+3. Escolha uma nova pasta vazia para o conteúdo.
+4. Aguarde a leitura dos metadados.
+5. Escolha os arquivos desejados e inicie os selecionados.
+
+## Acompanhamento
+As tarefas aparecem na lista principal e possuem sessões BitTorrent independentes. A disponibilidade de peers, rastreadores e conectividade influencia a obtenção dos metadados e a velocidade.
+
+## Segurança na retomada
+Após fechar normalmente o programa, selecione a tarefa anterior e use Continuar. O FluxoDM só permite reutilizar pasta existente quando reconhece e valida o marcador próprio da tarefa. Arquivos e pastas desconhecidos não são sobrescritos.
+
+Torrent/Magnet é experimental e não participa do agendador de filas HTTP.
+
+@@15|-1|Tutoriais
+## Tutorial 1: baixar um PDF
+Abra Adicionar, cole um endereço HTTP/HTTPS direto de um PDF público, escolha sua pasta Documentos e inicie. Aguarde a barra de progresso concluir. Use Abrir pasta para localizar o arquivo.
+
+## Tutorial 2: interromper com segurança
+Com uma transferência HTTP em andamento, selecione a linha e clique em Parar. Aguarde a atualização do estado; depois clique em Iniciar. Não mova o arquivo .part enquanto estiver pausado.
+
+## Tutorial 3: usar uma fila
+Adicione um download com a opção Baixar mais tarde, abra Agendar, escolha a fila Principal e clique em Iniciar fila. Para automatizar, configure dias e horários na mesma janela.
+
+## Tutorial 4: usar Magnet
+Clique em Magnet, informe um link válido, escolha pasta vazia, aguarde os metadados e marque os arquivos desejados antes de iniciar. Lembre-se de que a disponibilidade depende de peers.
+
+@@16|-1|Solução de problemas
+## URL não inicia
+Verifique se o endereço começa com http:// ou https:// e aponta diretamente para um arquivo. O servidor pode exigir cookies, autenticação ou redirecionamentos que não são aceitos nesta fase.
+
+## Não é possível continuar
+Pausa e retomada dependem de ETag forte, arquivo parcial íntegro e metadados válidos. Não modifique .part e .fluxresume. Se o download não for retomável, inicie uma nova tarefa com destino livre.
+
+## Torrent sem metadados
+Confira o link magnet, a conectividade, rastreadores e disponibilidade de peers. Evite VPNs ou firewalls que bloqueiem a conexão, mas não desative proteções do Windows para tentar corrigir o problema.
+
+## Downloads não iniciam no horário
+O agendador precisa estar aberto, com relógio local correto e fila configurada. Não executa retroativamente ações programadas enquanto o programa esteve fechado.
+
+@@17|-1|Perguntas frequentes
+## O FluxoDM substitui o IDM?
+Não. É um programa independente, experimental, inspirado em algumas conveniências visuais, com código e identidade próprios.
+
+## Apagar da lista exclui o arquivo?
+Não. Os comandos de exclusão removem o registro da lista, mas preservam os arquivos no disco.
+
+## Posso escolher de 1 a 20 conexões?
+Sim. Em Opções avançadas defina o padrão ou, no novo download, escolha uma quantidade específica de 1 a 20. O valor padrão é 8. Servidores sem suporte seguro a Range/ETag e arquivos pequenos podem utilizar menos conexões, às vezes somente uma.
+
+## HTTP é tão seguro quanto HTTPS?
+Não. HTTP não criptografa o tráfego; prefira HTTPS. O FluxoDM usa a validação TLS normal do Windows nos downloads HTTPS, sem desabilitar certificados. Isso não substitui a verificação de arquivos suspeitos.
+
+## Existe atualização automática?
+Não nesta versão. O menu Verificar atualizações abre a página de versões do projeto para conferência manual; não instala nem modifica nada automaticamente.
+
+## Como imprimir o manual?
+Clique no botão Imprimir na janela de ajuda: será aberta a versão HTML offline do manual no navegador padrão, onde você poderá pressionar Ctrl+P.
+
+## Posso programar torrents?
+O agendador de filas atual atende HTTP/HTTPS; torrents são gerenciados de forma independente.
+
+@@18|-1|Atalhos e segurança
+## Atalhos
+Ctrl+N: adicionar novo download HTTP/HTTPS.
+Ctrl+F: localizar na lista principal.
+F3: localizar próximo.
+Enter: abrir detalhes do download selecionado.
+Delete: remover o registro selecionado da lista, respeitando a confirmação.
+
+## Cuidados
+Baixe arquivos somente de fontes confiáveis. O FluxoDM não verifica se um arquivo é malicioso; utilize as proteções normais do Windows e do navegador.
+
+URLs de downloads podem conter parâmetros e são armazenadas no histórico local. Evite utilizar links que contenham segredos sensíveis. Nunca altere ou reutilize pastas parcialmente baixadas por outra tarefa sem entender as validações do programa.

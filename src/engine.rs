@@ -17,8 +17,8 @@ pub enum Event {
     Snapshot {
         bytes: u64,
         total: Option<u64>,
-        segments: [u64; 8],
-        segment_lengths: [u64; 8],
+        segments: [u64; 20],
+        segment_lengths: [u64; 20],
     },
     Finished {
         result: io::Result<TransferOutcome>,

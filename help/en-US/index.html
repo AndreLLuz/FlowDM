@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flux Download Manager Manual</title><link rel="icon" href="../favicon.ico">
+<style>
+:root{font:15px/1.55 "Segoe UI",Arial,sans-serif;color:#232323;background:white}*{box-sizing:border-box}body{margin:0}
+header{height:53px;display:flex;align-items:center;gap:9px;padding:7px 13px;background:linear-gradient(#fcfcfc,#eaeaea);border-bottom:1px solid #b9b9b9}
+header img{height:28px;width:28px;object-fit:contain}header strong{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;cursor:pointer}header button{padding:5px 11px;border:1px solid #c2c2c2;border-radius:3px;background:linear-gradient(white,#e8e8e8);color:#222}
+header button:hover{background:#e4edf8}header .spacer{flex:1}
+.wrap{display:flex;height:calc(100vh - 53px);min-height:360px}
+aside{width:260px;flex-shrink:0;border-right:1px solid #c8c8c8;background:#f8f8f8;overflow:auto;padding:9px 5px}
+aside h2{font-size:14px;margin:0 8px 8px}#search{margin:0 6px 12px;width:calc(100% - 12px);padding:6px;border:1px solid #bebebe}
+.topic{display:block;border:0;background:transparent;width:100%;text-align:left;padding:5px 8px;color:#242424;border-radius:2px}
+.topic.depth1{padding-left:23px;font-size:13.8px}.topic[hidden]{display:none}.topic:hover{background:#e0ecf9}.topic.active{background:#cce4ff;border-left:3px solid #2778c3;font-weight:600}
+main{flex:1;overflow-y:auto;padding:18px 27px 90px;min-width:0;background:#fff}.page{display:none;max-width:1100px}.page.active{display:block}
+h1{font-size:23px;font-weight:600;text-align:center;margin:0 0 24px;color:#242424}h1 .marker{color:#1b9846;font-size:17px}
+h2{margin:24px 0 9px;color:#214c79;font-size:17px}p{margin:9px 0 14px}li{padding:2px 0}
+.info{font-size:12px;color:#666;border-top:1px solid #ddd;margin-top:45px;padding-top:9px}
+aside.collapsed{display:none}
+@media(max-width:680px){aside{width:180px}main{padding:12px}header strong{max-width:130px}header button{font-size:12px;padding:4px}}
+@media print{header,aside,.info{display:none!important}.wrap{height:auto;display:block}main{padding:0;overflow:visible}.page{display:none!important}.page.active{display:block!important}h1{margin:0 0 18px}}
+</style></head>
+<body><header><img alt="FluxoDM" src="../favicon.ico"><strong>Flux Download Manager Manual</strong><button id="toggle" type="button">Hide</button><button id="back" type="button">Back</button><button id="print" type="button">Print</button><div class="spacer"></div><label>Language: <select id="language"><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option></select></label></header>
+<div class="wrap"><aside id="nav"><h2>Contents</h2><input type="search" id="search" placeholder="Search help..." aria-label="Contents"><div id="chapters"><button type="button" class="topic depth0" data-id="0" aria-label="About FluxoDM">About FluxoDM</button>
+<button type="button" class="topic depth0" data-id="1" aria-label="Getting started">Getting started</button>
+<button type="button" class="topic depth0" data-id="2" aria-label="Using FluxoDM">Using FluxoDM</button>
+<button type="button" class="topic depth1" data-id="3" aria-label="Main window">Main window</button>
+<button type="button" class="topic depth1" data-id="4" aria-label="Toolbar">Toolbar</button>
+<button type="button" class="topic depth1" data-id="5" aria-label="Adding HTTP/HTTPS downloads">Adding HTTP/HTTPS downloads</button>
+<button type="button" class="topic depth1" data-id="6" aria-label="Connections and segmentation">Connections and segmentation</button>
+<button type="button" class="topic depth1" data-id="7" aria-label="Pause and resume">Pause and resume</button>
+<button type="button" class="topic depth1" data-id="8" aria-label="Categories and folders">Categories and folders</button>
+<button type="button" class="topic depth0" data-id="9" aria-label="Settings">Settings</button>
+<button type="button" class="topic depth1" data-id="10" aria-label="Browser integration">Browser integration</button>
+<button type="button" class="topic depth1" data-id="11" aria-label="Appearance and languages">Appearance and languages</button>
+<button type="button" class="topic depth0" data-id="12" aria-label="Queues and scheduling">Queues and scheduling</button>
+<button type="button" class="topic depth1" data-id="13" aria-label="Scheduling queues">Scheduling queues</button>
+<button type="button" class="topic depth0" data-id="14" aria-label="Torrent and Magnet">Torrent and Magnet</button>
+<button type="button" class="topic depth0" data-id="15" aria-label="Tutorials">Tutorials</button>
+<button type="button" class="topic depth0" data-id="16" aria-label="Troubleshooting">Troubleshooting</button>
+<button type="button" class="topic depth0" data-id="17" aria-label="Frequently asked questions">Frequently asked questions</button>
+<button type="button" class="topic depth0" data-id="18" aria-label="Shortcuts and safety">Shortcuts and safety</button></div></aside><main id="content"><article class="page" data-page="0"><h1><span class="marker">▶</span> About FluxoDM</h1><p>Flux Download Manager (FluxoDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.</p>
+<h2>Features</h2>
+<ul><li>Choose 1 to 20 real HTTP connections per file (8 by default), when allowed by the server and file size.</li><li>Safe pause/resume of eligible downloads with integrity checks.</li><li>Categories, destination folders, priorities, queues and start/stop schedules.</li><li>Experimental Magnet and Torrent tasks, independent of HTTP queues.</li><li>Optional Brave, Chrome and Edge browser extension via Native Messaging.</li></ul>
+<p>FluxoDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.1.</p>
+<p>Use Help &gt; Check for updates to visit the GitHub releases page and compare versions manually.</p></article>
+<article class="page" data-page="1"><h1><span class="marker">▶</span> Getting started</h1><h2>First HTTP download</h2>
+<ol><li>Click Add or press Ctrl+N.</li><li>Paste a direct HTTP or HTTPS file URL.</li><li>Review the suggested file name and choose an existing destination folder.</li><li>Choose Download now or queue the task for later.</li><li>Follow its progress in the main list; double-click to see details.</li></ol>
+<p>For magnet:? links and .torrent files use the separate Magnet button and the Torrent chapter.</p>
+<p>Previous tasks are restored after a normal restart but do not start automatically unless a specific queue preference is enabled.</p></article>
+<article class="page" data-page="2"><h1><span class="marker">▶</span> Using FluxoDM</h1><p>The toolbar at the top contains common actions, the left pane filters by categories, and the list displays the downloads. Hover over a button for a tooltip, even when the button is disabled.</p>
+<p>Double-click a transfer to see its details. Use the Tasks, Downloads and View menus for more operations. Some areas are placeholders for future capabilities.</p></article>
+<article class="page" data-page="3"><h1><span class="marker">▶</span> Main window</h1><h2>Layout</h2>
+<p>The toolbar contains quick operations. The category tree filters the list. The main table shows name, queue, size, progress, remaining time and configurable columns.</p>
+<p>Select a transfer before using Start, Stop or Delete. Double-click to open details. The View menu controls columns, languages, fonts and toolbar size.</p>
+<p>Buttons that cannot act on the current transfer are disabled, but their explanations remain available on hover.</p></article>
+<article class="page" data-page="4"><h1><span class="marker">▶</span> Toolbar</h1><p>Add: manually add an HTTP/HTTPS download.<br>Magnet: create a BitTorrent task from a magnet:? link or .torrent file.<br>Start: start or resume the selected download.<br>Stop: pause the selected transfer.<br>Stop all: request all active downloads to stop.<br>Delete: remove selected entries from the list after confirmation.<br>Delete...: clear completed entries from the list.<br>Options: change available preferences.<br>Schedule: manage queues and schedules.<br>Start queue / Stop queue: control the main queue.<br>Theme: toggle light/dark appearance.<br>GitHub: open the project repository.</p>
+<p>Deleting a list entry does not erase the downloaded file from disk.</p></article>
+<article class="page" data-page="5"><h1><span class="marker">▶</span> Adding HTTP/HTTPS downloads</h1><p>Choose Add, Ctrl+N or Tasks &gt; Add new download, then enter a direct HTTP or HTTPS file URL. FluxoDM suggests a file name based on the address; verify it before confirming.</p>
+<p>Choose a complete destination path in an existing folder. Existing files and unrelated .part files are protected against overwriting.</p>
+<h2>HTTP/HTTPS security</h2>
+<p>HTTPS encrypts the transfer with TLS certificate validation performed by Windows. HTTP is unencrypted; parties on the network may view or alter the transfer. Prefer trusted HTTPS sources. Even HTTPS does not guarantee malware-free files: keep your antivirus protection enabled.</p>
+<p>Select a category and queue. Download now starts immediately; Download later keeps the task queued. Some authenticated URLs, cookies and redirects are not supported yet.</p></article>
+<article class="page" data-page="6"><h1><span class="marker">▶</span> Connections and segmentation</h1><h2>Parallel connections</h2>
+<p>When the server returns a known file length, supports byte Range requests and provides a strong ETag, FluxoDM can use up to 20 parallel connections. Select any number between 1 and 20 in advanced options or for an individual new download (default: 8).</p>
+<p>Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. The progress dialog displays actual connection activity; requesting 20 does not guarantee 20 connections.</p>
+<p>Never modify .part or .fluxresume files by hand; they are checked for integrity before safe resume and publication.</p></article>
+<article class="page" data-page="7"><h1><span class="marker">▶</span> Pause and resume</h1><p>Select the transfer and press Stop to pause, then Start to resume. Network operations may need time to stop cleanly.</p>
+<p>Normal exit saves the download history. After reopening, select the task and manually resume it. Automatic resume is not the default.</p>
+<p>Resume of an existing partial download depends on strong ETag, known size and valid local metadata. Sudden power loss or forced shutdown may leave a partial without a safe checkpoint.</p></article>
+<article class="page" data-page="8"><h1><span class="marker">▶</span> Categories and folders</h1><p>FluxoDM suggests categories such as Archives, Documents, Music, Programs, Video and Torrents based on file extensions. Default folders are created under the user's Downloads directory when needed.</p>
+<p>The Schedule window lets you select an existing custom folder per category. Manually edited destinations remain unchanged.</p>
+<p>Selecting a category only filters the list; it does not move files on disk.</p></article>
+<article class="page" data-page="9"><h1><span class="marker">▶</span> Settings</h1><p>Use Options to change supported preferences such as default HTTP connections, completion notices, theme and remembered destination.</p>
+<p>The View menu contains language, fonts, columns and toolbar appearance. The language catalog lists future localizations, but only Brazilian Portuguese and English are currently enabled and reviewed.</p>
+<p>Disabled menu commands are not yet implemented. Accepted settings are stored locally with validation.</p></article>
+<article class="page" data-page="10"><h1><span class="marker">▶</span> Browser integration</h1><p>FluxoDM provides an optional experimental extension for Brave, Chrome and Edge. Both extension and Native Messaging host require manual setup by the user.</p>
+<p>After setup the extension can forward HTTP/HTTPS URLs for confirmation inside FluxoDM. Optional browser download observation and direct media URL discovery require explicit opt-in.</p>
+<p>The extension does not automatically replace browser downloads, copy cookies or passwords, or handle DRM/HLS/DASH. Review the README instructions before installing or enabling any integration.</p></article>
+<article class="page" data-page="11"><h1><span class="marker">▶</span> Appearance and languages</h1><p>Use the View menu for large/small toolbar buttons, fonts, light/dark theme, and languages.</p>
+<p>Only English and Brazilian Portuguese can currently be selected. Other displayed languages are planned and remain disabled until reviewed.</p>
+<p>Button tooltips follow the selected language and are available even when their action is disabled.</p></article>
+<article class="page" data-page="12"><h1><span class="marker">▶</span> Queues and scheduling</h1><p>The Schedule window manages queues, priorities, concurrent download limits and local start/stop times. Main and Synchronization queues are provided; additional queues can be added within limits.</p>
+<p>Start queue and Stop queue toolbar actions control the main queue. In Schedule you can choose a different queue to operate.</p>
+<p>Scheduling works only for HTTP/HTTPS transfers. FluxoDM must stay running, and missed events while closed are not replayed.</p></article>
+<article class="page" data-page="13"><h1><span class="marker">▶</span> Scheduling queues</h1><h2>Example</h2>
+<ol><li>Open Schedule.</li><li>Select Main or another queue.</li><li>Choose weekdays and HH:MM start/stop times.</li><li>Set the concurrent download limit.</li><li>Save the changes and keep FluxoDM running.</li></ol>
+<p>Schedules can cross midnight. Starting a queue automatically on application launch is an optional setting that is off by default.</p>
+<p>Stopping a queue pauses its active downloads; tasks in error are not automatically restarted. The schedule uses the local Windows clock.</p></article>
+<article class="page" data-page="14"><h1><span class="marker">▶</span> Torrent and Magnet</h1><h2>Add a task</h2>
+<ol><li>Click Magnet.</li><li>Paste a magnet:? link or specify a .torrent file.</li><li>Select a new empty folder.</li><li>Load metadata, select the desired files, and start.</li></ol>
+<p>Each torrent runs in an independent BitTorrent session and appears in the main list. Metadata and transfer speed depend on peers, trackers and network connectivity.</p>
+<p>Resume of existing torrent folders requires the original validated task marker. Unknown destination files are not overwritten.</p>
+<p>Torrent scheduling is not integrated with HTTP queues in this experimental version.</p></article>
+<article class="page" data-page="15"><h1><span class="marker">▶</span> Tutorials</h1><h2>Tutorial 1: Download a PDF</h2>
+<p>Click Add, paste a direct public HTTP/HTTPS PDF URL, choose a folder and start. Wait for completion, then use Open folder.</p>
+<h2>Tutorial 2: Pause and resume</h2>
+<p>Select an active HTTP transfer, click Stop, wait until it pauses and click Start. Do not move the .part file.</p>
+<h2>Tutorial 3: Main queue</h2>
+<p>Add a task using Download later, open Schedule, choose the Main queue and start it. Configure weekdays and time if you want scheduled operation.</p>
+<h2>Tutorial 4: Magnet</h2>
+<p>Click Magnet, paste a valid link, choose an empty folder, load metadata, select files and start. Peers must be available.</p></article>
+<article class="page" data-page="16"><h1><span class="marker">▶</span> Troubleshooting</h1><h2>A URL does not start</h2>
+<p>Check that it begins with http:// or https:// and points to a direct file. Some servers require cookies, login or redirects not supported in this version.</p>
+<h2>Resume is refused</h2>
+<p>Resume requires valid partial data, strong ETag and verified metadata. Do not move or edit .part and .fluxresume files. Use a new free destination if a task cannot safely resume.</p>
+<h2>Torrent metadata never appears</h2>
+<p>Check the source, connectivity, trackers and availability of peers. Do not disable Windows security protections just to work around a connection failure.</p>
+<h2>Scheduled tasks did not start</h2>
+<p>Keep FluxoDM open with the correct local clock and a saved queue schedule. Events are not replayed after an offline period.</p></article>
+<article class="page" data-page="17"><h1><span class="marker">▶</span> Frequently asked questions</h1><h2>Is FluxoDM the same as IDM?</h2>
+<p>No. It is an independent experimental download manager.</p>
+<h2>Does Delete remove the saved file?</h2>
+<p>No. Deleting a list entry preserves downloaded files on disk.</p>
+<h2>Can I select 1 to 20 connections?</h2>
+<p>Yes. Set your default in advanced options or choose 1 to 20 for an individual new file. Eight is the default. The server and file size may limit actual connections, possibly to just one.</p>
+<h2>Is HTTP as safe as HTTPS?</h2>
+<p>No. HTTP is unencrypted. Prefer HTTPS, whose TLS certificates are validated by Windows. Transport encryption does not replace scanning suspicious downloaded files.</p>
+<h2>Does Check for updates install software?</h2>
+<p>No. It opens the GitHub releases page for a manual version check.</p>
+<h2>Can I print the manual?</h2>
+<p>Use Print in the help viewer to open the offline HTML manual in your browser, then press Ctrl+P.</p>
+<h2>Can torrents be scheduled?</h2>
+<p>The current scheduler handles HTTP/HTTPS queues only.</p></article>
+<article class="page" data-page="18"><h1><span class="marker">▶</span> Shortcuts and safety</h1><h2>Shortcuts</h2>
+<p>Ctrl+N: add an HTTP/HTTPS URL.<br>Ctrl+F: search the main list.<br>F3: find the next match.<br>Enter: open the selected transfer's details.<br>Delete: remove the selected list entry with confirmation.</p>
+<h2>Safety</h2>
+<p>Only download files from trusted sources. FluxoDM does not scan downloaded content for malware; keep Windows and browser protections active.</p>
+<p>Download URLs, including possible query parameters, can be stored in local history. Avoid links containing secrets. Do not manually reuse the partial directory of a different download.</p></article><p class="info">Original offline FluxoDM manual • version 0.1.1</p></main></div>
+<script>
+(()=>{'use strict';
+const pages=[...document.querySelectorAll('.page')], buttons=[...document.querySelectorAll('.topic')], lang='en-US';
+const current=()=>{const n=Number(location.hash.slice(1));return Number.isInteger(n)&&n>=0&&n<pages.length?n:0;};
+let previous=[];
+function show(){const id=current();pages.forEach(p=>p.classList.toggle('active',Number(p.dataset.page)===id));buttons.forEach(b=>b.classList.toggle('active',Number(b.dataset.id)===id));document.querySelector('#content').scrollTop=0;document.title=buttons[id].textContent+' — Flux Download Manager Manual';}
+function choose(id){if(id===current())return;previous.push(current());location.hash='#'+id;show();}
+buttons.forEach(b=>b.addEventListener('click',()=>choose(Number(b.dataset.id))));
+document.querySelector('#back').addEventListener('click',()=>{if(previous.length)chooseBack();else history.back();});
+function chooseBack(){const id=previous.pop();location.hash='#'+id;show();}
+document.querySelector('#toggle').addEventListener('click',()=>{let n=document.querySelector('#nav');let hidden=n.classList.toggle('collapsed');document.querySelector('#toggle').textContent=hidden?'Show contents':'Hide';});
+document.querySelector('#print').addEventListener('click',()=>window.print());
+document.querySelector('#search').addEventListener('input',e=>{const v=e.target.value.toLocaleLowerCase();buttons.forEach((b,i)=>{b.hidden=!(b.textContent+' '+pages[i].textContent).toLocaleLowerCase().includes(v);});});
+document.querySelector('#language').value=lang;
+document.querySelector('#language').addEventListener('change',e=>{location.href='../'+e.target.value+'/index.html'+(location.hash||'#0');});
+window.addEventListener('hashchange',show);if(!location.hash)history.replaceState(null,'','#0');show();
+})();
+</script></body></html>

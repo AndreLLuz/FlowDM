@@ -213,10 +213,14 @@ extern "system" {
     pub fn GetDpiForWindow(h: Hwnd) -> u32;
     pub fn SendMessageW(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
     pub fn SetWindowTextW(h: Hwnd, t: *const u16) -> i32;
+    pub fn GetWindowLongPtrW(h: Hwnd, index: i32) -> isize;
+    pub fn SetWindowLongPtrW(h: Hwnd, index: i32, value: isize) -> isize;
     pub fn GetWindowTextW(h: Hwnd, t: *mut u16, n: i32) -> i32;
     pub fn GetWindowTextLengthW(h: Hwnd) -> i32;
     pub fn GetDlgItem(h: Hwnd, id: i32) -> Hwnd;
     pub fn EnableWindow(h: Hwnd, e: i32) -> i32;
+    pub fn IsWindowEnabled(h: Hwnd) -> i32;
+    pub fn WindowFromPoint(p: Point) -> Hwnd;
     pub fn SetFocus(h: Hwnd) -> Hwnd;
     pub fn GetFocus() -> Hwnd;
     pub fn SetTimer(h: Hwnd, id: usize, ms: u32, cb: Handle) -> usize;
@@ -224,6 +228,7 @@ extern "system" {
     pub fn CreateMenu() -> Handle;
     pub fn CreatePopupMenu() -> Handle;
     pub fn AppendMenuW(h: Handle, flags: u32, id: usize, text: *const u16) -> i32;
+    pub fn InsertMenuW(h: Handle, position: u32, flags: u32, id: usize, text: *const u16) -> i32;
     pub fn SetMenu(h: Hwnd, menu: Handle) -> i32;
     pub fn EnableMenuItem(menu: Handle, item: u32, enable: u32) -> u32;
     pub fn CheckMenuRadioItem(menu: Handle, first: u32, last: u32, check: u32, flags: u32) -> i32;
@@ -332,6 +337,14 @@ pub const VISIBLE: u32 = 0x10000000;
 pub const TABSTOP: u32 = 0x10000;
 pub const MAIN_STYLE: u32 = 0x02cf0000;
 pub const DIALOG_STYLE: u32 = 0x02c80000;
+pub const GWL_EXSTYLE: i32 = -20;
+pub const WS_EX_RIGHT: u32 = 0x00001000;
+pub const WS_EX_RTLREADING: u32 = 0x00002000;
+pub const WS_EX_LAYOUTRTL: u32 = 0x00400000;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOMOVE: u32 = 0x0002;
+pub const SWP_NOZORDER: u32 = 0x0004;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
 #[repr(C)]
 pub struct MeasureItem {

@@ -12,6 +12,24 @@ cargo build --release --locked
 
 O resultado padrão estará em `target\release\fluxodm.exe`. Os executáveis não são versionados no Git. Esta versão é um protótipo funcional **experimental**, não uma edição de produção.
 
+## Idiomas — versão 0.1.1
+
+39 idiomas ativos, com catálogos offline de 403 chaves cada. Árabe, persa e hebraico mantêm a leitura RTL dos caracteres sem espelhar o aplicativo. Português (Portugal) e Português (Brasil) possuem catálogos distintos. Consulte os relatórios de cobertura e revisão visual em docs/i18n-v011-status.md e docs/i18n-v011-visual-review.md. A revisão linguística humana e a verificação em todas as configurações ainda são pendentes.
+
+## Ajuda offline — versão 0.1.1
+
+O menu **Ajuda** contém Índice da ajuda, Tutoriais, Agendar filas, Ajuda sobre Torrent e Magnet, Dica do dia, Site do FluxoDM, Entrar em contato, Verificar atualizações, Sobre o FluxoDM e Indique a um amigo. O **manual nativo Win32** apresenta um índice navegável de 19 capítulos, conteúdo original em português e inglês, e um botão **Imprimir** que abre a edição HTML offline no navegador padrão (use Ctrl+P). As opções de link vão ao repositório/Issues/Releases no GitHub; a verificação de atualizações é **somente manual**, sem download ou instalação automática. A opção Indique a um amigo copia o endereço do projeto após um clique do usuário.
+
+Os capítulos ficam em `help/pt-BR/manual.txt` e `help/en-US/manual.txt`; o programa inclui esses textos no próprio executável. Para impressão e leitura no navegador, a pasta **help** deve acompanhar o `.exe`; o projeto gera os arquivos HTML sem internet nem compilador CHM usando `node scripts/build-help-v011.cjs`. Para gerar e copiar na build: `node scripts/build-help-v011.cjs --release-dir target\help-v011\release` após compilar o executável. Os arquivos CHM proprietários do IDM não são necessários e não são distribuídos. Veja `docs/help-v011.md`.
+
+## Atualização 0.1.1 — até 20 conexões e ajuda ajustada
+
+O FluxoDM agora permite configurar **qualquer quantidade de 1 a 20 conexões HTTP/HTTPS reais por arquivo**, mantendo 8 como padrão. O valor é definido em **Opções avançadas** (para novos downloads) ou na janela **Adicionar download** (para um arquivo individual). O motor utiliza apenas a quantidade que o tamanho do arquivo e o servidor permitem: para transferências pequenas, servidores sem `Range` confiável, sem ETag forte ou com outras restrições, pode operar com menos conexões, até uma única conexão. Retomadas preservam a divisão previamente validada. As 20 linhas de detalhes refletem atividades efetivas, sem simular segmentos adicionais.
+
+O histórico `downloads-v1.dat` conserva o nome, mas usa **formato interno v3**, com compatibilidade de leitura dos registros v1 e v2 (que possuíam oito slots); os arquivos `.fluxresume` recuperáveis também aceitam até 20 segmentos. Não há sobrescrita de parciais desconhecidos. O menu Ajuda e o manual offline foram ajustados para acompanhar a nova configuração.
+
+**Segurança:** HTTP não criptografa o tráfego; prefira HTTPS. O FluxoDM utiliza WinHTTP com verificação TLS/certificados do Windows nas conexões HTTPS, sem desabilitar validação. HTTPS protege o transporte, mas não comprova que um arquivo baixado seja seguro: mantenha as proteções do Windows e só use fontes confiáveis.
+
 ## Downloads HTTP/HTTPS
 
 1. Use **Adicionar** ou **Ctrl+N**.
@@ -24,7 +42,7 @@ O resultado padrão estará em `target\release\fluxodm.exe`. Os executáveis nã
 
 A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento, permitindo **continuar após fechar e abrir novamente o FluxoDM**, sem repetir as partes já gravadas e validadas. Não sobrescreve arquivo de destino nem `.part` preexistentes.
 
-**Limitações HTTP:** máximo de 8 conexões reais por arquivo nesta versão; conexões 9–20 exibidas apenas como espaço reservado. Não há escolha manual da quantidade de conexões. Redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
+**Limitações HTTP (atualizadas em 0.1.1):** até 20 conexões reais configuráveis por novo arquivo; o servidor e o tamanho do arquivo podem permitir menos conexões. Redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
 
 ## Histórico e recuperação entre execuções — novidade 0.0.5
 
@@ -34,7 +52,7 @@ O FluxoDM agora salva a lista de downloads HTTP/HTTPS da cópia independente em:
 
 Para retomar um download interrompido, clique em **Pausar** e aguarde a operação terminar, ou **feche o FluxoDM normalmente**, aguardando o encerramento das transferências. Ao reabrir, os downloads anteriores aparecem na lista. Selecione o arquivo e clique em **Continuar**. O download não começa sozinho. Os registros de downloads já concluídos e de tarefas ainda não iniciadas também são preservados.
 
-Para downloads com ETag forte e tamanho conhecido, o programa salva um pequeno arquivo `.fluxresume` junto do `.part`. Ele contém os offsets e as validações necessários para reconstruir as oito faixas sem rebaixar a verificação HTTP. Antes de retomar, o programa confere o tamanho, a data de modificação e o **SHA-256 de todos os bytes já recebidos**. Os metadados locais também têm checksum, e a gravação do histórico utiliza substituição atômica.
+Para downloads com ETag forte e tamanho conhecido, o programa salva um pequeno arquivo `.fluxresume` junto do `.part`. Ele contém os offsets e as validações necessários para reconstruir até vinte faixas sem rebaixar a verificação HTTP. Antes de retomar, o programa confere o tamanho, a data de modificação e o **SHA-256 de todos os bytes já recebidos**. Os metadados locais também têm checksum, e a gravação do histórico utiliza substituição atômica.
 
 **Limitações importantes:** a recuperação é garantida somente quando o encerramento normal ou a pausa terminaram e os metadados foram gravados corretamente. Quedas de energia, encerramento forçado e falhas antes de salvar o checkpoint podem deixar um `.part` sem estado recuperável. O programa **não tenta adivinhar os segmentos**, nem sobrescreve arquivos existentes para forçar uma retomada. Servidores sem ETag forte e tamanho conhecido podem baixar normalmente, mas não permitem continuar um parcial depois de reiniciar. Mover ou modificar o `.part`/`.fluxresume` manualmente impede a recuperação. As URLs de download são armazenadas localmente em texto legível (inclusive parâmetros da URL), sem envio de telemetria.
 
@@ -54,7 +72,7 @@ O agendador permite definir **horário de início, horário de parada e dias da 
 
 As configurações e atribuições de filas, prioridades, agendas e pastas são salvas em `%LOCALAPPDATA%\FluxoDM-Chat\queues-v1.dat`, independentemente do catálogo de downloads `downloads-v1.dat`. As gravações usam checksum SHA-256 e substituição atômica. Um arquivo de filas corrompido é preservado: o programa avisa e bloqueia a sobrescrita automática, em vez de apagar os dados. Após migração da 0.0.5, downloads históricos sem atribuição explícita são organizados na fila padrão.
 
-**Limites da 0.0.6, preservados:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas continuam funcionando exclusivamente com HTTP/HTTPS; na 0.0.9 os torrents aparecem na lista principal, mas mantêm sessões e comandos independentes do agendador HTTP. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. O número de conexões por arquivo continua fixo nesta etapa.
+**Limites da 0.0.6, preservados:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas continuam funcionando exclusivamente com HTTP/HTTPS; na 0.0.9 os torrents aparecem na lista principal, mas mantêm sessões e comandos independentes do agendador HTTP. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. Desde a 0.1.1, o número de conexões por arquivo é configurável de 1 a 20.
 
 ## Torrent / Magnet (experimental)
 
@@ -281,6 +299,13 @@ A busca percorre nome do arquivo, URL e descrição. O limitador global aceita 1
 
 ## Idiomas — estado atual da 0.1.1
 
-O menu Visualizar > Idioma apresenta os 39 idiomas da lista de referência. Nesta etapa, somente English e Português(Brasil) estão habilitados, pois os demais idiomas ainda não possuem traduções revisadas.
+Na **cópia local de desenvolvimento**, o menu Visualizar > Idioma apresenta os 39 idiomas selecionáveis, com 403 entradas de interface em cada catálogo `locales/*.json`. Os textos se atualizam sem reiniciar o programa, e a preferência fica salva para a próxima abertura. Menus, barra, categorias, cabeçalhos, tooltips e diversas janelas já utilizam os catálogos.
 
-A seleção de English é aplicada imediatamente e salva para as próximas inicializações. Menus principais, barra de ferramentas, categorias, cabeçalhos e valores principais da lista já mudam de idioma. A tradução dos diálogos secundários e de algumas mensagens ainda está pendente; por isso, o inglês está funcional na interface principal, mas ainda não é uma tradução integral do aplicativo.
+**Os 39 catálogos têm cobertura estrutural completa, mas não estão linguisticamente homologados.** A Ajuda offline completa permanece disponível somente em português brasileiro e inglês. Consulte os relatórios de cobertura e revisão visual. Nenhuma versão com estes idiomas foi publicada no GitHub.
+
+## Fechamento 0.1.1 — distribuição para testes (15/12/2026)
+
+- Build Windows x64 completo com instalador Inno Setup (PT-BR/EN) e ZIP portátil; ambos incluem ajuda, extensão, host e scripts opt-in. O portátil usa o perfil Windows; nenhum registro de navegador é alterado automaticamente.
+- Regenerar: cargo fmt --check; node scripts/check-locales.cjs; cargo test --locked --offline --target-dir target/i18n-work-v011; cargo build --release --locked --offline --target-dir target/i18n-unmirrored-v011; node scripts/build-help-v011.cjs --release-dir target/i18n-unmirrored-v011/release; powershell -NoProfile -File scripts/package-v011.ps1. Pacotes e SHA256SUMS em dist/.
+- Testes finais: 107 aprovados, 2 ignorados, 0 falhas; 39 catálogos e 546 rótulos reais; geometria, menus, sem espelhamento. Instalação/desinstalação isolada: 22 arquivos idênticos ao ZIP; desinstalação limpa. Instalação silenciosa testada, assistente interativo não percorrido nesta rodada.
+- Limitações: versão experimental, sem assinatura digital, loja de extensões ainda pendente, ajuda PT-BR/EN; revisão linguística por falantes nativos e teste em Windows 10 ainda pendentes. Branch de trabalho e tag 0.1.1, mantendo tag 0.1.0 e código main. Publicação autorizada pelo usuário.

@@ -14,11 +14,11 @@ impl SegmentProgress {
     }
 }
 impl TransferState {
-    pub fn segment_snapshot(&self) -> ([u64; 8], [u64; 8]) {
-        let mut received = [0u64; 8];
-        let mut lengths = [0u64; 8];
+    pub fn segment_snapshot(&self) -> ([u64; 20], [u64; 20]) {
+        let mut received = [0u64; 20];
+        let mut lengths = [0u64; 20];
         if let Some(segments) = &self.segments {
-            for (i, segment) in segments.iter().enumerate().take(8) {
+            for (i, segment) in segments.iter().enumerate().take(20) {
                 received[i] = segment.received;
                 lengths[i] = segment.length();
             }
@@ -317,7 +317,7 @@ pub fn run_transfer_auto_into(
     url: &str,
     state: &mut TransferState,
     control: Arc<TransferControl>,
-    progress: impl FnMut(u64, Option<u64>, [u64; 8], [u64; 8]),
+    progress: impl FnMut(u64, Option<u64>, [u64; 20], [u64; 20]),
 ) -> io::Result<TransferOutcome> {
     run_transfer_auto_into_with_connections(url, state, control, 8, progress)
 }
@@ -326,16 +326,16 @@ pub fn run_transfer_auto_into_with_connections(
     state: &mut TransferState,
     control: Arc<TransferControl>,
     requested: u8,
-    mut progress: impl FnMut(u64, Option<u64>, [u64; 8], [u64; 8]),
+    mut progress: impl FnMut(u64, Option<u64>, [u64; 20], [u64; 20]),
 ) -> io::Result<TransferOutcome> {
-    if !matches!(requested, 1 | 2 | 4 | 8) {
-        return Err(invalid("Numero de conexoes deve ser 1, 2, 4 ou 8."));
+    if !(1..=20).contains(&requested) {
+        return Err(invalid("Numero de conexoes deve estar entre 1 e 20."));
     }
     // A single connection uses the existing safe streaming transport without a probe.
     if requested == 1 && state.segments.is_none() {
         return run_transfer_into(url, state, control, |bytes, total| {
-            let mut amounts = [0u64; 8];
-            let mut lengths = [0u64; 8];
+            let mut amounts = [0u64; 20];
+            let mut lengths = [0u64; 20];
             amounts[0] = bytes;
             lengths[0] = total.unwrap_or(0);
             progress(bytes, total, amounts, lengths);
@@ -345,8 +345,8 @@ pub fn run_transfer_auto_into_with_connections(
         match probe_segments(url)? {
           ProbeResult::Stream(request) => {
             return stream_probe_response(request, state, control, |bytes, total| {
-                let mut amounts = [0u64; 8];
-                let mut lengths = [0u64; 8];
+                let mut amounts = [0u64; 20];
+                let mut lengths = [0u64; 20];
                 amounts[0] = bytes;
                 lengths[0] = total.unwrap_or(0);
                 progress(bytes, total, amounts, lengths);
@@ -372,8 +372,8 @@ pub fn run_transfer_auto_into_with_connections(
     }
     if state.segments.is_none() {
         return run_transfer_into(url, state, control, |bytes, total| {
-            let mut amounts = [0u64; 8];
-            let mut lengths = [0u64; 8];
+            let mut amounts = [0u64; 20];
+            let mut lengths = [0u64; 20];
             amounts[0] = bytes;
             lengths[0] = total.unwrap_or(0);
             progress(bytes, total, amounts, lengths);
@@ -386,7 +386,7 @@ pub fn run_transfer_auto_into_with_connections(
     let segments = state.segments.as_ref().unwrap().clone();
     let total = state.total.ok_or_else(|| invalid("Sem tamanho segmentado."))?;
     let validator = state.validator.clone().ok_or_else(|| invalid("Sem ETag para segmentos."))?;
-    if segments.len() > 8 || segments.is_empty()
+    if segments.len() > 20 || segments.is_empty()
         || segments.iter().map(SegmentProgress::length).sum::<u64>() != total
         || state.bytes != segments.iter().map(|s| s.received).sum::<u64>()
         || state.file.as_ref().unwrap().metadata()?.len() != total

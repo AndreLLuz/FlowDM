@@ -1,5 +1,43 @@
 # Histórico
 
+## 0.1.1 — correção de idiomas RTL (15/12/2026)
+
+- 39 idiomas ativos (15.717 entradas: 403 por catálogo). Árabe, persa e hebraico usam leitura RTL somente nos textos, sem espelhar a geometria, menus, ícones ou categorias. Os 37 índices anteriores foram preservados; persa e hebraico retornaram como 37/38 e mantêm a ordem de apresentação original.
+- Menu: espaço reservado para indicadores e setas; Português (Portugal) e Português (Brasil) diferenciados. O catálogo PT-PT passou por revisão própria; não foi copiado do PT-BR. Revisados também dias da semana e rótulos centrais em persa/hebraico.
+- Compilação de conferência: `target/i18n-unmirrored-v011/release/fluxodm.exe`. A compilação anterior foi preservada. Sem publicação ou push.
+- Protocolo de conferência: `scripts/review-layout-invariance-v011.ps1` verifica geometria igual à inglesa, ausência de WS_EX_LAYOUTRTL/WS_EX_RIGHT, ordem dos menus, seleção de idioma, rótulos e capturas reais do menu e diálogos em perfil isolado.
+- A cobertura completa não equivale a tradução homologada por falantes nativos; manual offline integral permanece PT-BR/EN. Não declarar qualidade linguística integral ou certificação Windows 10.
+
+## 0.1.1 — 15/12/2026 — conferência de idiomas no Windows (local, para revisão)
+
+- Revisão visual da janela principal dos 37 idiomas e capturas dos quatro diálogos principais em 12 idiomas; revisão terminológica, dias da semana, filas padrão e retomada.
+- Correções de alinhamento ao sair do RTL, campos de URL/caminho LTR, escala compacta e código de idioma da Ajuda.
+- Teste segmentado corrigido para evitar colisões de diretórios temporários geradas por testes paralelos.
+- Evidências e limites da revisão: `docs/i18n-v011-visual-review.md`. Sem publicação no GitHub.
+
+## 0.1.1 — 15/12/2026 — revisão dos idiomas e alfabetos (local, para revisão)
+
+- Catálogo ativo reduzido de 39 para 37 idiomas, retirando temporariamente Farsi e Hebraico após a revisão visual identificar problemas de direção/alinhamento RTL. Os arquivos de tradução foram preservados no repositório para uma possível correção futura.
+- Árabe permanece disponível; a configuração RTL da interface fica restrita a esse idioma.
+- Migração das preferências antigas: índices de idioma foram remapeados sem alterar as demais opções. Seleções antigas de Farsi/Hebraico retornam ao Português (Brasil).
+- Validação offline dos 37 catálogos, placeholders, atalhos de teclado e referências de interface; 75 testes principais, 27 testes do utilitário e 4 testes adicionais aprovados; build release concluído.
+
+## 0.1.1 — 15/12/2026 — conexões configuráveis e refinamento do manual (local, para revisão)
+
+- Faixa superior da janela Ajuda corrigida para ocupar toda a largura, inclusive com escala DPI e janela maximizada. Índice e conteúdo readequados ao redimensionamento e margens internas do leitor.
+- Download HTTP/HTTPS permite 1 a 20 conexões reais por arquivo, valor padrão 8, configurável por download ou em Opções avançadas. A quantidade efetiva depende de Range, ETag forte, tamanho e limites do servidor. Vinte linhas de progresso agora refletem segmentos efetivos.
+- Persistência do histórico de downloads atualizada para formato v3, com migração de registros v1/v2, ampliando os arrays de progresso e recuperação para 20 segmentos sem perder dados de versões anteriores.
+- Revisão de segurança: WinHTTP com validação TLS do Windows em HTTPS preservada, sem fallback inseguro; interface e manual alertam que HTTP não é criptografado.
+- Testes de requisições locais 1, 2, 3, 4, 6, 8, 10, 12, 16 e 20 conexões, comparação binária, retomada após reabertura com 20 segmentos e migração dos históricos.
+
+## 0.1.1 — 15/12/2026 — refinamento do Menu Ajuda (local, para revisão)
+
+- Menu Ajuda organizado em seções similares à referência enviada, com dez comandos próprios: Índice da ajuda, Tutoriais, Agendar filas, Torrent/Magnet, Dica do dia, Site do FluxoDM, Entrar em contato, Verificar atualizações, Sobre e Indique a um amigo.
+- Leitor de ajuda **offline, nativo Win32**, com árvore de 19 capítulos por idioma, conteúdo original PT-BR/EN-US, botão de voltar, ocultar índice e acesso à impressão.
+- Gerador de manual HTML offline com índice, pesquisa, navegação, troca de idioma e impressão no navegador; acompanha o executável na pasta `help` e não depende de instalação de compilador CHM.
+- Janela Sobre com logotipo original, versão obtida do `Cargo.toml` e informações de projeto. Dica do dia local; contatos/atualizações via links oficiais; sem instalador nem atualizador automático.
+- Regressão de Rust, build release e verificações de janelas reais em Windows; fonte e arte proprietárias do IDM não foram copiadas. A versão v0.1.0 e o Git remoto permanecem intactos.
+
 ## 0.0.1 — 13/12/2026 — protótipo visual experimental
 
 - Interface independente Rust/Win32, temas claro e escuro e ferramentas com ícones próprios.
@@ -256,3 +294,10 @@ Limitação importante: encerramento forçado, queda de energia ou falha antes d
 - Commit enviado: be8dc47 — Refina interface 0.1.1 e corrige idioma English.
 - A branch main e a referência v0.1.0 permaneceram intactas. Nenhum GitHub Release foi criado.
 - Um tag local antigo v1.0.0 foi enviado automaticamente pela configuração de push-follow-tags; como era um marco experimental com rótulo incompatível, foi removido imediatamente do remoto e local. Permanecem os tags v0.0.3 e v0.1.0.
+
+## Fechamento 0.1.1 — distribuição para testes (15/12/2026)
+
+- Build Windows x64 completo com instalador Inno Setup (PT-BR/EN) e ZIP portátil; ambos incluem ajuda, extensão, host e scripts opt-in. O portátil usa o perfil Windows; nenhum registro de navegador é alterado automaticamente.
+- Regenerar: cargo fmt --check; node scripts/check-locales.cjs; cargo test --locked --offline --target-dir target/i18n-work-v011; cargo build --release --locked --offline --target-dir target/i18n-unmirrored-v011; node scripts/build-help-v011.cjs --release-dir target/i18n-unmirrored-v011/release; powershell -NoProfile -File scripts/package-v011.ps1. Pacotes e SHA256SUMS em dist/.
+- Testes finais: 107 aprovados, 2 ignorados, 0 falhas; 39 catálogos e 546 rótulos reais; geometria, menus, sem espelhamento. Instalação/desinstalação isolada: 22 arquivos idênticos ao ZIP; desinstalação limpa. Instalação silenciosa testada, assistente interativo não percorrido nesta rodada.
+- Limitações: versão experimental, sem assinatura digital, loja de extensões ainda pendente, ajuda PT-BR/EN; revisão linguística por falantes nativos e teste em Windows 10 ainda pendentes. Branch de trabalho e tag 0.1.1, mantendo tag 0.1.0 e código main. Publicação autorizada pelo usuário.

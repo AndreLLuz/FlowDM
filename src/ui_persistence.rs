@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
-const CATALOG_VERSION: u32 = 2;
+const CATALOG_VERSION: u32 = 3;
 const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
@@ -32,11 +32,36 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
         fn GetLastError() -> u32;
         fn CloseHandle(handle: Handle) -> i32;
     }
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> Hwnd;
+        fn GetWindowThreadProcessId(window: Hwnd, pid: *mut u32) -> u32;
+        fn AllowSetForegroundWindow(pid: u32) -> i32;
+        fn SendMessageTimeoutW(window: Hwnd, msg: u32, w: usize, l: isize,
+            flags: u32, timeout: u32, result: *mut usize) -> isize;
+    }
     let label = wide("Local\\FluxoDM-Chat-Persistence-v1");
     let handle = CreateMutexW(std::ptr::null(), 0, label.as_ptr());
     if handle.is_null() || GetLastError() == 183 {
         if !handle.is_null() {
             CloseHandle(handle);
+            // The mutex remains the authority for exclusive history access.
+            // Retry briefly if the first instance is still creating its window.
+            for _ in 0..30 {
+                let window = FindWindowW(wide("FluxoDM.Native").as_ptr(),
+                    wide(concat!("Flux Download Manager v", env!("CARGO_PKG_VERSION"))).as_ptr());
+                if !window.is_null() {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(window, &mut pid);
+                    if pid != 0 { AllowSetForegroundWindow(pid); }
+                    let mut result = 0;
+                    if SendMessageTimeoutW(window, RESTORE_INSTANCE_MESSAGE, 0, 0, 2, 1000, &mut result) != 0 && result == 1 {
+                        return None;
+                    }
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
         let text = "Já existe outra instância do FluxoDM-Chat usando este histórico ou não foi possível obter o bloqueio. Feche a outra instância antes de iniciar esta.";
         MessageBoxW(
@@ -108,7 +133,7 @@ fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
         output.push(u8::from(item.total_known));
         output.push(u8::from(item.resumable));
         output.extend_from_slice(&item.total.to_le_bytes());
-        if !matches!(item.connections, 1 | 2 | 4 | 8) {
+        if !(1..=20).contains(&item.connections) {
             return Err(invalid_catalog("Numero de conexoes invalido."));
         }
         output.push(item.connections);
@@ -199,7 +224,7 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         return Err(invalid_catalog("Formato de histórico incompatível."));
     }
     let version=reader.u32()?;
-    if version!=1 && version!=CATALOG_VERSION {
+    if !(1..=CATALOG_VERSION).contains(&version) {
         return Err(invalid_catalog("Versao de historico incompatível."));
     }
     let count = reader.u32()? as usize;
@@ -222,7 +247,7 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let resumable = reader.u8()? != 0;
         let total = reader.u64()?;
         let connections=if version>=2 {reader.u8()?} else {8};
-        if !matches!(connections,1|2|4|8) {return Err(invalid_catalog("Numero de conexoes invalido."));}
+        if !(1..=20).contains(&connections) {return Err(invalid_catalog("Numero de conexoes invalido."));}
         let limit = match reader.u8()? {
             0 => {
                 reader.u64()?;
@@ -231,12 +256,14 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
             1 => Some(reader.u64()?),
             _ => return Err(invalid_catalog("Limitador inválido.")),
         };
-        let mut parts = [0u64; 8];
-        let mut segment_lengths = [0u64; 8];
-        for value in &mut parts {
+        let mut parts = [0u64; 20];
+        let mut segment_lengths = [0u64; 20];
+        // Catalog v1/v2 stored eight physical segment slots; v3 stores twenty.
+        let slots = if version >= 3 { 20 } else { 8 };
+        for value in parts.iter_mut().take(slots) {
             *value = reader.u64()?;
         }
-        for value in &mut segment_lengths {
+        for value in segment_lengths.iter_mut().take(slots) {
             *value = reader.u64()?;
         }
         let name = reader.string()?;
@@ -441,6 +468,10 @@ mod persistence_catalog_tests {
         let bytes=write_catalog(&[d]).unwrap();
         let mut body=bytes[..bytes.len()-32].to_vec();
         body[8..12].copy_from_slice(&1u32.to_le_bytes());
+        // v1/v2 serialized 8 slots instead of the 20 slots in v3.
+        const SLOT_START_V3: usize = 46; // header, ID, flags, total, connections and limit
+        body.drain(SLOT_START_V3 + 20 * 8 + 8 * 8..SLOT_START_V3 + 20 * 8 * 2);
+        body.drain(SLOT_START_V3 + 8 * 8..SLOT_START_V3 + 20 * 8);
         // Header (16), ID (8), 4 flags, total (8); catalog v1 had no connection-count byte.
         body.remove(36);
         let digest=ring::digest::digest(&ring::digest::SHA256,&body);
@@ -451,6 +482,52 @@ mod persistence_catalog_tests {
         assert_eq!(original[0].id,21);
         let new=write_catalog(&original).unwrap();
         assert_eq!(read_catalog(&new).unwrap()[0].connections,8);
+    }
+    #[test]
+    fn catalog_v2_migrates_eight_slots_into_twenty_without_losing_progress() {
+        let mut task = Download::demo();
+        task.real = true;
+        task.id = 301;
+        task.name = "legacy.bin".into();
+        task.destination = std::env::temp_dir().join("fluxodm-v2-migration-test.bin").to_string_lossy().into_owned();
+        task.url = "https://example.org/legacy.bin".into();
+        task.connections = 4;
+        task.parts = [0; 20];
+        task.segment_lengths = [0; 20];
+        task.parts[7] = 123;
+        task.segment_lengths[7] = 456;
+        let bytes = write_catalog(&[task]).unwrap();
+        let mut body = bytes[..bytes.len()-32].to_vec();
+        body[8..12].copy_from_slice(&2u32.to_le_bytes());
+        const ARRAY_OFFSET: usize = 46;
+        body.drain(ARRAY_OFFSET + 20 * 8 + 8 * 8..ARRAY_OFFSET + 20 * 8 * 2);
+        body.drain(ARRAY_OFFSET + 8 * 8..ARRAY_OFFSET + 20 * 8);
+        let digest = ring::digest::digest(&ring::digest::SHA256, &body);
+        body.extend_from_slice(digest.as_ref());
+        let recovered = read_catalog(&body).unwrap();
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].connections, 4);
+        assert_eq!(recovered[0].parts[7], 123);
+        assert_eq!(recovered[0].segment_lengths[7], 456);
+        assert!(recovered[0].parts[8..].iter().all(|&n| n == 0));
+        let migrated = write_catalog(&recovered).unwrap();
+        assert_eq!(read_catalog(&migrated).unwrap()[0].parts[7], 123);
+    }
+    #[test]
+    fn catalog_v3_roundtrips_twenty_physical_segments() {
+        let mut task = Download::demo();
+        task.real = true;
+        task.id = 302;
+        task.name = "twenty.bin".into();
+        task.destination = std::env::temp_dir().join("fluxodm-v3-twenty.bin").to_string_lossy().into_owned();
+        task.url = "https://example.org/twenty.bin".into();
+        task.connections = 20;
+        task.parts = std::array::from_fn(|i| i as u64 * 1024);
+        task.segment_lengths = [131072; 20];
+        let recovered = read_catalog(&write_catalog(&[task]).unwrap()).unwrap();
+        assert_eq!(recovered[0].connections, 20);
+        assert_eq!(recovered[0].parts[19], 19 * 1024);
+        assert_eq!(recovered[0].segment_lengths[19], 131072);
     }
     #[test]
     fn catalog_roundtrip_and_corruption_rejected() {
@@ -464,8 +541,8 @@ mod persistence_catalog_tests {
             .to_string_lossy()
             .into_owned();
         d.status = Status::Paused;
-        d.parts = [100, 0, 0, 0, 0, 0, 0, 0];
-        d.segment_lengths = [200, 0, 0, 0, 0, 0, 0, 0];
+        d.parts = { let mut slots = [0u64; 20]; slots[0] = 100; slots };
+        d.segment_lengths = { let mut slots = [0u64; 20]; slots[0] = 200; slots };
         let bytes = write_catalog(&[d]).unwrap();
         let decoded = read_catalog(&bytes).unwrap();
         assert_eq!(decoded.len(), 1);
@@ -497,7 +574,7 @@ mod persistence_catalog_tests {
         assert_eq!(first[0].status, Status::Queued);
         d.status = Status::Paused;
         d.total = 8;
-        d.parts = [4, 0, 0, 0, 0, 0, 0, 0];
+        d.parts = { let mut slots = [0u64; 20]; slots[0] = 4; slots };
         write_catalog_file(&dir, &[d]).unwrap();
         let second = read_catalog_file(&dir).unwrap();
         assert_eq!(second.len(), 1);

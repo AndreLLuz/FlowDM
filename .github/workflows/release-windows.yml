@@ -54,7 +54,7 @@ jobs:
             Write-Error "Tag $env:RELEASE_TAG does not match Cargo.toml version $cargoVersion."
             exit 1
           }
-          $notes = "docs/testes/v$expectedVersion.md"
+          $notes = "docs/release-v$expectedVersion.md"
           if (-not (Test-Path $notes)) {
             Write-Error "Missing release notes/test report: $notes"
             exit 1
@@ -79,17 +79,30 @@ jobs:
       - name: Build Windows executable
         shell: pwsh
         run: |
-          cargo build --release --locked --bin fluxodm
+          cargo build --release --locked --target-dir target/i18n-unmirrored-v011
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package binary and checksum
+      - name: Validate locale catalogs and build offline help
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $zip = "dist/fluxodm-$env:RELEASE_TAG-windows-x64.zip"
-          Compress-Archive -Path "target/release/fluxodm.exe", "README.md", "CHANGELOG.md" -DestinationPath $zip
-          $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          "$sha  $(Split-Path $zip -Leaf)" | Set-Content -Path dist/SHA256SUMS.txt -Encoding utf8
+          node scripts/check-locales.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/build-help-v011.cjs --release-dir target/i18n-unmirrored-v011/release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'))) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Package installer and portable ZIP
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_TAG -ne 'v0.1.1') { throw 'This packaging script is for 0.1.1; update it before building a new version.' }
+          ./scripts/package-v011.ps1
           Get-Content dist/SHA256SUMS.txt
 
       - name: Publish GitHub prerelease (explicit opt-in only)
@@ -98,7 +111,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:RELEASE_TAG "dist/fluxodm-$env:RELEASE_TAG-windows-x64.zip" dist/SHA256SUMS.txt --title "FluxoDM $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
+          gh release create $env:RELEASE_TAG "dist/FluxoDM-Setup-0.1.1-x64.exe" "dist/FluxoDM-Portable-0.1.1-x64.zip" dist/SHA256SUMS.txt --verify-tag --title "FluxoDM $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Report build-only mode

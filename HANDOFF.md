@@ -1,6 +1,68 @@
 # HANDOFF.md — FluxoDM 0.1.0 concluída localmente; GitHub e etapa seguinte aguardam aprovação
 
+## Atualização 15/12/2026 — correção do espelhamento e retorno dos 39 idiomas
+
+- 39 idiomas ativos (15.717 entradas: 403 por catálogo). Árabe, persa e hebraico usam leitura RTL somente nos textos, sem espelhar a geometria, menus, ícones ou categorias. Os 37 índices anteriores foram preservados; persa e hebraico retornaram como 37/38 e mantêm a ordem de apresentação original.
+- Menu: espaço reservado para indicadores e setas; Português (Portugal) e Português (Brasil) diferenciados. O catálogo PT-PT passou por revisão própria; não foi copiado do PT-BR. Revisados também dias da semana e rótulos centrais em persa/hebraico.
+- Compilação de conferência: `target/i18n-unmirrored-v011/release/fluxodm.exe`. A compilação anterior foi preservada. Sem publicação ou push.
+- Protocolo de conferência: `scripts/review-layout-invariance-v011.ps1` verifica geometria igual à inglesa, ausência de WS_EX_LAYOUTRTL/WS_EX_RIGHT, ordem dos menus, seleção de idioma, rótulos e capturas reais do menu e diálogos em perfil isolado.
+- A cobertura completa não equivale a tradução homologada por falantes nativos; manual offline integral permanece PT-BR/EN. Não declarar qualidade linguística integral ou certificação Windows 10.
+
+As seções anteriores são históricas.
+
 **Atualização:** 14/12/2026. Este arquivo permite continuar no chat atual ou em novo chat se a conversa ficar lenta.
+
+## Atualização 15/12/2026 — revisão visual e terminológica de 37 idiomas
+
+- Executável atualizado: `target/i18n-work-v011/release/fluxodm.exe`. Não publicar sem autorização expressa.
+- Revisão das telas principais e 48 capturas em 12 idiomas; ver `docs/i18n-v011-visual-review.md` para resultados, logs e pendências.
+- Farsi e Hebraico inativos; índices v2 migrados para v3. Árabe ativo com limitações RTL; demais idiomas LTR.
+- Correções na ajuda, nomes de fila padrão, dias da semana, retomada, alinhamento e escala. Testes são rodados em perfil isolado. Não considerar a revisão linguística integral concluída.
+
+## Atualização 15/12/2026 — hover da barra (primeira etapa do plano 0.1.1)
+
+- Inspeção inicial: branch `work/ui-refinement-0.1.1`, commit `60602e7`, árvore limpa antes das edições; `main` no baseline 0.1.0 `297eb0c`. Repositório `origin` privado mantido intacto; nenhum commit, push, merge, tag ou Release criado.
+- `src/ui.rs`: preservado o sistema owner-draw/subclass Win32 já existente. Agora os botões da barra apresentam fundo suave e contorno discreto no hover, fundo mais firme quando pressionados e fundo normal quando desabilitados; estados claros/escuros e TrackMouseEvent de saída continuam ativos. Ações, ícones e cores existentes não foram alterados.
+- Validação: `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target/hover-v011` e `git diff --check` passaram (100 testes aprovados no total, dois Torrent ignorados por fixture). Dois avisos `dead_code` preexistentes.
+- Executável atualizado e aberto no Windows: `target/hover-v011/release/fluxodm.exe` (janela principal confirmada por processo). Conferência visual dos estados hover/pressionado/desabilitado permanece com o usuário; não há automação de ponteiro neste acesso remoto.
+- Próxima etapa, somente após conferir este visual: tooltips traduzíveis nos 13 botões da barra, sem alterar as ações. Estado local atual: alteração não commitada em `src/ui.rs` e esta documentação.
+
+## Atualização 15/12/2026 — Tooltips da barra (segunda etapa do plano 0.1.1)
+
+- Implementados em `src/ui.rs` os Tooltips Win32 para todos os 13 botões da barra (incluindo Magnet, GitHub e Tema), com registro `TTF_IDISHWND | TTF_SUBCLASS`, atraso inicial 600 ms, auto-ocultação em 15 s e largura máxima escalada por DPI. Cada botão usa seu próprio HWND e o layout grande/pequeno não exige atualização de coordenadas.
+- `src/ui_i18n.rs` contém os 13 textos em PT-BR aprovados pelo usuário, além dos correspondentes em inglês; atualização imediata do texto quando o idioma muda e teste de cobertura de todos os 13 IDs nos dois idiomas.
+- Aparência: tooltip retangular nativo do Windows, cores claras e texto escuro configurados; o degradê exato da imagem do IDM NÃO foi considerado confirmado neste acesso. A aparência final depende de renderização/tema do Windows e deve ser revisada visualmente pelo usuário. A alternativa custom draw foi descartada para preservar a renderização e a compatibilidade do tooltip nativo.
+- Validação local: `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target/tooltips-v011` e `git diff --check` concluídos sem erros. Verificação Win32 no desktop confirmou **13 ferramentas registradas** e exibição de popup (`IsWindowVisible`) ao simular hover nos botões Adicionar e Iniciar fila; o teste de mouse restaurou a posição original. A captura GDI da janela layered não mostrou o popup, portanto a aparência/texto visual precisa de confirmação humana.
+- Executável iniciado no desktop: `target/tooltips-v011/release/fluxodm.exe`, janela principal `Flux Download Manager v0.1.1`. Não foi criado commit, merge, tag, push ou Release; a versão 0.1.0 continua intacta. Próxima etapa: revisão manual dos tooltips pelo usuário antes do menu Ajuda.
+
+## Atualização 15/12/2026 — Menu Ajuda e manual offline (terceira etapa do plano 0.1.1)
+
+- Branch mantida: `work/ui-refinement-0.1.1`; trabalho **apenas local**, ainda não commitado. Não executar push, merge, tag nem Release. `main`/v0.1.0 preservados.
+- Referência inspecionada: na instalação existente do IDM foram identificados `idman.chm`, `tutor.chm`, `scheduler.chm` e `grabber.chm`; `hhc.exe` não está disponível. Tentativa de extração para pasta temporária em `target/help-inspection` não extraiu conteúdo. **Nada do IDM foi modificado, copiado para o FluxoDM ou redistribuído**.
+- `src/ui_help.rs`: leitor **nativo Win32** (SysTreeView32+RICHEDIT50W) com capítulos, cabeçalhos azuis, fontes legíveis, índice recolhível, Voltar, Imprimir, Opções, janela Sobre com ícone/versão, Dica do dia, links fixos Github, verificação manual de Releases e copiar link por clique. A tentativa inicial de desenhar RTF por callback foi abandonada após falha Win32, substituída por `SetWindowTextW`/formatação segura `EM_SETCHARFORMAT`; a versão atual passou na validação visual.
+- Catálogos originais `help/pt-BR/manual.txt` e `help/en-US/manual.txt` (19 capítulos por idioma) são incorporados ao executável por `include_str!`. `scripts/build-help-v011.cjs` gera os manuais `index.html` e copia `help/` ao lado do executável em `target/help-v011/release/help/`; funciona offline, sem instalar HTML Help Workshop.
+- `src/ui.rs`: integração Menu Ajuda completo, navegação, eventos, localização dos controles, encerramento correto, atualização de idioma, nova janela Sobre; `src/ui_i18n.rs`: traduções PT/EN dos menus. `docs/help-v011.md`, `README.md` e `CHANGELOG.md` atualizados.
+- Testes: `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target/help-v011`, `node scripts/build-help-v011.cjs --release-dir target/help-v011/release`, `git diff --check` aprovados. Visita Win32 comprovou 13 entradas (incluindo separadores) no Menu Ajuda, 19 tópicos, controle `RICHEDIT50W`, Tutoriais/Agendar/Torrent abrem capítulos corretos; janela Sobre e seu logotipo/versão verificados em captura real. O HTML offline foi gerado e empacotado, mas sua aparência/ impressão no navegador deverá ser conferida pelo usuário.
+- `target/help-v011/release/fluxodm.exe` é o executável local para usuário testar. **Não foi criado `.chm`**; a ajuda integrada e HTML cumprem as funções offline sem compilador adicional. Próxima fase só depois do usuário aprovar visuais e fluxos: menu Registro/Apoie o FluxoDM.
+
+## Atualização 15/12/2026 — 20 conexões reais e layout da ajuda (etapa adicional da v0.1.1)
+
+- Usuário pediu corrigir faixa cinza truncada e margens/redimensionamento na Ajuda, revisar HTTP/HTTPS e ampliar conexões reais para 1–20 (8 padrão). Branch mantida: `work/ui-refinement-0.1.1`, sem publicações ou commits novos.
+- `src/ui_help.rs`: `help_layout` agora converte corretamente coordenadas de cliente físicas para as unidades de posicionamento da janela compactada (85%); a árvore e o leitor acompanham largura/altura. Foi adicionada margem ao editor RichEdit.
+- `src/ui.rs`: cabeçalho da Ajuda pintado usando largura real da área de cliente (sem a redução 85% que gerava a faixa branca à direita); combos de opções avançadas e novo download com todas as quantidades de 1 a 20; exibição de 20 segmentos de progresso reais; aviso de que HTTP não é criptografado e HTTPS utiliza certificados TLS validados pelo Windows.
+- Motor `src/transport_segmented.rs`, `src/engine.rs`, `src/model.rs`: arrays e callbacks com 20 slots, limites de 1–20 threads para arquivos segmentáveis e tamanho mínimo proporcional. Sem ETag forte/Range ou arquivo pequeno, usa menos conexões ou 1. Comportamento de pausa/retomada e verificação de dados mantido. `src/transport_persistence.rs` valida checkpoints com até 20 segmentos.
+- `src/ui_persistence.rs`: catálogo `downloads-v1.dat` **formato interno v3** com 20 slots e leitura compatível de v1/v2 com 8 slots (testes de migração e integridade); `src/ui_settings.rs`: formato de configurações mantém o v2, agora aceita 1–20 sem perder opções anteriores. `src/ui_torrent.rs`: inicialização de arrays ajustada, torrent continua independente.
+- `help/pt-BR/manual.txt`, `help/en-US/manual.txt`, `README.md`, `CHANGELOG.md`: documentação do limite de 20 conexões, padrão 8, ressalvas de servidor/tamanho e diferença HTTP sem criptografia vs HTTPS/TLS.
+- Testes locais: transferência HTTP por servidor de teste usando 1,2,3,4,6,8,10,12,16,20 conexões efetivas e comparação byte a byte; retomada após reabrir com **20 segmentos e ETag**; testes de recusa de contagem inválida; serialização e migração de histórico v1/v2/v3; complementado pelo conjunto geral. Verificar detalhes e resultado final do último processo de compilação antes de considerar etapa aprovada.
+- Build isolada: `target/connections20-v011/release/fluxodm.exe` e pasta `help` correspondente. Depois de validação gráfica e sem instâncias antigas em execução, copiar a build para o caminho anteriormente fixado no Windows `target/disabled-tips-v011/release/fluxodm.exe`, sem alterar o atalho do usuário. **Não publicar Release nem fazer push sem autorização**.
+
+### Validação final — 20 conexões e ajuda em 15/12/2026
+
+- Compilação final concluída em `target/connections20-v011/release/fluxodm.exe` e ativos HTML PT/EN empacotados. `cargo fmt --check`, `cargo check --locked --offline`, `cargo test --locked --offline`, `cargo build --release --locked --offline --target-dir target/connections20-v011` e `git diff --check` passaram. **105 testes aprovados** (74 no app, 27 no fetch, 4 no host), **2 ignorados** por dependerem de fixture Torrent; 2 avisos dead_code preexistentes.
+- Validação real Win32: combobox em Opções avançadas apresenta **20 valores** (seleção inicial 8), janela de novo download também **20 valores**; manual com **19 tópicos**; após redimensionar o manual para 960×620, margens de tela à direita/baixo **9–10 px**, sem sobreposição. Captura de tela do manual comprovou faixa superior cinza até o limite direito, índice e conteúdo preenchendo largura. Screenshot em `target/connections20-v011/preview-help-20.png` (arquivo de teste local apenas).
+- O executável do atalho fixado (`target/disabled-tips-v011/release/fluxodm.exe`) foi substituído pela compilação validada após fechar **normalmente** a instância temporária (nenhuma instância concorrente). Backup da cópia anterior em `target/connections20-v011/previous-pinned-fluxodm.exe`. Pasta `help` atualizada no mesmo local. Hash SHA-256 após copiar coincidiu com a build validada. Executável atual aberto por esse caminho, processando normalmente.
+- Teste final da versão fixada: X oculta janela, relançamento do executável fixado termina silenciosamente sem criar segunda instância, restaura a janela original, mantém só um processo e mostra 20 valores nas opções. Verificado via Win32 e processo Windows.
+- Atenção à migração: o novo programa lê históricos dos formatos v1/v2 e grava em v3; **executáveis antigos não compreendem catálogos v3**. Evitar abrir builds antigas no mesmo perfil após uso da v0.1.1. A versão v0.1.0 no GitHub não foi modificada. Não houve commit/push/merge/tag/Release. Próximo passo, somente após conferência do usuário, é a etapa 04 (Menu Registro/Apoie o FluxoDM).
 
 ## 1. Regras de acesso, segurança e Git
 
@@ -215,3 +277,37 @@ Novo `src/ui_settings.rs` salva `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat` com
 - A branch main permanece sem alterações e continua apontando para o baseline 0.1.0. Não foi criado GitHub Release.
 - O push automático também enviou um tag local antigo v1.0.0. Esse tag foi removido do remoto e da cópia local logo em seguida, para não apresentar a etapa experimental como versão 1.0.0. Os tags v0.0.3 e v0.1.0 continuam no remoto.
 - O estado remoto é um backup de desenvolvimento, não uma versão pronta para distribuição. A tradução de diálogos secundários ainda precisa ser concluída antes de considerar o idioma English integralmente pronto.
+
+## Retomada após Work — 15/12/2026 — Etapa 05 (localização)
+
+- A conversa compartilhada em chatgpt.com/share não apresentou seu conteúdo na leitura automática, mas o estado efetivo do código foi recuperado nesta pasta autorizada. O Work já havia criado `locales/*.json` (39 arquivos), mudado grande parte da UI para `ui_text/ui_format`, preparado testes e `scripts/check-locales.cjs`, e habilitado o seletor 0..38. **O Work parou em um estado incompleto:** os catálogos árabe, tcheco, espanhol, estoniano, farsi e finlandês tinham chaves ausentes; 24 idiomas tinham o texto inglês copiado e ainda não traduzido. O teste `ui::localization_tests::all_embedded_catalogs_are_complete_and_preserve_parameters` falhava por faltar 82 chaves árabes.
+- Esta retomada criou `scripts/fill-missing-locales.cjs` e completou os catálogos de forma segura, usando **fallback inglês explícito** somente para entradas ausentes ou inválidas, preservando traduções existentes. São agora 39 arquivos com **403 chaves cada**, compatíveis em parâmetros e atalhos. Isso torna a aplicação consistente mas **não significa tradução completa**.
+- Revisados 73 textos adicionais de espanhol (incluindo strings de filas, Torrent, dicas e mensagens), corrigido rótulo espanhol `downloads` e corrigido botão alemão `add` para `Hinzufügen`. As traduções são rascunhos e ainda exigem revisão linguística. `scripts/complete-spanish-v011.cjs` registra essa correção.
+- Removido um `rebuild_list()` duplicado na troca de idioma. Executados `cargo fmt`, `node scripts/check-locales.cjs`, `cargo test --locked --offline -- --test-threads=1` e `cargo build --release --locked --offline --target-dir target/i18n-work-v011` com sucesso antes da pequena correção de alemão. É necessário recompilar para incluir essa última correção.
+- `scripts/smoke-i18n-v011.ps1` testa a troca real via Win32 em **perfil isolado sob `target/i18n-work-v011/smoke-profile`**, sem mudar as preferências habituais: seleciona English, Español, Deutsch, 中文, العربية e Português Brasil e confirma o botão principal. Passou, mas o texto em console PowerShell pode apresentar pontos de interrogação para Unicode, não necessariamente um defeito da UI.
+- `scripts/locale-coverage.cjs` gera `docs/i18n-v011-status.md` com cobertura por idioma. **Ainda pendente:** tradução efetiva das línguas com fallback inglês, revisão de todas as 39 localizações, testes de UI/RTL, tradução da Ajuda (continua PT-BR/EN), conferência de mensagens e campos dinâmicos. **Não declarar Etapa 05 concluída.**
+- GitHub `main`, tag/release e branch remoto permanecem intocados; não houve commit, push, merge nem publicação. As alterações estão somente no diretório autorizado `C:\Users\AndreLL\Documents\FluxoDM-Chat`.
+
+### Progresso adicional da localização — 15/12/2026
+
+- Espanhol `locales/es.json`: 397/403 valores diferem do inglês, com 6 coincidências técnicas/nomes; rascunho da interface de 403 chaves.
+- Português de Portugal `locales/pt.json`: baseado no catálogo PT-BR integral, com adaptações a ficheiro, descarregar, guardar, definições etc.; 403 chaves (rascunho). Script `scripts/complete-portuguese-pt-v011.cjs`.
+- Francês `locales/fr.json`: tradução inicial ampliada para 403 chaves; 394 valores diferem do inglês, 9 são termos/nomes coincidentes como GitHub, options, description. Scripts `scripts/complete-french-{core,progress,dialogs,final}-v011.cjs`; terminologia ainda requer revisão humana.
+- Alemão: `add` corrigido de `Hinzugefügt` para `Hinzufügen`.
+- `scripts/smoke-i18n-v011.ps1` agora testa English, Español, Français, Deutsch, 中文, العربية, Português europeu e brasileiro em perfil isolado. Executa somente quando não existe instância da build de teste, para não interromper tarefas.
+- Scripts `scripts/check-locales.cjs`, `scripts/locale-coverage.cjs` e documentação `docs/i18n-v011-status.md` monitoram validação e cobertura. Os demais idiomas continuam parciais ou totalmente em inglês. **Não publicar nem indicar que os 39 foram traduzidos.**
+
+### Validação final deste ciclo de retomada — 15/12/2026
+
+- Adicionadas traduções preliminares de 23 conceitos centrais (Tarefas, Arquivo, Downloads, Visualizar, Ajuda, botões, fila, progresso etc.) em 22 catálogos anteriormente inteiramente ingleses: `scripts/seed-untranslated-ui-v011.cjs`. Complementados os rótulos de novo download e Apoie em cada um. Rascunhos precisam de revisão; demais textos permanecem em inglês como fallback.
+- Corrigido botão Adicionar em `bs` (Dodaj) e `fa` (افزودن) após teste real ter detectado botão ainda em inglês.
+- Após as correções: `cargo fmt --check`, `node scripts/check-locales.cjs`, `cargo test --locked --offline -- --test-threads=1` e `cargo build --release --locked --offline --target-dir target/i18n-work-v011` passaram. Suite Rust: 74 testes app aprovados, 2 ignorados, mais 27+4 aprovados nos outros alvos; 2 warnings dead_code anteriores.
+- Teste de GUI Win32 de troca sequencial **0..38 (todos os 39 idiomas)** passou, confirmando botão principal atualizado e não vazio para cada idioma em perfil isolado `target/i18n-work-v011/smoke-profile`. `target/i18n-smoke-all39b.log` contém registros. Não é teste visual de layout/RTL, e PowerShell pode substituir glifos Unicode por `?` no console.
+- Artefato local `target/i18n-work-v011/release/fluxodm.exe`, ajuda HTML offline com 19 capítulos PT-BR/EN copiada para `target/i18n-work-v011/release/help`. **Ainda não divulgar como tradução integral dos 39 idiomas**. Não publicar no GitHub sem autorização.
+
+## Fechamento 0.1.1 — distribuição para testes (15/12/2026)
+
+- Build Windows x64 completo com instalador Inno Setup (PT-BR/EN) e ZIP portátil; ambos incluem ajuda, extensão, host e scripts opt-in. O portátil usa o perfil Windows; nenhum registro de navegador é alterado automaticamente.
+- Regenerar: cargo fmt --check; node scripts/check-locales.cjs; cargo test --locked --offline --target-dir target/i18n-work-v011; cargo build --release --locked --offline --target-dir target/i18n-unmirrored-v011; node scripts/build-help-v011.cjs --release-dir target/i18n-unmirrored-v011/release; powershell -NoProfile -File scripts/package-v011.ps1. Pacotes e SHA256SUMS em dist/.
+- Testes finais: 107 aprovados, 2 ignorados, 0 falhas; 39 catálogos e 546 rótulos reais; geometria, menus, sem espelhamento. Instalação/desinstalação isolada: 22 arquivos idênticos ao ZIP; desinstalação limpa. Instalação silenciosa testada, assistente interativo não percorrido nesta rodada.
+- Limitações: versão experimental, sem assinatura digital, loja de extensões ainda pendente, ajuda PT-BR/EN; revisão linguística por falantes nativos e teste em Windows 10 ainda pendentes. Branch de trabalho e tag 0.1.1, mantendo tag 0.1.0 e código main. Publicação autorizada pelo usuário.

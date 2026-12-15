@@ -92,7 +92,7 @@ fn verify_descriptor(meta: &RecoveryDescriptor, destination: &Path) -> io::Resul
     if meta.url.len() > 32768 || parse_url(&meta.url).is_err() {
         return Err(invalid("URL de recuperação inválida."));
     }
-    if meta.segments.len() > 8
+    if meta.segments.len() > 20
         || meta.segments.is_empty()
         || !safe_resume_validator(meta.validator.as_deref())
     {
@@ -205,7 +205,7 @@ fn decode_descriptor(data: &[u8], destination: &Path) -> io::Result<RecoveryDesc
     cursor.read_exact(&mut fingerprint)?;
     let mut count = [0u8; 1];
     cursor.read_exact(&mut count)?;
-    if count[0] == 0 || count[0] > 8 {
+    if count[0] == 0 || count[0] > 20 {
         return Err(invalid("Número de segmentos inválido."));
     }
     let mut segments = Vec::new();

@@ -8,19 +8,19 @@ struct UserSettings {
     language:u8,
 }
 impl Default for UserSettings {
- fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:30}}
+ fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28}}
 }
 const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
- if matches!(s.connections,1|2|4|8) && (s.language as usize) < LANGUAGES.len(){Ok(())}
+ if (1..=20).contains(&s.connections) && (s.language as usize) < LANGUAGES.len(){Ok(())}
  else{Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Preferencia de conexoes ou idioma invalida"))}
 }
 fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
  settings_check(&s)?;
  let json=serde_json::to_vec(&serde_json::json!({
-  "version":2,
+  "version":3,
   "connections":s.connections,
   "show_complete":s.show_complete,
   "dark":s.dark,
@@ -45,11 +45,13 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let fields:serde_json::Value=serde_json::from_slice(body).map_err(|_|invalid())?;
  let map=fields.as_object().ok_or_else(invalid)?;
  let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
- if !((version==1 && map.len()==5)||(version==2 && map.len()==6)){return Err(invalid())}
+ if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
  let connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
  // Version 1 settings predate localization; preserve all existing preferences.
- let language=if version==1 {30} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
+ let stored_language=if version==1 {28} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
+ // Version 2 used the original 39-language order. Restore Farsi/Hebrew at stable v3-compatible indices.
+ let language=if version==2 { match stored_language { 12 => 37, 21 => 38, 13..=20 => stored_language-1, 22..=38 => stored_language-2, _ => stored_language } } else if version==1 {28} else {stored_language};
  let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language};
  settings_check(&s)?;
  Ok(s)
@@ -112,11 +114,11 @@ mod settings_tests {
  #[test]fn defaults_roundtrip_and_bounds(){
   let defaults=UserSettings::default();
   assert_eq!(decode_settings(&encode_settings(defaults).unwrap()).unwrap(),defaults);
-  for n in [1,2,4,8] {
-   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:30};
+  for n in [1,2,3,4,6,8,10,12,16,20] {
+   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:28};
    assert_eq!(decode_settings(&encode_settings(set).unwrap()).unwrap(),set)
   }
-  for n in [0,3,5,9,20] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
+  for n in [0,21,22,255] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
  }
  #[test]fn legacy_v1_settings_migrate_to_default_language(){
   let body=serde_json::to_vec(&serde_json::json!({
@@ -129,7 +131,23 @@ mod settings_tests {
   data.extend_from_slice(digest.as_ref());
   data.extend_from_slice(&body);
   let decoded=decode_settings(&data).unwrap();
-  assert_eq!(decoded,UserSettings{connections:4,show_complete:false,dark:false,remember_path:true,language:30});
+  assert_eq!(decoded,UserSettings{connections:4,show_complete:false,dark:false,remember_path:true,language:28});
+ }
+ #[test]fn legacy_v2_language_indices_migrate_without_shifting_preferences(){
+  for (old_language,new_language) in [(0,0),(1,1),(11,11),(12,37),(13,12),(20,19),(21,38),(22,20),(30,28),(38,36)] {
+   let body=serde_json::to_vec(&serde_json::json!({
+    "version":2,"connections":8,"show_complete":true,"dark":true,
+    "remember_path":true,"language":old_language
+   })).unwrap();
+   let digest=ring::digest::digest(&ring::digest::SHA256,&body);
+   let mut data=Vec::new();
+   data.extend_from_slice(SETTINGS_MAGIC);
+   data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+   data.extend_from_slice(digest.as_ref());
+   data.extend_from_slice(&body);
+   assert_eq!(decode_settings(&data).unwrap().language,new_language,
+    "old language index {old_language}");
+  }
  }
  #[test]fn checksum_and_fields_fail_closed(){
   let mut bytes=encode_settings(UserSettings::default()).unwrap();

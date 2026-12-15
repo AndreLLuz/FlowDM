@@ -98,7 +98,7 @@ unsafe fn queue_save() -> std::io::Result<()> {
     if (*APP).queue_blocked {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "Arquivo anterior de filas inválido: gravação bloqueada para preservá-lo.",
+            ui_text("Arquivo anterior de filas inválido: gravação bloqueada para preservá-lo."),
         ));
     }
     (*APP).queue_plan.reconcile(&(*APP).downloads);
@@ -235,20 +235,13 @@ unsafe fn queue_ui_update_status() {
     }
     let id = (*APP).scheduler_selected;
     let info = if let Some(q) = (*APP).queue_plan.get(id) {
-        format!(
-            "Fila {}: {} | {} ativo(s) | limite {} | {} pendente(s)",
-            q.name,
-            if q.active { "INICIADA" } else { "PARADA" },
-            queue_running(id),
-            q.concurrency,
-            q.order
+        ui_format("Fila {}: {} | {} ativo(s) | limite {} | {} pendente(s)", &[format!("{}", localized_queue_name(active_language(), &q.name)), format!("{}", if q.active { tr(active_language(), "start") } else { tr(active_language(), "stop") }), format!("{}", queue_running(id)), format!("{}", q.concurrency), format!("{}", q.order
                 .iter()
                 .filter(|&&task| (*APP)
                     .downloads
                     .iter()
                     .any(|d| d.id == task && d.status == Status::Queued))
-                .count()
-        )
+                .count())])
     } else {
         String::new()
     };
@@ -265,7 +258,7 @@ unsafe fn queue_ui_list(selected: u64, selected_task: Option<u64>) {
     for (index, q) in (*APP).queue_plan.queues.iter().enumerate() {
         let text = format!(
             "{}{} ({})",
-            q.name,
+            localized_queue_name(active_language(), &q.name),
             if q.active { " [ON]" } else { "" },
             q.order.len()
         );
@@ -282,7 +275,7 @@ unsafe fn queue_ui_list(selected: u64, selected_task: Option<u64>) {
             let text = if let Some(d) = (*APP).downloads.iter().find(|d| d.id == *id) {
                 format!("{:02}. {} — {}", idx + 1, d.name, status(d))
             } else {
-                format!("{:02}. Tarefa #{}", idx + 1, id)
+                ui_format("{:02}. Tarefa #{}", &[format!("{:02}", idx + 1), format!("{}", id)])
             };
             SendMessageW(tasks, 0x180, 0, wide(&text).as_ptr() as isize);
         }
@@ -325,7 +318,7 @@ unsafe fn queue_ui_show_fields() {
     let defaults = item(h, 632);
     SendMessageW(defaults, 0x14b, 0, 0);
     for q in &(*APP).queue_plan.queues {
-        SendMessageW(defaults, 0x143, 0, wide(&q.name).as_ptr() as isize);
+        SendMessageW(defaults, 0x143, 0, wide(localized_queue_name(active_language(), &q.name)).as_ptr() as isize);
     }
     let index = (*APP)
         .queue_plan
@@ -340,7 +333,7 @@ unsafe fn queue_ui_error(message: &str) {
     MessageBoxW(
         (*APP).scheduler,
         wide(message).as_ptr(),
-        wide("FluxoDM — filas").as_ptr(),
+        wide(ui_text("FluxoDM — filas")).as_ptr(),
         0x30,
     );
 }
@@ -368,7 +361,7 @@ unsafe fn queue_ui_apply() -> bool {
         .get(default_idx.max(0) as usize)
         .map(|q| q.id)
     else {
-        queue_ui_error("Selecione a fila padrão.");
+        queue_ui_error(ui_text("Selecione a fila padrão."));
         return false;
     };
     if name.is_empty()
@@ -379,7 +372,7 @@ unsafe fn queue_ui_apply() -> bool {
         || !std::path::Path::new(&category_folder).is_absolute()
         || !std::path::Path::new(&category_folder).is_dir()
     {
-        queue_ui_error("Revise o nome, os limites (1 a 16), os horários HH:MM e a pasta da categoria. A pasta deve existir.");
+        queue_ui_error(ui_text("Revise o nome, os limites (1 a 16), os horários HH:MM e a pasta da categoria. A pasta deve existir."));
         return false;
     }
     let mut plan = (*APP).queue_plan.clone();
@@ -444,13 +437,13 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
             if queue_ui_apply() {
                 if let Some(new_id) = (*APP)
                     .queue_plan
-                    .add_queue(&format!("Fila {}", (*APP).queue_plan.next_queue_id))
+                    .add_queue(&ui_format("Fila {}", &[format!("{}", (*APP).queue_plan.next_queue_id)]))
                 {
                     (*APP).scheduler_selected = new_id;
                     (*APP).queue_dirty = true;
                     queue_ui_show_fields();
                 } else {
-                    queue_ui_error("Limite de 8 filas atingido.");
+                    queue_ui_error(ui_text("Limite de 8 filas atingido."));
                 }
             }
         }
@@ -458,7 +451,7 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
             if queue_ui_apply() {
                 let id = (*APP).scheduler_selected;
                 if id == 1 {
-                    queue_ui_error("A fila Principal não pode ser excluída.");
+                    queue_ui_error(ui_text("A fila Principal não pode ser excluída."));
                 } else {
                     queue_stop(id);
                     if (*APP).queue_plan.delete_queue(id) {
@@ -472,7 +465,7 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         606 => {
             if queue_ui_apply() {
                 if let Err(e) = queue_save() {
-                    queue_ui_error(&format!("Não foi possível salvar as filas: {e}"));
+                    queue_ui_error(&ui_format("Não foi possível salvar as filas: {e}", &[format!("{}", e)]));
                 } else {
                     queue_ui_show_fields();
                 }
@@ -481,7 +474,7 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         607 => {
             if queue_ui_apply() {
                 if let Err(e) = queue_save() {
-                    queue_ui_error(&format!("Não foi possível salvar: {e}"));
+                    queue_ui_error(&ui_format("Não foi possível salvar: {e}", &[format!("{}", e)]));
                 } else {
                     close_window(h);
                 }
@@ -524,14 +517,14 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
             if queue_ui_apply() {
                 if let Some(d) = selected() {
                     if !d.real || crate::torrent::is_torrent_source(&d.url) || matches!(d.status, Status::Running | Status::Stopping) {
-                        queue_ui_error("Selecione na lista principal um download HTTP/HTTPS que não esteja em execução.");
+                        queue_ui_error(ui_text("Selecione na lista principal um download HTTP/HTTPS que não esteja em execução."));
                     } else if (*APP).queue_plan.assign(d.id, (*APP).scheduler_selected) {
                         (*APP).queue_dirty = true;
                         update_list();
                         queue_ui_list((*APP).scheduler_selected, Some(d.id));
                     }
                 } else {
-                    queue_ui_error("Selecione um download na lista principal.");
+                    queue_ui_error(ui_text("Selecione um download na lista principal."));
                 }
             }
         }
@@ -545,7 +538,7 @@ unsafe fn open_queue_scheduler() {
         return;
     }
     let h = window(
-        "FluxoDM 0.1.1 — Filas, categorias e agendamento",
+        ui_text("FluxoDM 0.1.1 — Filas, categorias e agendamento"),
         1010,
         690,
         (*APP).main,
@@ -554,7 +547,7 @@ unsafe fn open_queue_scheduler() {
     (*APP).scheduler = h;
     (*APP).scheduler_selected = (*APP).queue_plan.default_queue;
     (*APP).scheduler_category = 0;
-    label(h, "Filas de downloads", 600, [18, 14, 210, 25]);
+    label(h, ui_text("Filas de downloads"), 600, [18, 14, 210, 25]);
     ctrl(
         h,
         "LISTBOX",
@@ -563,9 +556,9 @@ unsafe fn open_queue_scheduler() {
         0x00800000 | TABSTOP | 1,
         [18, 43, 196, 333],
     );
-    button(h, "Nova fila", 604, [18, 389, 92, 31]);
-    button(h, "Excluir fila", 605, [118, 389, 96, 31]);
-    label(h, "Arquivos / ordem de prioridade", 625, [18, 430, 208, 24]);
+    button(h, ui_text("Nova fila"), 604, [18, 389, 92, 31]);
+    button(h, ui_text("Excluir fila"), 605, [118, 389, 96, 31]);
+    label(h, ui_text("Arquivos / ordem de prioridade"), 625, [18, 430, 208, 24]);
     ctrl(
         h,
         "LISTBOX",
@@ -574,36 +567,36 @@ unsafe fn open_queue_scheduler() {
         0x00800000 | TABSTOP | 1,
         [18, 458, 196, 123],
     );
-    button(h, "Subir", 627, [18, 590, 92, 30]);
-    button(h, "Descer", 628, [118, 590, 96, 30]);
+    button(h, ui_text("Subir"), 627, [18, 590, 92, 30]);
+    button(h, ui_text("Descer"), 628, [118, 590, 96, 30]);
 
     label(
         h,
-        "Configurações da fila selecionada",
+        ui_text("Configurações da fila selecionada"),
         633,
         [240, 15, 580, 25],
     );
-    label(h, "Nome", 634, [240, 45, 70, 24]);
+    label(h, ui_text("Nome"), 634, [240, 45, 70, 24]);
     edit(h, "", 602, [307, 41, 266, 28]);
-    label(h, "Simultâneos (fila)", 635, [593, 45, 175, 24]);
+    label(h, ui_text("Simultâneos (fila)"), 635, [593, 45, 175, 24]);
     edit(h, "2", 603, [772, 41, 75, 28]);
     checkbox(
         h,
-        "Iniciar esta fila automaticamente ao abrir o FluxoDM",
+        ui_text("Iniciar esta fila automaticamente ao abrir o FluxoDM"),
         610,
         [240, 91, 590, 25],
     );
-    checkbox(h, "Iniciar às (HH:MM)", 611, [240, 133, 275, 24]);
+    checkbox(h, ui_text("Iniciar às (HH:MM)"), 611, [240, 133, 275, 24]);
     edit(h, "00:00", 612, [539, 131, 107, 28]);
-    checkbox(h, "Parar às (HH:MM)", 613, [240, 172, 275, 24]);
+    checkbox(h, ui_text("Parar às (HH:MM)"), 613, [240, 172, 275, 24]);
     edit(h, "00:00", 614, [539, 170, 107, 28]);
     label(
         h,
-        "Dias válidos para o agendamento:",
+        ui_text("Dias válidos para o agendamento:"),
         636,
         [240, 210, 500, 23],
     );
-    for (i, label_text) in ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+    for (i, label_text) in [ui_text("Dom"), ui_text("Seg"), ui_text("Ter"), ui_text("Qua"), ui_text("Qui"), ui_text("Sex"), ui_text("Sáb")]
         .iter()
         .enumerate()
     {
@@ -614,9 +607,9 @@ unsafe fn open_queue_scheduler() {
             [240 + i as i32 * 91, 238, 88, 24],
         );
     }
-    label(h, "Máximo simultâneo global", 637, [240, 284, 280, 24]);
+    label(h, ui_text("Máximo simultâneo global"), 637, [240, 284, 280, 24]);
     edit(h, "3", 622, [508, 281, 73, 28]);
-    label(h, "Fila padrão", 638, [599, 284, 135, 23]);
+    label(h, ui_text("Fila padrão"), 638, [599, 284, 135, 23]);
     let defaults = ctrl(
         h,
         "COMBOBOX",
@@ -629,7 +622,7 @@ unsafe fn open_queue_scheduler() {
 
     label(
         h,
-        "Pastas por categoria (a pasta precisa existir)",
+        ui_text("Pastas por categoria (a pasta precisa existir)"),
         639,
         [240, 332, 660, 24],
     );
@@ -641,23 +634,23 @@ unsafe fn open_queue_scheduler() {
         TABSTOP | 0x200003,
         [240, 363, 210, 230],
     );
-    for cat in CATS {
-        SendMessageW(cats, 0x143, 0, wide(cat).as_ptr() as isize);
+    for i in 0..CATS.len() {
+        SendMessageW(cats, 0x143, 0, wide(category_text(i)).as_ptr() as isize);
     }
     SendMessageW(cats, 0x14e, 0, 0);
     edit(h, "", 624, [462, 363, 450, 29]);
-    label(h,"Novos arquivos sugerem categoria pela extensão; alterar a pasta não move arquivos antigos.",640,[240,400,670,42]);
+    label(h,ui_text("Novos arquivos sugerem categoria pela extensão; alterar a pasta não move arquivos antigos."),640,[240,400,670,42]);
     button(
         h,
-        "Mover download selecionado da lista principal para esta fila",
+        ui_text("Mover download selecionado da lista principal para esta fila"),
         629,
         [240, 452, 605, 32],
     );
     label(h, "", 630, [240, 502, 670, 47]);
-    button(h, "Salvar ajustes", 606, [240, 588, 145, 34]);
-    button(h, "Iniciar fila", 608, [400, 588, 140, 34]);
-    button(h, "Parar fila", 609, [554, 588, 140, 34]);
-    button(h, "Fechar", 607, [765, 588, 146, 34]);
+    button(h, ui_text("Salvar ajustes"), 606, [240, 588, 145, 34]);
+    button(h, ui_text("Iniciar fila"), 608, [400, 588, 140, 34]);
+    button(h, ui_text("Parar fila"), 609, [554, 588, 140, 34]);
+    button(h, ui_text("Fechar"), 607, [765, 588, 146, 34]);
     queue_ui_show_fields();
     theme();
     ShowWindow(h, 5);

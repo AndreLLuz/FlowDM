@@ -22,11 +22,11 @@ pub struct Download {
     pub category: usize,
     pub description: String,
     pub total: u64,
-    pub parts: [u64; 8],
-    pub segment_lengths: [u64; 8],
+    pub parts: [u64; 20],
+    pub segment_lengths: [u64; 20],
     pub status: Status,
     pub limit: Option<u64>,
-    /// Requested HTTP connections for a new transfer (1, 2, 4 or 8). Stored in catalog v2.
+    /// Requested HTTP connections for a new transfer (1 to 20). Stored in catalog v2.
     pub connections: u8,
 }
 impl Download {
@@ -45,8 +45,14 @@ impl Download {
             category: 0,
             description: "Dados simulados — nenhum arquivo será baixado".into(),
             total,
-            parts: std::array::from_fn(|i| ((total / 8) as f64 * (0.42 + i as f64 * 0.025)) as u64),
-            segment_lengths: [0; 8],
+            parts: std::array::from_fn(|i| {
+                if i < 8 {
+                    ((total / 8) as f64 * (0.42 + i as f64 * 0.025)) as u64
+                } else {
+                    0
+                }
+            }),
+            segment_lengths: [0; 20],
             status: Status::Paused,
             limit: None,
             connections: 8,
@@ -55,6 +61,9 @@ impl Download {
     pub fn bound(&self, i: usize) -> u64 {
         if self.real {
             return self.segment_lengths[i];
+        }
+        if i >= 8 {
+            return 0;
         }
         self.total / 8 + if i == 7 { self.total % 8 } else { 0 }
     }
