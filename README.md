@@ -1,18 +1,43 @@
-# FluxoDM 0.1.1 — versão experimental
+<div align="center">
 
-Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
+# FluxoDM
 
-## Prévia visual
+**Gerenciador de downloads experimental para Windows 10 e 11 (x64), feito em Rust + Win32.**
 
-A interface abaixo mostra a janela principal e os fluxos de download HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas e agendamentos.
+Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
 
-| Janela principal | Adicionar download HTTP/HTTPS |
+![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
+![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
+![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.1-39%20idiomas-7556D8)
+
+[Baixar a prévia 0.1.1](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.1) · [Código-fonte](https://github.com/AndreLLuz/FluxoDM) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
+
+</div>
+
+---
+
+## Recursos
+
+- **HTTP/HTTPS:** downloads segmentados, pausa e retomada; de 1 a 20 conexões por arquivo, conforme o servidor permitir.
+- **Magnet/Torrent:** tarefas BitTorrent em janela própria.
+- **Filas e agendamento:** organize tarefas e programe horários locais.
+- **Extensão para navegador:** integração experimental com Brave, Chrome e Edge.
+- **Idiomas:** a prévia 0.1.1 inclui 39 catálogos. A revisão linguística humana ainda está pendente.
+
+## Prévia visual da versão 0.1.1
+
+| Janela principal e ícones | Adicionar download HTTP/HTTPS |
 |---|---|
-| ![Janela principal do FluxoDM 0.1.1, com barra de ferramentas e categorias](docs/images/showcase-v011/pt-BR-main.png) | ![Janela para adicionar um download HTTP ou HTTPS e escolher categoria e fila](docs/images/showcase-v011/pt-BR-add.png) |
+| ![Janela principal do FluxoDM 0.1.1 com barra de ferramentas e categorias](docs/images/showcase-v011/pt-BR-main.png) | ![Janela de inclusão de download com categoria, fila e conexões](docs/images/showcase-v011/pt-BR-add.png) |
 
 | Torrent / Magnet | Filas e agendamento |
 |---|---|
 | ![Janela de tarefas Torrent e Magnet](docs/images/showcase-v011/pt-BR-magnet.png) | ![Gerenciador de filas, categorias e agendamento](docs/images/showcase-v011/pt-BR-schedule.png) |
+
+## Código e compilação
+
+A branch principal acompanha a versão experimental 0.1.1. Consulte as notas e os pacotes na página de Releases.
 
 ## Executar
 
