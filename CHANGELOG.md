@@ -249,3 +249,10 @@ Limitação importante: encerramento forçado, queda de energia ou falha antes d
 - Build Release concluído em target/language-en-v011-final/release/fluxodm.exe. Teste visual confirmou troca imediata para English e persistência após reabrir.
 - Pendência conhecida: algumas janelas secundárias e mensagens de erro ainda contêm textos em português. English está funcional na interface principal e menus, mas não deve ser considerado tradução integral de todos os diálogos. Não criar Release pública; a conclusão da tradução integral permanece pendente.
 - Nenhum push foi realizado nesta etapa, pois a tradução integral ainda precisa ser concluída.
+
+## Backup GitHub da etapa 0.1.1 — 15/12/2026
+
+- A pedido do usuário, o estado experimental foi enviado para a branch work/ui-refinement-0.1.1 do repositório privado AndreLLuz/FluxDM.
+- Commit enviado: be8dc47 — Refina interface 0.1.1 e corrige idioma English.
+- A branch main e a referência v0.1.0 permaneceram intactas. Nenhum GitHub Release foi criado.
+- Um tag local antigo v1.0.0 foi enviado automaticamente pela configuração de push-follow-tags; como era um marco experimental com rótulo incompatível, foi removido imediatamente do remoto e local. Permanecem os tags v0.0.3 e v0.1.0.

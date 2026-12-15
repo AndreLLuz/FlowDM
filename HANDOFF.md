@@ -207,3 +207,11 @@ Novo `src/ui_settings.rs` salva `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat` com
 - Pendência obrigatória antes de chamar a tradução integral de concluída: localizar e traduzir os textos dos diálogos secundários (Adicionar/confirmar download, progresso/conclusão, Opções, Agendar/filas, Torrent/Magnet, mensagens de erro e janelas auxiliares), e validar cada um em English. Não habilitar outros idiomas até revisão completa de cada catálogo.
 - Validação executada: cargo fmt --check, cargo check --locked --offline, cargo test --locked --offline: 69 testes do app + 27 fetch + 4 host aprovados; 2 testes Torrent ignorados no fluxo padrão por dependerem da fixture. Build Release: target/language-en-v011-final/release/fluxodm.exe. Dois avisos dead_code preexistentes em engine.rs e transport_segmented.rs.
 - Próximo passo: concluir a internacionalização dos diálogos secundários, acrescentar testes de catálogo para as novas chaves, validar a troca e a persistência novamente, atualizar README/CHANGELOG/HANDOFF e então realizar o push da branch de trabalho após a validação final solicitada pelo usuário.
+
+## Backup GitHub concluído — 15/12/2026
+
+- O usuário autorizou o envio do estado 0.1.1 após os testes. A branch work/ui-refinement-0.1.1 foi enviada para origin no repositório privado AndreLLuz/FluxDM.
+- Commit publicado na branch de trabalho: be8dc47 — Refina interface 0.1.1 e corrige idioma English.
+- A branch main permanece sem alterações e continua apontando para o baseline 0.1.0. Não foi criado GitHub Release.
+- O push automático também enviou um tag local antigo v1.0.0. Esse tag foi removido do remoto e da cópia local logo em seguida, para não apresentar a etapa experimental como versão 1.0.0. Os tags v0.0.3 e v0.1.0 continuam no remoto.
+- O estado remoto é um backup de desenvolvimento, não uma versão pronta para distribuição. A tradução de diálogos secundários ainda precisa ser concluída antes de considerar o idioma English integralmente pronto.
