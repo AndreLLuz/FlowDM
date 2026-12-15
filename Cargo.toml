@@ -1,6 +1,6 @@
 [package]
 name = "fluxodm"
-version = "0.0.8"
+version = "0.0.9"
 edition = "2021"
 description = "Experimental independent Windows HTTP/HTTPS and BitTorrent download manager"
 

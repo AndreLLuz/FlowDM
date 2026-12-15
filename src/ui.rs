@@ -61,8 +61,12 @@ struct App {
     options: Hwnd,
     scheduler: Hwnd,
     torrent_window: Hwnd,
-    torrent_worker: Option<crate::torrent::Worker>,
-    torrent_file_count: usize,
+    torrent_jobs: HashMap<u64, TorrentJob>,
+    torrent_focus: Option<u64>,
+    torrent_displayed_id: Option<u64>,
+    torrent_dirty: bool,
+    torrent_blocked: bool,
+    torrent_error: Option<String>,
     list: Hwnd,
     tree: Hwnd,
     connections: Hwnd,
@@ -555,7 +559,11 @@ unsafe fn update_list() {
         };
         let vals = [
             d.name.clone(),
-            (*APP).queue_plan.queue_name(d.id).into(),
+            if torrent_source(&d.url) {
+                "BitTorrent".into()
+            } else {
+                (*APP).queue_plan.queue_name(d.id).into()
+            },
             if d.total_known {
                 size(d.total)
             } else {
@@ -564,7 +572,9 @@ unsafe fn update_list() {
             status(&d),
             remaining,
             rate,
-            if d.real {
+            if torrent_source(&d.url) {
+                "BitTorrent".into()
+            } else if d.real {
                 "Sessão atual".into()
             } else {
                 "Demonstração".into()
@@ -578,7 +588,7 @@ unsafe fn update_list() {
     }
 }
 unsafe fn create_main() {
-    let h = window("FluxoDM v0.0.8 - Captura", 1160, 720, null_mut(), true);
+    let h = window("FluxoDM v0.0.9 - Torrent", 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -648,6 +658,10 @@ unsafe fn open_progress() {
     }
     (*APP).active = (*APP).selection;
     if selected().is_none() {
+        return;
+    }
+    if selected().is_some_and(|d| torrent_source(&d.url)) {
+        torrent_show_entry(selected().unwrap().id);
         return;
     }
     if selected().unwrap().status == Status::Complete {
@@ -1590,7 +1604,9 @@ unsafe fn context_menu() {
         (
             "Mover para fila",
             146,
-            !d.real || matches!(d.status, Status::Running | Status::Stopping),
+            !d.real
+                || torrent_source(&d.url)
+                || matches!(d.status, Status::Running | Status::Stopping),
         ),
         ("Propriedades", 120, false),
     ] {
@@ -1606,7 +1622,10 @@ unsafe fn context_menu() {
 }
 unsafe fn command(h: Hwnd, id: i32, code: u32) {
     match id {
-        150 => open_torrent(),
+        150 => {
+            torrent_new_view();
+            open_torrent();
+        }
         600..=640 => {
             if queue_ui_commands(id, code) {
                 return;
@@ -1626,6 +1645,16 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 vec![(*APP).selection]
             };
             for idx in indices {
+                if let Some(d) = (&(*APP).downloads).get(idx) {
+                    if torrent_source(&d.url) {
+                        if id == 101 {
+                            torrent_resume_id(d.id);
+                        } else {
+                            torrent_pause_id(d.id);
+                        }
+                        continue;
+                    }
+                }
                 if id == 101 {
                     start_real(idx);
                 } else {
@@ -1657,7 +1686,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 {
                     return;
                 }
-                if (*APP).jobs.get(&d.id).is_some_and(|j| j.worker.is_some()) {
+                if torrent_source(&d.url) {
+                    torrent_remove_id(d.id);
+                } else if (*APP).jobs.get(&d.id).is_some_and(|j| j.worker.is_some()) {
                     stop_real((*APP).selection, true);
                     MessageBoxW(h, wide("Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.").as_ptr(), wide("FluxoDM").as_ptr(), 0x40);
                 } else {
@@ -1674,6 +1705,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         105 => {
+            torrent_remove_completed();
             close_window((*APP).progress);
             close_window((*APP).complete);
             let ids: Vec<_> = (*APP)
@@ -1682,7 +1714,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 .filter(|d| d.status == Status::Complete)
                 .map(|d| d.id)
                 .collect();
-            (*APP).downloads.retain(|d| d.status != Status::Complete);
+            (*APP)
+                .downloads
+                .retain(|d| d.status != Status::Complete || torrent_source(&d.url));
             for id in ids {
                 (*APP).jobs.remove(&id);
                 (*APP).queue_plan.remove(id);
@@ -1700,7 +1734,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         120 => open_progress(),
         130 => {
-            MessageBoxW(h,wide("FluxoDM v0.0.8\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents pendentes.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
+            MessageBoxW(h,wide("FluxoDM v0.0.9\nDownloads HTTP/HTTPS segmentados, recuperação, filas com limites, categorias e agendamento local.\nAté 8 conexões por arquivo e validação de ETag forte para retomada.\nTorrent/Magnet experimental. Integração opcional Brave/Chrome/Edge por Native Messaging. Múltiplos torrents e Magnet integrados na lista principal, com sessões independentes e retomada manual.").as_ptr(),wide("Sobre FluxoDM").as_ptr(),0x40);
         }
         199 => request_shutdown(),
         200..=202 => {
@@ -2035,6 +2069,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 let previous = progress_selected().map(|d| d.status);
                 poll_real();
                 poll_torrent();
+                if (*APP).shine % 20 == 0 && (*APP).torrent_dirty && !(*APP).closing {
+                    if let Err(e) = torrent_save() {
+                        set_text(item(h, 13), &format!("Falha ao salvar torrents: {e}"));
+                    }
+                }
                 if (*APP).shine % 20 == 0 {
                     queue_tick();
                 }
@@ -2050,7 +2089,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 if (*APP).closing
                     && (*APP).jobs.values().all(|j| j.worker.is_none())
-                    && (*APP).torrent_worker.is_none()
+                    && (*APP).torrent_jobs.values().all(|j| j.worker.is_none())
                 {
                     finish_persisted_shutdown(h);
                     return 0;
@@ -2114,6 +2153,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).torrent_window {
                 (*APP).torrent_window = null_mut();
+                (*APP).torrent_displayed_id = None;
             }
             if h == (*APP).scheduler {
                 (*APP).scheduler = null_mut();
@@ -2142,8 +2182,12 @@ pub fn run() {
             options: null_mut(),
             scheduler: null_mut(),
             torrent_window: null_mut(),
-            torrent_worker: None,
-            torrent_file_count: 0,
+            torrent_jobs: HashMap::new(),
+            torrent_focus: None,
+            torrent_displayed_id: None,
+            torrent_dirty: false,
+            torrent_blocked: false,
+            torrent_error: None,
             list: null_mut(),
             tree: null_mut(),
             connections: null_mut(),
@@ -2207,6 +2251,7 @@ pub fn run() {
         }
         load_persisted_downloads();
         queue_load();
+        torrent_load();
         create_main();
         update_controls();
         if let Some(error) = &(*APP).persistence_error {
@@ -2215,6 +2260,15 @@ pub fn run() {
                 (*APP).main,
                 wide(&message).as_ptr(),
                 wide("FluxoDM — histórico inválido").as_ptr(),
+                0x30,
+            );
+        }
+        if let Some(error) = &(*APP).torrent_error {
+            let message=format!("Historico Torrent invalido: {error}\\nO arquivo foi preservado; gravacao automatica bloqueada.");
+            MessageBoxW(
+                (*APP).main,
+                wide(&message).as_ptr(),
+                wide("FluxoDM - Torrent").as_ptr(),
                 0x30,
             );
         }
@@ -2283,6 +2337,7 @@ pub fn run() {
             }
             let dialogs = [
                 (*APP).confirm,
+                (*APP).torrent_window,
                 (*APP).progress,
                 (*APP).complete,
                 (*APP).options,
@@ -2629,6 +2684,7 @@ unsafe fn start_real(idx: usize) {
         return;
     };
     if !d.real
+        || torrent_source(&d.url)
         || matches!(
             d.status,
             Status::Running | Status::Stopping | Status::Complete
@@ -2709,6 +2765,14 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
     let Some(d) = (&mut (*APP).downloads).get_mut(idx) else {
         return;
     };
+    if torrent_source(&d.url) {
+        if cancel {
+            torrent_remove_id(d.id);
+        } else {
+            torrent_pause_id(d.id);
+        }
+        return;
+    }
     if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
         if cancel {
             worker.control.cancel();
@@ -2846,8 +2910,10 @@ unsafe fn poll_real() {
 }
 unsafe fn request_shutdown() {
     (*APP).closing = true;
-    if let Some(worker) = &(*APP).torrent_worker {
-        worker.stop();
+    for job in (*APP).torrent_jobs.values() {
+        if let Some(worker) = &job.worker {
+            worker.stop();
+        }
     }
     for i in 0..(*APP).downloads.len() {
         stop_real(i, false);
@@ -2858,7 +2924,9 @@ unsafe fn request_shutdown() {
         item((*APP).main, 13),
         "Aguardando operações de rede terminarem; arquivos parciais serão preservados.",
     );
-    if (*APP).jobs.values().all(|j| j.worker.is_none()) && (*APP).torrent_worker.is_none() {
+    if (*APP).jobs.values().all(|j| j.worker.is_none())
+        && (*APP).torrent_jobs.values().all(|j| j.worker.is_none())
+    {
         finish_persisted_shutdown((*APP).main);
     }
 }

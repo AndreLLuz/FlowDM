@@ -93,7 +93,7 @@ fn decode_status(code: u8) -> io::Result<Status> {
     })
 }
 fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
-    let items: Vec<_> = downloads.iter().filter(|d| d.real).collect();
+    let items: Vec<_> = downloads.iter().filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url)).collect();
     if items.len() > CATALOG_MAX_ITEMS {
         return Err(invalid_catalog("Muitas tarefas no histórico."));
     }
@@ -309,7 +309,7 @@ unsafe fn save_persisted_downloads() -> io::Result<()> {
     }
     let downloads = &(*APP).downloads;
     // Capture completed/paused HTTP transfers only when workers are stopped.
-    for d in downloads.iter().filter(|d| d.real) {
+    for d in downloads.iter().filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url)) {
         let dest = Path::new(&d.destination);
         if d.status == Status::Complete {
             crate::transport::remove_recovery(dest)?;
@@ -399,10 +399,11 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
     KillTimer(window, 1);
     let history_error = save_persisted_downloads().err();
     let queues_error = queue_save().err();
-    if history_error.is_some() || queues_error.is_some() {
+    let torrents_error = torrent_save().err();
+    if history_error.is_some() || queues_error.is_some() || torrents_error.is_some() {
         let message = format!(
-            "Não foi possível salvar completamente a sessão. Histórico: {:?}; filas: {:?}.\nOs arquivos parciais existentes foram preservados.",
-            history_error, queues_error
+            "Não foi possível salvar completamente a sessão. Histórico: {:?}; filas: {:?}; torrents: {:?}.\nOs arquivos parciais existentes foram preservados.",
+            history_error, queues_error, torrents_error
         );
         MessageBoxW(
             window,

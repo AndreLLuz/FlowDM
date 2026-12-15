@@ -1,0 +1,260 @@
+//! Durable torrent task index independent from HTTP catalog.
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+const MAGIC: &[u8; 8] = b"FLUXTO09";
+const MAX: usize = 2 * 1024 * 1024;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: u64,
+    pub source: String,
+    pub destination: PathBuf,
+    pub files: Vec<usize>,
+    pub down: u32,
+    pub up: u32,
+    pub status: String,
+    pub progress: u64,
+    pub total: u64,
+}
+fn invalid(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+fn validate(e: &Entry) -> io::Result<()> {
+    if e.id == 0
+        || e.source.is_empty()
+        || e.source.len() > 8192
+        || e.source.chars().any(char::is_control)
+        || e.destination.to_string_lossy().len() > 32768
+        || !e.destination.is_absolute()
+        || e.destination.file_name().is_none()
+        || e.files.len() > 10000
+        || !["pending", "paused", "running", "complete", "error"].contains(&e.status.as_str())
+        || e.total > 0 && e.progress > e.total
+    {
+        return Err(invalid("Registro de torrent invalido"));
+    }
+    if e.source.starts_with("magnet:") {
+        if librqbit::Magnet::parse(&e.source)
+            .ok()
+            .and_then(|magnet| magnet.as_id20())
+            .is_none()
+        {
+            return Err(invalid("Magnet invalido"));
+        }
+    } else if !Path::new(&e.source).is_absolute()
+        || !Path::new(&e.source)
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("torrent"))
+    {
+        return Err(invalid("Origem torrent invalida"));
+    }
+    if e.files.iter().any(|&n| n >= 10000) {
+        return Err(invalid("Indice de arquivo invalido"));
+    }
+    let mut unique = HashSet::new();
+    if !e.files.iter().all(|n| unique.insert(*n)) {
+        return Err(invalid("Arquivo repetido"));
+    }
+    Ok(())
+}
+pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
+    if entries.len() > 200 {
+        return Err(invalid("Muitos torrents"));
+    }
+    let mut ids = HashSet::new();
+    let mut destinations = HashSet::new();
+    let mut values = Vec::new();
+    for e in entries {
+        validate(e)?;
+        if !ids.insert(e.id) || !destinations.insert(e.destination.to_string_lossy().to_lowercase())
+        {
+            return Err(invalid("ID ou destino repetido"));
+        }
+        values.push(
+            json!({"id":e.id,"source":e.source,"destination":e.destination.to_string_lossy(),
+     "files":e.files,"down":e.down,"up":e.up,"status":e.status,
+     "progress":e.progress,"total":e.total}),
+        );
+    }
+    let data = serde_json::to_vec(&values).map_err(io::Error::other)?;
+    if data.len() > MAX - 48 {
+        return Err(invalid("Historico grande demais"));
+    }
+    let hash = ring::digest::digest(&ring::digest::SHA256, &data);
+    let mut out = MAGIC.to_vec();
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(hash.as_ref());
+    out.extend_from_slice(&data);
+    Ok(out)
+}
+pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
+    if input.len() < 44 || input.len() > MAX || &input[..8] != MAGIC {
+        return Err(invalid("Cabecalho de historico invalido"));
+    }
+    let len = u32::from_le_bytes(input[8..12].try_into().unwrap()) as usize;
+    if len + 44 != input.len() {
+        return Err(invalid("Tamanho de historico invalido"));
+    }
+    let body = &input[44..];
+    let hash = ring::digest::digest(&ring::digest::SHA256, body);
+    if &input[12..44] != hash.as_ref() {
+        return Err(invalid("Checksum invalido"));
+    }
+    let v: Value = serde_json::from_slice(body)?;
+    let list = v
+        .as_array()
+        .ok_or_else(|| invalid("Historico nao e lista"))?;
+    if list.len() > 200 {
+        return Err(invalid("Muitos torrents"));
+    }
+    let mut entries = Vec::new();
+    for row in list {
+        let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
+        if map.len() != 9 {
+            return Err(invalid("Campos inesperados"));
+        }
+        let str_field = |key: &str| -> io::Result<String> {
+            map.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("Campo textual ausente"))
+        };
+        let number = |key: &str| -> io::Result<u64> {
+            map.get(key)
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("Campo numerico ausente"))
+        };
+        let indices = map
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or_else(|| invalid("Arquivos invalidos"))?;
+        let mut files = Vec::new();
+        for i in indices {
+            files.push(
+                usize::try_from(i.as_u64().ok_or_else(|| invalid("Indice invalido"))?)
+                    .map_err(|_| invalid("Indice grande demais"))?,
+            )
+        }
+        let down = u32::try_from(number("down")?).map_err(|_| invalid("Limite invalido"))?;
+        let up = u32::try_from(number("up")?).map_err(|_| invalid("Limite invalido"))?;
+        let row = Entry {
+            id: number("id")?,
+            source: str_field("source")?,
+            destination: PathBuf::from(str_field("destination")?),
+            files,
+            down,
+            up,
+            status: str_field("status")?,
+            progress: number("progress")?,
+            total: number("total")?,
+        };
+        validate(&row)?;
+        entries.push(row);
+    }
+    // Re-run uniqueness and consistency checks.
+    if encode(&entries)?.len() != input.len() {
+        return Err(invalid("Historico inconsistente"));
+    }
+    Ok(entries)
+}
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join("torrents-v1.dat")
+}
+pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
+    let p = path(dir);
+    if fs::metadata(&p)?.len() as usize > MAX {
+        return Err(invalid("Historico muito grande"));
+    }
+    let file = fs::File::open(p)?;
+    let mut bytes = Vec::new();
+    file.take((MAX + 1) as u64).read_to_end(&mut bytes)?;
+    decode(&bytes)
+}
+pub fn save(dir: &Path, entries: &[Entry]) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let data = encode(entries)?;
+    let tmp = dir.join("torrents-v1.dat.new");
+    let target = path(dir);
+    {
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&tmp)?;
+        f.write_all(&data)?;
+        f.sync_all()?
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+        }
+        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1 | 0x8) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(tmp, target)?;
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn example() -> Entry {
+        Entry {
+            id: 8,
+            source: "C:\\test\\sample.torrent".into(),
+            destination: PathBuf::from("C:\\downloads\\safe"),
+            files: vec![0, 2],
+            down: 0,
+            up: 262144,
+            status: "paused".into(),
+            progress: 7,
+            total: 100,
+        }
+    }
+    #[test]
+    fn roundtrip_checksum_and_duplicates() {
+        let a = example();
+        let data = encode(&[a.clone()]).unwrap();
+        assert_eq!(decode(&data).unwrap(), vec![a.clone()]);
+        let mut changed = data.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(decode(&changed).is_err());
+        assert!(decode(&data[..data.len() - 1]).is_err());
+        assert!(encode(&[a.clone(), a]).is_err());
+    }
+    #[test]
+    fn invalid_entries_are_rejected() {
+        let mut a = example();
+        a.source = "https://example.com".into();
+        assert!(encode(&[a.clone()]).is_err());
+        a = example();
+        a.files = vec![0, 0];
+        assert!(encode(&[a]).is_err());
+        a = example();
+        a.destination = PathBuf::from("relative");
+        assert!(encode(&[a]).is_err());
+        a = example();
+        a.progress = 101;
+        assert!(encode(&[a]).is_err());
+    }
+    #[test]
+    fn unknown_json_fields_fail_closed() {
+        let mut a = example();
+        a.total = 0;
+        let mut b = encode(&[a]).unwrap();
+        let _ = b.pop();
+        assert!(decode(&b).is_err());
+    }
+}

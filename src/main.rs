@@ -8,6 +8,7 @@ mod engine;
 mod model;
 mod queues;
 mod torrent;
+mod torrent_registry;
 mod transport;
 #[cfg(windows)]
 mod ui;

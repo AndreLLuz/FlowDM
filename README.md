@@ -1,4 +1,4 @@
-﻿# FluxoDM 0.0.8 — versão experimental
+﻿# FluxoDM 0.0.9 — versão experimental
 
 Gerenciador de downloads independente em **Rust + Win32** para Windows 10/11. O IDM é utilizado como referência de experiência de uso, mas o FluxoDM tem implementação e recursos visuais próprios.
 
@@ -54,19 +54,21 @@ O agendador permite definir **horário de início, horário de parada e dias da 
 
 As configurações e atribuições de filas, prioridades, agendas e pastas são salvas em `%LOCALAPPDATA%\FluxoDM-Chat\queues-v1.dat`, independentemente do catálogo de downloads `downloads-v1.dat`. As gravações usam checksum SHA-256 e substituição atômica. Um arquivo de filas corrompido é preservado: o programa avisa e bloqueia a sobrescrita automática, em vez de apagar os dados. Após migração da 0.0.5, downloads históricos sem atribuição explícita são organizados na fila padrão.
 
-**Limites desta etapa:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas funcionam com downloads HTTP/HTTPS; o BitTorrent ainda permanece isolado no painel experimental. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. O número de conexões por arquivo continua fixo nesta etapa.
+**Limites da 0.0.6, preservados:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas continuam funcionando exclusivamente com HTTP/HTTPS; na 0.0.9 os torrents aparecem na lista principal, mas mantêm sessões e comandos independentes do agendador HTTP. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. O número de conexões por arquivo continua fixo nesta etapa.
 
 ## Torrent / Magnet (experimental)
 
-O botão **Magnet**, ao lado de Adicionar, abre a janela experimental. Informe um link `magnet:?` ou caminho absoluto de arquivo `.torrent` local (até 16 MiB). Escolha uma **nova subpasta** de destino, leia os metadados, selecione arquivos e inicie. A janela permite pausar, continuar e definir limites de download/upload.
+**Novidade 0.0.9:** o botão **Magnet** abre a janela de tarefas BitTorrent. Informe um link `magnet:?` ou o caminho absoluto de um arquivo `.torrent` local (até 16 MiB). Escolha uma **nova subpasta vazia** para cada tarefa, clique em **Ler metadados**, selecione os arquivos e clique em **Iniciar selecionados**. Para adicionar outro torrent simultaneamente, clique em **Nova tarefa** e repita. Cada tarefa aparece na **lista principal**, com progresso, velocidade, status, categoria Torrents e controles de iniciar/pausar/continuar; o botão de progresso abre seus detalhes.
 
-O BitTorrent compartilha peças com peers durante o download; ao concluir, interrompe o envio. A implementação usa `librqbit` com TLS Rust e tem validações de nome de arquivo/destino, sem sobrescrever caminhos existentes.
+Cada torrent possui sua própria sessão `librqbit`, com seleção de arquivos e limites de download e upload independentes. As transferências compartilham peças com peers durante o download e interrompem o envio ao concluir. Os torrents **não consomem vagas das filas HTTP** nem são iniciados pelo agendador HTTP. Os botões de exclusão removem o registro da lista, após confirmar, **sem apagar os arquivos baixados**, e os concluídos podem ser removidos da lista.
 
-**Limitações torrent:** apenas **um torrent por vez**; janela separada da lista principal; sem histórico persistente ou recuperação de sessão. O suporte a magnet depende de conectividade, peers e disponibilização dos metadados. Testes com fixture local estão em `src/bin/fluxodm-torrent-fixture.rs`.
+A versão 0.0.9 salva automaticamente os registros em `%LOCALAPPDATA%\FluxoDM-Chat\torrents-v1.dat` com checksum SHA-256 e substituição atômica, separadamente do histórico HTTP. Ao reabrir o programa, as tarefas anteriores são restauradas **sem downloads automáticos**; use **Continuar** na tarefa desejada. Uma retomada em pasta já existente só é permitida quando o diretório contém o marcador `.fluxodm-torrent-v009`, vinculado à origem e (no caso de `.torrent`) ao conteúdo dos metadados. O programa valida o marcador, rejeita links simbólicos/reparse points na árvore e o `librqbit` revalida as peças existentes antes de completar a transferência. Se a origem ou a pasta tiverem sido alteradas, a retomada é bloqueada para não sobrescrever conteúdo desconhecido.
+
+**Limitações reais:** integração experimental; torrent/magnet exige peers, rastreadores e conectividade, e a obtenção de metadados pode não funcionar em redes restritivas. O estado de sessão é restaurado, mas a verificação das peças exige acesso à origem; não há retomada transparente de downloads interrompidos à força sem checkpoint seguro. Até 100 tarefas torrent podem ser cadastradas por sessão da interface (o histórico validado limita 200 registros); o agendamento e a prioridade automáticos continuam aplicados apenas aos arquivos HTTP/HTTPS. Testes locais de dois torrents simultâneos, pausa/fechamento, restauração, retomada e SHA-256 estão em `docs/testes/v0.0.9.md` e na fixture `src/bin/fluxodm-torrent-fixture.rs`.
 
 ## Interface
 
-Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração manual com navegadores (0.0.7) foi validada em perfis isolados; captura automática e opções avançadas continuam pendentes.
+Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração com navegadores da 0.0.7–0.0.8 foi validada em perfis isolados; a observação opcional de downloads e a descoberta manual de mídia direta funcionam, mas a interceptação/substituição automática de transferências continua fora do escopo.
 
 **Ícone do programa:** o logotipo 3D enviado pelo usuário foi convertido para `assets/fluxodm.ico` (16, 24, 32, 48, 64, 128 e 256 px) e incorporado ao executável pelo `build.rs` com o compilador de recursos do Windows SDK. Foi visualmente conferido no Windows, na barra de título e na barra de tarefas.
 
@@ -191,4 +193,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-NativeHost
 
 **Atenção:** o ID acima foi obtido de **perfis isolados de teste**; instalações individuais em perfis reais podem ter outro ID. As chaves HKCU autorizadas para a versão anterior ainda apontam para o manifesto **0.0.7**. Não foi feita migração automática para a 0.0.8. O script `Register-NativeHost-v008.ps1` é intencionalmente somente consulta por padrão e recusa substituir um registro existente diferente sem `-Force`. Alteração de HKCU exige autorização explícita adicional. Não copie apenas um dos dois executáveis para substituir o host instalado.
 
-A versão 0.0.8 é um **protótipo experimental**. O motor HTTP continua sem redirecionamentos 3xx, cookies/autenticação e Content-Disposition; mídias HLS/DASH ou DRM continuam fora do escopo. A futura versão **0.0.9** (múltiplos torrents integrados) aguarda aprovação específica antes de ser iniciada.
+A versão 0.0.8 é um **protótipo experimental**. O motor HTTP continua sem redirecionamentos 3xx, cookies/autenticação e Content-Disposition; mídias HLS/DASH ou DRM continuam fora do escopo. O trabalho da versão **0.0.9** (múltiplos torrents integrados) foi realizado em etapa posterior e está documentado abaixo.
+
+## 0.0.9 — Múltiplos Torrent/Magnet e retomada independente
+
+**Executável de testes:** `C:\Users\AndreLL\Documents\FluxoDM-Chat\target\release-v009\release\fluxodm.exe`. As versões 0.0.7 e 0.0.8 permanecem em suas pastas de build anteriores; não foram substituídas.
+
+Para baixar vários torrents, abra **Magnet**, informe um arquivo `.torrent` absoluto ou link `magnet:?`, escolha uma pasta de destino **nova e separada** e clique em **Ler metadados**. Quando os arquivos aparecerem, selecione os desejados e clique em **Iniciar selecionados**. Para adicionar outro, clique em **Nova tarefa**. Cada torrent aparece na lista principal, e você pode selecioná-lo para pausar, continuar ou abrir seus detalhes. Os limites de download/upload de cada torrent são independentes.
+
+Para retomar um torrent após fechar/reabrir o FluxoDM, selecione a tarefa restaurada na lista principal e clique em **Continuar**. Nenhum torrent inicia automaticamente ao abrir o programa. A pasta original e o arquivo `.torrent` (ou link magnet) devem continuar disponíveis e associados ao marcador criado pelo FluxoDM, para evitar misturar arquivos de torrents distintos. A retomada usa revalidação das peças pelo motor `librqbit`. Para excluir uma tarefa, use **Excluir** e confirme; somente o registro é retirado, **os arquivos físicos não são apagados**.
+
+Os torrents agora compartilham a tabela de downloads, mas **não participam das filas, limites globais ou horários automáticos de HTTP/HTTPS**, pois possuem seu próprio mecanismo de transferência. O histórico Torrent fica em `%LOCALAPPDATA%\FluxoDM-Chat\torrents-v1.dat`, com verificação SHA-256, gravado de forma atômica. Se estiver corrompido, o aplicativo preserva o original e bloqueia substituição automática. O download BitTorrent pode enviar pedaços a outros peers enquanto baixa; ao concluir, encerra o compartilhamento.
+
+Testes integrados da 0.0.9: dois torrents reais simultâneos em loopback, seleção de dois arquivos por tarefa, pausa, fechamento normal, reabertura da interface, retomada e conferência SHA-256 de **quatro arquivos** concluídos. Regressões HTTP, fila, agendamento, Native Messaging e extensão em Brave/Chrome/Edge também foram aprovadas. O teste Win32 confirmou que **Não** preserva a tarefa Torrent, e **Sim** exclui somente o registro (sem apagar arquivos físicos), mantendo a exclusão após reiniciar. Os detalhes estão em `docs/testes/v0.0.9.md`.
+
+```powershell
+Set-Location 'C:\Users\AndreLL\Documents\FluxoDM-Chat'
+cargo fmt --check
+cargo check --locked --offline
+cargo test --locked --offline
+cargo build --release --locked --offline --target-dir target\release-v009
+node docs/testes/check-extension-v009.cjs
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File docs/testes/check-torrent-gui-v009.ps1
+```
+
+**Segurança e distribuição:** Esta é uma versão experimental; testes com torrents externos, redes restritivas, sistemas Windows diferentes e auditoria de dependências ainda são necessários para uma versão pública estável. Não houve registro de protocolo Magnet, mudanças no Windows Defender/firewall, push GitHub ou Release público. O Native Messaging registrado anteriormente no HKCU de Brave, Chrome e Edge continua apontando para a **0.0.7**; a preparação do manifesto 0.0.9 não altera o Registro. Para usar a versão 0.0.9 com extensão em perfis pessoais, será preciso aprovar uma migração posterior e conferir os IDs das extensões.
+
+A próxima etapa prevista no roadmap é **0.1.0**, com opções avançadas, ajustes finos da interface e escolha manual do número de conexões HTTP/HTTPS; **nada disso foi iniciado** sem nova autorização.

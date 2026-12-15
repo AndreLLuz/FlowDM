@@ -111,7 +111,7 @@ unsafe fn queue_running(queue_id: u64) -> usize {
         .downloads
         .iter()
         .filter(|d| {
-            d.real
+            d.real && !crate::torrent::is_torrent_source(&d.url)
                 && (*APP).queue_plan.queue_for(d.id) == queue_id
                 && matches!(d.status, Status::Running | Status::Stopping)
         })
@@ -121,7 +121,7 @@ unsafe fn queue_running_total() -> usize {
     (*APP)
         .downloads
         .iter()
-        .filter(|d| d.real && matches!(d.status, Status::Running | Status::Stopping))
+        .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping))
         .count()
 }
 unsafe fn queue_slot_available(download_id: u64) -> bool {
@@ -146,7 +146,7 @@ unsafe fn queue_start(queue_id: u64) {
     // An explicit or scheduled "Iniciar fila" also resumes paused tasks.
     // Failed tasks are never restarted automatically.
     for d in &mut (*APP).downloads {
-        if d.real && tasks.contains(&d.id) && d.status == Status::Paused {
+        if d.real && !crate::torrent::is_torrent_source(&d.url) && tasks.contains(&d.id) && d.status == Status::Paused {
             d.status = Status::Queued;
             (*APP).persistence_dirty = true;
         }
@@ -170,7 +170,7 @@ unsafe fn queue_stop(queue_id: u64) {
         .iter()
         .enumerate()
         .filter(|(_, d)| {
-            d.real && d.status == Status::Running && (*APP).queue_plan.queue_for(d.id) == queue_id
+            d.real && !crate::torrent::is_torrent_source(&d.url) && d.status == Status::Running && (*APP).queue_plan.queue_for(d.id) == queue_id
         })
         .map(|(idx, d)| (idx, d.id))
         .collect();
@@ -198,7 +198,7 @@ unsafe fn queue_dispatch() {
         let Some(idx) = (*APP)
             .downloads
             .iter()
-            .position(|d| d.id == id && d.real && d.status == Status::Queued)
+            .position(|d| d.id == id && d.real && !crate::torrent::is_torrent_source(&d.url) && d.status == Status::Queued)
         else {
             continue;
         };
@@ -523,7 +523,7 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         629 => {
             if queue_ui_apply() {
                 if let Some(d) = selected() {
-                    if !d.real || matches!(d.status, Status::Running | Status::Stopping) {
+                    if !d.real || crate::torrent::is_torrent_source(&d.url) || matches!(d.status, Status::Running | Status::Stopping) {
                         queue_ui_error("Selecione na lista principal um download HTTP/HTTPS que não esteja em execução.");
                     } else if (*APP).queue_plan.assign(d.id, (*APP).scheduler_selected) {
                         (*APP).queue_dirty = true;
@@ -545,7 +545,7 @@ unsafe fn open_queue_scheduler() {
         return;
     }
     let h = window(
-        "FluxoDM 0.0.8 — Filas, categorias e agendamento",
+        "FluxoDM 0.0.9 — Filas, categorias e agendamento",
         1010,
         690,
         (*APP).main,

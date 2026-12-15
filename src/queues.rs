@@ -132,7 +132,11 @@ impl QueuePlan {
         }
     }
     pub fn reconcile(&mut self, downloads: &[Download]) -> bool {
-        let valid: HashSet<u64> = downloads.iter().filter(|d| d.real).map(|d| d.id).collect();
+        let valid: HashSet<u64> = downloads
+            .iter()
+            .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url))
+            .map(|d| d.id)
+            .collect();
         let mut seen = HashSet::new();
         let mut changed = false;
         for q in &mut self.queues {
@@ -140,7 +144,10 @@ impl QueuePlan {
             q.order.retain(|id| valid.contains(id) && seen.insert(*id));
             changed |= before != q.order.len();
         }
-        for d in downloads.iter().filter(|d| d.real) {
+        for d in downloads
+            .iter()
+            .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url))
+        {
             if seen.insert(d.id) {
                 self.get_mut(self.default_queue).unwrap().order.push(d.id);
                 changed = true;

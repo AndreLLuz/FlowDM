@@ -13,6 +13,13 @@ use std::{
 };
 use tokio::sync::{mpsc as channel, watch};
 
+pub fn is_torrent_source(source: &str) -> bool {
+    source.starts_with("magnet:")
+        || (Path::new(source).is_absolute()
+            && Path::new(source)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent")))
+}
 #[derive(Debug, Clone)]
 pub struct FileEntry {
     pub name: String,
@@ -25,6 +32,9 @@ pub enum Event {
         text: String,
         paused: bool,
         complete: bool,
+        progress_bytes: u64,
+        total_bytes: u64,
+        uploaded_bytes: u64,
     },
     Error(String),
     Stopped,
@@ -50,7 +60,17 @@ pub struct Worker {
 }
 impl Worker {
     pub fn prepare(source: String, destination: PathBuf) -> Result<Self> {
-        validate_destination(&destination)?;
+        Self::prepare_internal(source, destination, false)
+    }
+    pub fn resume_saved(source: String, destination: PathBuf) -> Result<Self> {
+        Self::prepare_internal(source, destination, true)
+    }
+    fn prepare_internal(source: String, destination: PathBuf, resume: bool) -> Result<Self> {
+        if resume {
+            validate_resume_destination(&destination, &source)?;
+        } else {
+            validate_destination(&destination)?;
+        }
         if source.len() > 8192 || source.chars().any(char::is_control) {
             bail!("Origem inválida.");
         }
@@ -80,7 +100,7 @@ impl Worker {
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, rx, stop, &tx))
+                rt.block_on(run(source, destination, rx, stop, &tx, resume))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -128,6 +148,81 @@ fn read_torrent_bounded(path: &Path) -> Result<Vec<u8>> {
         bail!("Invalid torrent metadata size.");
     }
     Ok(bytes)
+}
+const MARKER: &str = ".fluxodm-torrent-v009";
+fn marker_content(source: &str) -> Result<String> {
+    // Bind the marker to the source AND the actual bytes of a local .torrent file.
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    digest.update(source.as_bytes());
+    if !source.starts_with("magnet:") {
+        digest.update(&read_torrent_bounded(Path::new(source))?);
+    }
+    let hash = digest.finish();
+    let hex: String = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("FLUXODM-TORRENT-009\n{hex}\n"))
+}
+fn reject_reparse(path: &Path) -> Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        bail!("Link simbolico nao permitido em torrent recuperado");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            bail!("Reparse point nao permitido");
+        }
+    }
+    Ok(())
+}
+fn check_existing_tree(path: &Path) -> Result<()> {
+    let mut stack = vec![path.to_path_buf()];
+    let mut count = 0usize;
+    while let Some(dir) = stack.pop() {
+        reject_reparse(&dir)?;
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let candidate = entry.path();
+            reject_reparse(&candidate)?;
+            if entry.file_type()?.is_dir() {
+                stack.push(candidate);
+            }
+            count += 1;
+            if count > 20_000 {
+                bail!("Pasta de retomada possui arquivos demais");
+            }
+        }
+    }
+    Ok(())
+}
+fn write_resume_marker(dest: &Path, source: &str) -> Result<()> {
+    use std::io::Write;
+    let path = dest.join(MARKER);
+    let mut f = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)?;
+    f.write_all(marker_content(source)?.as_bytes())?;
+    f.sync_all()?;
+    Ok(())
+}
+pub fn validate_resume_destination(path: &Path, source: &str) -> Result<()> {
+    if !path.is_absolute() || !path.is_dir() || path.file_name().is_none() {
+        bail!("Destino de retomada invalido")
+    }
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        bail!("Destino de retomada nao pode ser um link")
+    }
+    check_existing_tree(path)?;
+    let marker = path.join(MARKER);
+    if std::fs::metadata(&marker)?.len() > 128 {
+        bail!("Marcador de retomada invalido")
+    }
+    if std::fs::read_to_string(marker)? != marker_content(source)? {
+        bail!("Marcador de retomada nao corresponde a origem")
+    }
+    Ok(())
 }
 pub fn validate_destination(path: &Path) -> Result<()> {
     if !path.is_absolute() || path.file_name().is_none() || !path.parent().is_some_and(Path::is_dir)
@@ -219,10 +314,14 @@ async fn run(
     mut commands: channel::UnboundedReceiver<Command>,
     mut stop: watch::Receiver<bool>,
     tx: &mpsc::Sender<Event>,
+    resume: bool,
 ) -> Result<()> {
     let magnet = source.starts_with("magnet:");
     let opts = SessionOptions {
-        dht: if magnet && !cfg!(test) {
+        dht: if magnet
+            && !cfg!(test)
+            && std::env::var("FLUXODM_LOOPBACK_ONLY").ok().as_deref() != Some("1")
+        {
             Some(DhtSessionConfig {
                 persistence: None,
                 ..Default::default()
@@ -249,7 +348,7 @@ async fn run(
             .to_owned(),
         ));
         let add = if magnet {
-            AddTorrent::from_url(source)
+            AddTorrent::from_url(source.clone())
         } else {
             AddTorrent::from_bytes(read_torrent_bounded(Path::new(&source))?)
         };
@@ -302,8 +401,13 @@ async fn run(
         if files.is_empty() || files.iter().any(|&i| i >= count) {
             bail!("Selecione ao menos um arquivo válido.");
         }
-        validate_destination(&dest)?;
-        std::fs::create_dir(&dest).context("Não foi possível reservar a pasta nova.")?;
+        if resume {
+            validate_resume_destination(&dest, &source)?;
+        } else {
+            validate_destination(&dest)?;
+            std::fs::create_dir(&dest).context("Não foi possível reservar a pasta nova.")?;
+            write_resume_marker(&dest, &source)?;
+        }
         let _ = tx.send(Event::Status(
             "Verificando peças e conectando aos peers…".into(),
         ));
@@ -316,7 +420,7 @@ async fn run(
                     only_files: Some(files),
                     output_folder: Some(dest.to_string_lossy().into_owned()),
                     initial_peers: Some(preview.seen_peers),
-                    overwrite: false,
+                    overwrite: resume,
                     ratelimits: LimitsConfig::default(),
                     ..Default::default()
                 }),
@@ -354,7 +458,8 @@ async fn run(
                     if let Some(live)=stats.live {text.push_str(&format!("\r\nDownload: {}   Upload: {}\r\nPeers conectados: {}   Seeds conectados: {}",
                         live.download_speed,live.upload_speed,live.snapshot.peer_stats.live,live.snapshot.peer_stats.live_seeders));}
                     if let Some(error)=stats.error {text.push_str(&format!("\r\n{error}"));}
-                    let _=tx.send(Event::Stats {text,paused:h.is_paused(),complete:completed});
+                    let _=tx.send(Event::Stats {text,paused:h.is_paused(),complete:completed,
+                        progress_bytes:stats.progress_bytes,total_bytes:stats.total_bytes,uploaded_bytes:stats.uploaded_bytes});
                 }
             }
         }
@@ -445,6 +550,25 @@ mod tests {
         std::fs::remove_dir(root).unwrap();
     }
     #[test]
+    fn verifies_resume_marker_and_source_integrity() {
+        let root = std::env::temp_dir().join(format!("fluxodm-v009-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let metadata = root.join("source.torrent");
+        std::fs::write(&metadata, b"first metadata").unwrap();
+        let source = metadata.to_string_lossy().into_owned();
+        let destination = root.join("output");
+        assert!(validate_destination(&destination).is_ok());
+        std::fs::create_dir(&destination).unwrap();
+        assert!(validate_resume_destination(&destination, &source).is_err());
+        write_resume_marker(&destination, &source).unwrap();
+        assert!(validate_resume_destination(&destination, &source).is_ok());
+        assert!(validate_resume_destination(&destination, "magnet:?xt=urn:btih:dead").is_err());
+        std::fs::write(&metadata, b"DIFFERENT metadata").unwrap();
+        assert!(validate_resume_destination(&destination, &source).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn refuses_existing_destination() {
         assert!(validate_destination(&std::env::temp_dir()).is_err());
         assert!(validate_destination(Path::new("relative")).is_err());
@@ -456,16 +580,158 @@ mod transfer_tests {
     use super::*;
     #[test]
     #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
+    fn concurrent_torrent_sessions_resume_exact_pieces() {
+        let root = PathBuf::from(std::env::var_os("FLUXODM_FIXTURE_ROOT").unwrap());
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let scratch = root.join(format!("parallel-v009-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let sources = [
+            root.join("fixture.torrent").to_string_lossy().into_owned(),
+            std::fs::read_to_string(root.join("magnet.txt")).unwrap(),
+        ];
+        let dest = [scratch.join("first"), scratch.join("second")];
+        let mut workers = Vec::new();
+        for i in 0..2 {
+            let worker = Worker::prepare(sources[i].clone(), dest[i].clone()).unwrap();
+            workers.push(worker);
+        }
+        for worker in &workers {
+            let deadline = std::time::Instant::now() + Duration::from_secs(80);
+            let mut prepared = false;
+            while std::time::Instant::now() < deadline {
+                match worker.events.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Event::Prepared(files)) => {
+                        assert_eq!(files.len(), 2);
+                        prepared = true;
+                        break;
+                    }
+                    Ok(Event::Error(e)) => panic!("Metadata failed: {e}"),
+                    Ok(Event::Stopped) => panic!("Stopped before start"),
+                    _ => {}
+                }
+            }
+            assert!(prepared, "Metadata timeout");
+            worker.send(Command::Start {
+                files: vec![0, 1],
+                down: 128 * 1024,
+                up: 256 * 1024,
+            });
+        }
+        let mut partial = [false; 2];
+        let deadline = std::time::Instant::now() + Duration::from_secs(25);
+        while std::time::Instant::now() < deadline && !partial.iter().all(|x| *x) {
+            for (i, w) in workers.iter().enumerate() {
+                while let Ok(event) = w.events.try_recv() {
+                    match event {
+                        Event::Stats {
+                            progress_bytes,
+                            complete,
+                            ..
+                        } => {
+                            assert!(
+                                !complete,
+                                "should observe partial transfer before completion"
+                            );
+                            if progress_bytes > 65536 {
+                                partial[i] = true
+                            }
+                        }
+                        Event::Error(e) => panic!("Transfer failed: {e}"),
+                        _ => {}
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(
+            partial.iter().all(|x| *x),
+            "Two sessions did not transfer concurrently"
+        );
+        for mut worker in workers {
+            worker.stop();
+            worker.join();
+        }
+        for i in 0..2 {
+            validate_resume_destination(&dest[i], &sources[i]).unwrap();
+        }
+        let mut resumed = Vec::new();
+        for i in 0..2 {
+            resumed.push(Worker::resume_saved(sources[i].clone(), dest[i].clone()).unwrap());
+        }
+        for worker in &resumed {
+            let deadline = std::time::Instant::now() + Duration::from_secs(90);
+            let mut prepared = false;
+            while std::time::Instant::now() < deadline {
+                match worker.events.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Event::Prepared(_)) => {
+                        prepared = true;
+                        break;
+                    }
+                    Ok(Event::Error(e)) => panic!("Resume metadata failed: {e}"),
+                    _ => {}
+                }
+            }
+            assert!(prepared);
+            worker.send(Command::Start {
+                files: vec![0, 1],
+                down: 0,
+                up: 256 * 1024,
+            });
+        }
+        for worker in &resumed {
+            let deadline = std::time::Instant::now() + Duration::from_secs(90);
+            let mut complete = false;
+            while std::time::Instant::now() < deadline {
+                match worker.events.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Event::Stats { complete: true, .. }) => {
+                        complete = true;
+                        break;
+                    }
+                    Ok(Event::Error(e)) => panic!("Resumed torrent error: {e}"),
+                    _ => {}
+                }
+            }
+            assert!(complete, "Resume timed out");
+        }
+        for mut worker in resumed {
+            worker.stop();
+            worker.join();
+        }
+        for output in &dest {
+            for name in ["primeiro.bin", "segundo.bin"] {
+                let expected = std::fs::read(root.join("seed").join(name)).unwrap();
+                let actual = std::fs::read(output.join(name)).unwrap();
+                assert_eq!(
+                    actual,
+                    expected,
+                    "Resume checksum mismatch: {}",
+                    output.display()
+                );
+            }
+        }
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+    #[test]
+    #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
     fn local_torrent_and_magnet() {
         let root = PathBuf::from(std::env::var_os("FLUXODM_FIXTURE_ROOT").unwrap());
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let scratch = root.join(format!("single-v009-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
         for (source, dest) in [
             (
                 root.join("fixture.torrent").to_string_lossy().into_owned(),
-                root.join("download-torrent"),
+                scratch.join("download-torrent"),
             ),
             (
                 std::fs::read_to_string(root.join("magnet.txt")).unwrap(),
-                root.join("download-magnet"),
+                scratch.join("download-magnet"),
             ),
         ] {
             let mut worker = Worker::prepare(source, dest.clone()).unwrap();
@@ -499,5 +765,6 @@ mod transfer_tests {
                 assert_eq!(actual, expected, "{name}");
             }
         }
+        std::fs::remove_dir_all(scratch).unwrap();
     }
 }
