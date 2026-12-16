@@ -32,9 +32,9 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
         fn GetLastError() -> u32;
         fn CloseHandle(handle: Handle) -> i32;
     }
+    // Mesmo sob falha de captura o navegador continua o download; nenhuma URL e descartada.
     #[link(name = "user32")]
     extern "system" {
-        fn FindWindowW(class: *const u16, title: *const u16) -> Hwnd;
         fn GetWindowThreadProcessId(window: Hwnd, pid: *mut u32) -> u32;
         fn AllowSetForegroundWindow(pid: u32) -> i32;
         fn SendMessageTimeoutW(window: Hwnd, msg: u32, w: usize, l: isize,
@@ -46,14 +46,40 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
         if !handle.is_null() {
             CloseHandle(handle);
             // The mutex remains the authority for exclusive history access.
+            let pending_url = startup_argument("--url").filter(|url| crate::browser_bridge::valid_url(url));
+            // O host pode iniciar mais de uma copia durante a mesma abertura a frio
+            // (dois downloads simultaneos). A copia perdedora do mutex nao deve
+            // restaurar/trazer a janela principal para frente nem exibir aviso:
+            // apenas encerra; o host que a iniciou continua consultando a janela.
+            if pending_url.is_none() && std::env::args_os().any(|arg| arg == "--host-spawn") {
+                return None;
+            }
             // Retry briefly if the first instance is still creating its window.
             for _ in 0..30 {
-                let window = FindWindowW(wide("FluxoDM.Native").as_ptr(),
-                    wide(concat!("Flux Download Manager v", env!("CARGO_PKG_VERSION"))).as_ptr());
+                // Localiza pela classe/prefixo do titulo, aceitando qualquer versao
+                // do FluxoDM (inclusive uma instancia antiga ainda aberta).
+                let window = crate::browser_ipc::find_main_window();
                 if !window.is_null() {
                     let mut pid = 0;
                     GetWindowThreadProcessId(window, &mut pid);
                     if pid != 0 { AllowSetForegroundWindow(pid); }
+                    if let Some(url) = &pending_url {
+                        // Com URL, apenas encaminha: a janela principal nao deve vir
+                        // para frente nem roubar o foco da confirmacao recem-aberta.
+                        match crate::browser_ipc::forward_to_running(url) {
+                            crate::browser_ipc::ForwardResult::Delivered => {}
+                            crate::browser_ipc::ForwardResult::Busy => {
+                                MessageBoxW(
+                                    std::ptr::null_mut(),
+                                    wide("FluxoDM ocupado; feche a janela de confirmacao e tente novamente.").as_ptr(),
+                                    wide("FluxoDM").as_ptr(),
+                                    0x30,
+                                );
+                            }
+                            crate::browser_ipc::ForwardResult::NotRunning => {}
+                        }
+                        return None;
+                    }
                     let mut result = 0;
                     if SendMessageTimeoutW(window, RESTORE_INSTANCE_MESSAGE, 0, 0, 2, 1000, &mut result) != 0 && result == 1 {
                         return None;
@@ -75,7 +101,12 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
         Some(PersistenceLock(handle))
     }
 }
+fn portable_data() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.with_file_name("portable.flag").is_file().then(|| exe.with_file_name("Data"))
+}
 fn default_persistence_dir() -> PathBuf {
+    if let Some(data) = portable_data() { return data; }
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir())

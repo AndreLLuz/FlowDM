@@ -60,7 +60,7 @@ unsafe fn torrent_new_view() {
         set_text(item(h, 701), "");
         let folder = format!(
             "{}\\Torrents-{}-{}",
-            default_folder().display(),
+            (*APP).remembered_paths[6],
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
@@ -98,7 +98,7 @@ unsafe fn open_torrent() {
         return;
     }
     let h = window(
-        ui_text("FluxoDM 0.1.1 - Torrent / Magnet"),
+        ui_text("FluxoDM 0.1.2 - Torrent / Magnet"),
         850,
         690,
         (*APP).main,
@@ -125,7 +125,7 @@ unsafe fn open_torrent() {
     );
     let folder = format!(
         "{}\\Torrents-{}-{}",
-        default_folder().display(),
+        (*APP).remembered_paths[6],
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -288,6 +288,10 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     .eq_ignore_ascii_case(&dest.to_string_lossy())
             }) {
                 set_text(item(h, 718), ui_text("Pasta ja usada por outro torrent."));
+                return;
+            }
+            if !source.is_empty() && prepare_download_parent(&dest).is_err() {
+                set_text(item(h,718),ui_text("Pasta de destino inválida."));
                 return;
             }
             match Worker::prepare(source.clone(), dest.clone()) {

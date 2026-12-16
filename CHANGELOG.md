@@ -1,4 +1,36 @@
+## Revisão Cloud da 0.1.2 — correções e validação E2E (16/12/2026)
+
+- Host Native Messaging só responde `ok` após `forward_to_running` retornar `Delivered`; cold start inicia o app com `--host-spawn` (sem `--url`), aguarda até 12 s, encerra filho pendente em timeout e devolve `ok:false` para o navegador retomar. A janela é localizada por classe + prefixo do título (aceita versão anterior); segunda instância com `--url` apenas encaminha e encerra; cópia extra iniciada pelo host (`--host-spawn`) sem URL encerra em silêncio, sem trazer a janela principal para frente; duplicata manual continua restaurando a principal.
+- Extensão captura em `downloads.onDeterminingFilename`, retorna `true`, chama `suggest()` em todos os caminhos, deduplica por id e mantém fallback legado em `onCreated`; timeout de 15 s no envio ao host, com retomada em falha. Classificação de URL sem extensão considera `item.filename`.
+- Confirmação restaura janela da bandeja/minimizada e é trazida à frente com `AttachThreadInput`/`SetForegroundWindow`/`SetFocus`, com fallback `SetWindowPos` topmost + `FlashWindow`.
+- Matriz Brave real **24/24 PASS** (12 cenários × “Perguntar onde salvar” ligado/desligado), perfis isolados, override temporário das duas chaves HKCU restaurado e conferido por hash. Testes Rust (111 aprovados, 2 ignorados), Node e empacotamento isolado PASS. Detalhes/limitações em `docs/testes/cloud-v012.md`.
+- `HANDOFF.md` reorganizado com resumo atual no topo; histórico em `docs/HANDOFF-historico.md`.
+- Pacotes regenerados: `dist/v012/FluxoDM-Setup-0.1.2-x64.exe` (SHA-256 `9d6f1c5d639b1ade8cc9c41c1112e7c9872c276c443b0430f11d9ecbce321b58`) e `dist/v012/FluxoDM-Portable-0.1.2-x64.zip` (SHA-256 `9109ec4c6e4fe2e7c16844b3d7818b6d7fd33036772eee5528955929e6ef81b4`), com `SHA256SUMS.txt` conferido.
+- Commit local sem push; quatro imagens da raiz mantidas fora do commit; instalação habitual não alterada; 0.1.3 não iniciada.
+
+## Extensão simplificada e captura automática — 16/12/2026
+
+O usuário autorizou simplificar a extensão e assumir downloads automaticamente. Ícone alterna integração sem popup; OFF indica desligado. Botão direito > Opções e diagnóstico mantém controles avançados. Novas preferências padrão ativam detecção/captura. Downloads HTTP/HTTPS compatíveis são pausados, enviados ao app e cancelados no navegador após abertura da confirmação; falha de conexão retoma no navegador. URLs assinadas são encaminhadas sem registro na lista da extensão. Clique real no Brave -> app instalado -> download 262144 bytes com SHA-256 passou. Testes unitários e de regressão passaram. Ver docs/testes/automatic-v012.md para limites, especialmente cookies, DRM e cancelamento no diálogo.
+
+Arquivos instalados e pacotes 0.1.2 atualizados. Recarregar a extensão no navegador. Esta atualização substitui os registros anteriores que diziam que não havia captura automática. Sem GitHub ou início da 0.1.3.
+## Correção da integração no Brave — 16/12/2026
+
+- Corrigido BrowserSetup.cs: Brave usa o registro Google/Chrome no Windows, compartilhado com Chrome. A chave antiga desse local apontava para release-v007 removida. A instalação atual já foi reparada.
+- Popup usa a versão do manifest, sem título fixo 0.1.0. Assistente e popup instalados atualizados, com backup.
+- Teste completo no Brave PASS: navegador real -> extensão instalada -> registro real -> host instalado -> confirmação -> download de PDF de 1024 bytes e SHA-256 correto. Teste em perfil isolado; detalhes/limites em docs/testes/native-fix-v012.md.
+- Automação CDP adicional de Chrome/Edge não concluída; não declarar esses testes ponta a ponta aprovados. Registro Edge temporário foi restaurado.
+- Pacotes 0.1.2 recompilados; permanece sem interceptação automática de cliques. Recarregar a extensão no Brave para atualizar o popup. Sem GitHub e sem iniciar 0.1.3.
 # Histórico
+
+## 0.1.2 — validação local concluída (15/12/2026)
+
+- Portátil com dados em Data ao lado do EXE e pacote sem resíduos de testes.
+- Categorias criadas sob demanda em ambos os modos; Torrents usa sua pasta própria.
+- Assistente opcional para registrar Native Messaging de Brave, Chrome e Edge; extensão carregada manualmente.
+- 39 catálogos com 404 textos e identificação 0.1.2 nos diálogos e ajuda.
+- Empacotamento recompila, atualiza ajuda e audita ZIP e hashes.
+- 107 testes padrão e 2 de torrent aprovados, mais testes de interface, HTTP, navegadores, host e instalação isolada. Ver docs/testes/v0.1.2.md para escopo e limites.
+- Pacotes locais experimentais, sem publicação no GitHub.
 
 ## 0.1.1 — correção de idiomas RTL (15/12/2026)
 

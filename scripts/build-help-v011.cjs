@@ -6,8 +6,8 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const labels = {
-  'pt-BR': {name:'Manual do Flux Download Manager', contents:'Sumário', search:'Pesquisar ajuda...', back:'Voltar', print:'Imprimir', hide:'Ocultar', show:'Mostrar sumário', options:'Opções', intro:'Manual offline original do FluxoDM • versão 0.1.1', previous:'Voltar à página anterior', lang:'Idioma'},
-  'en-US': {name:'Flux Download Manager Manual', contents:'Contents', search:'Search help...', back:'Back', print:'Print', hide:'Hide', show:'Show contents', options:'Options', intro:'Original offline FluxoDM manual • version 0.1.1', previous:'Back to the previous page', lang:'Language'}
+  'pt-BR': {name:'Manual do Flux Download Manager', contents:'Sumário', search:'Pesquisar ajuda...', back:'Voltar', print:'Imprimir', hide:'Ocultar', show:'Mostrar sumário', options:'Opções', intro:'Manual offline original do FluxoDM • versão 0.1.2', previous:'Voltar à página anterior', lang:'Idioma'},
+  'en-US': {name:'Flux Download Manager Manual', contents:'Contents', search:'Search help...', back:'Back', print:'Print', hide:'Hide', show:'Show contents', options:'Options', intro:'Original offline FluxoDM manual • version 0.1.2', previous:'Back to the previous page', lang:'Language'}
 };
 function parse(file) {
  const lines=fs.readFileSync(file,'utf8').split(/\r?\n/);

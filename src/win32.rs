@@ -262,10 +262,18 @@ extern "system" {
     pub fn ReleaseCapture() -> i32;
     pub fn SetCursor(c: Handle) -> Handle;
     pub fn GetSystemMetrics(i: i32) -> i32;
+    pub fn IsIconic(h: Hwnd) -> i32;
+    pub fn IsWindowVisible(h: Hwnd) -> i32;
+    pub fn GetForegroundWindow() -> Hwnd;
+    pub fn BringWindowToTop(h: Hwnd) -> i32;
+    pub fn AttachThreadInput(attach: u32, attach_to: u32, enable: i32) -> i32;
+    pub fn FlashWindow(h: Hwnd, invert: i32) -> i32;
+    pub fn GetWindowThreadProcessId(h: Hwnd, pid: *mut u32) -> u32;
 }
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> Handle;
+    pub fn GetCurrentThreadId() -> u32;
 }
 #[link(name = "comctl32")]
 extern "system" {

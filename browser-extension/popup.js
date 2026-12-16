@@ -1,11 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const defaults={enabled:true,excludedHosts:"",observeDownloads:false,observeMedia:false};
+$("app-title").textContent="FluxoDM "+chrome.runtime.getManifest().version;
+const defaults={enabled:true,excludedHosts:"",observeDownloads:true,observeMedia:true,autoCapture:true};
 function message(obj){return new Promise(resolve=>chrome.runtime.sendMessage(obj,response=>resolve(chrome.runtime.lastError?{ok:false,error:chrome.runtime.lastError.message}:response)))}
 function show(r){$("status").textContent=r?.ok?"OK: "+(r.status||"Operação concluída"):"Aviso: "+(r?.error||"Sem resposta")}
 async function settings(){
  const cfg=await chrome.storage.local.get(defaults);
- for(const key of ["enabled","observeDownloads","observeMedia"])$(key).checked=!!cfg[key];
+ for(const key of ["enabled","observeDownloads","observeMedia","autoCapture"])$(key).checked=!!cfg[key];
  $("excludedHosts").value=cfg.excludedHosts||"";
 }
 async function captures(){
@@ -29,8 +30,13 @@ async function captures(){
   li.append(kind,url,send);list.append(li);
  }
 }
+async function sourceTab(){
+ const {sourceTabId}=await chrome.storage.session.get({sourceTabId:null});
+ if(sourceTabId){try{const t=await chrome.tabs.get(sourceTabId);if(/^https?:/.test(t.url||""))return t;}catch(_){}}
+ return (await chrome.tabs.query({active:true,currentWindow:true}))[0];
+}
 async function findMedia(){
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const tab=await sourceTab();
  if(!tab?.id||!/^https?:\/\//i.test(tab.url||"")){show({ok:false,error:"Abra uma página HTTP/HTTPS para procurar mídia."});return}
  let results;
  try{
@@ -46,14 +52,14 @@ async function findMedia(){
 }
 $("save").addEventListener("click",async()=>{
  await chrome.storage.local.set({
-  enabled:$("enabled").checked,observeDownloads:$("observeDownloads").checked,
+  enabled:$("enabled").checked,autoCapture:$("autoCapture").checked,observeDownloads:$("observeDownloads").checked,
   observeMedia:$("observeMedia").checked,excludedHosts:$("excludedHosts").value.trim()
  });
  show({ok:true,status:"Preferências salvas"});await captures();
 });
 $("ping").addEventListener("click",async()=>show(await message({type:"hello"})));
 $("page").addEventListener("click",async()=>{
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const tab=await sourceTab();
  if(!tab?.url){show({ok:false,error:"URL da página indisponível"});return}
  show(await message({type:"download",url:tab.url}));
 });

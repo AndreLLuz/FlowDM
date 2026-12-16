@@ -71,14 +71,7 @@ unsafe fn queue_load() {
         let base = downloads.to_string_lossy().into_owned();
         for index in 1..queues::CATEGORY_FOLDER_NAMES.len() {
             let suggested = queues::category_default_folder(&downloads, index);
-            if let Err(e) = std::fs::create_dir_all(&suggested) {
-                eprintln!(
-                    "FluxoDM: não foi possível criar pasta padrão {}: {}",
-                    suggested.display(),
-                    e
-                );
-                continue;
-            }
+            // Category directories are created only when a transfer starts.
             if plan.category_dirs[index] == base {
                 plan.category_dirs[index] = suggested.to_string_lossy().into_owned();
                 upgraded_paths = true;
@@ -370,7 +363,7 @@ unsafe fn queue_ui_apply() -> bool {
         || start.is_none()
         || stop.is_none()
         || !std::path::Path::new(&category_folder).is_absolute()
-        || !std::path::Path::new(&category_folder).is_dir()
+        || !available_folder(std::path::Path::new(&category_folder))
     {
         queue_ui_error(ui_text("Revise o nome, os limites (1 a 16), os horários HH:MM e a pasta da categoria. A pasta deve existir."));
         return false;
@@ -538,7 +531,7 @@ unsafe fn open_queue_scheduler() {
         return;
     }
     let h = window(
-        ui_text("FluxoDM 0.1.1 — Filas, categorias e agendamento"),
+        ui_text("FluxoDM 0.1.2 — Filas, categorias e agendamento"),
         1010,
         690,
         (*APP).main,

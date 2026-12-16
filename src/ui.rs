@@ -1036,7 +1036,42 @@ unsafe fn tray_apply_style() {
 }
 unsafe fn tray_show_main() {
     ShowWindow((*APP).main, 9);
-    SetForegroundWindow((*APP).main);
+    present_window((*APP).main);
+}
+/// Traz uma janela do FluxoDM para frente mesmo quando o navegador esta em foco.
+/// Se o Windows bloquear a troca de foco, pisca na barra de tarefas sem descartar
+/// a janela nem o download pendente.
+unsafe fn present_window(h: Hwnd) {
+    if h.is_null() {
+        return;
+    }
+    if IsIconic(h) != 0 {
+        ShowWindow(h, 9); // SW_RESTORE
+    } else {
+        ShowWindow(h, 5); // SW_SHOW
+    }
+    let foreground = GetForegroundWindow();
+    let foreground_thread = if foreground.is_null() {
+        0
+    } else {
+        GetWindowThreadProcessId(foreground, null_mut())
+    };
+    let current_thread = GetCurrentThreadId();
+    let attached = foreground_thread != 0
+        && foreground_thread != current_thread
+        && AttachThreadInput(current_thread, foreground_thread, 1) != 0;
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    SetFocus(h);
+    if attached {
+        AttachThreadInput(current_thread, foreground_thread, 0);
+    }
+    if GetForegroundWindow() != h {
+        // Fallback previsivel quando as restricoes de foco do Windows recusam a troca.
+        SetWindowPos(h, (-1isize) as Hwnd, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+        SetWindowPos(h, (-2isize) as Hwnd, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+        FlashWindow(h, 1);
+    }
 }
 unsafe fn tray_exit() {
     (*APP).exit_requested = true;
@@ -1334,7 +1369,14 @@ unsafe fn apply_language_ui() {
     for (window, key) in (*APP).window_locale_keys.clone() {
         SetWindowTextW(window, wide(tr(lang, key)).as_ptr());
     }
-    SetWindowTextW((*APP).main, wide("Flux Download Manager v0.1.1").as_ptr());
+    SetWindowTextW(
+        (*APP).main,
+        wide(concat!(
+            "Flux Download Manager v",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .as_ptr(),
+    );
     for (id, key) in [
         (100, "add"),
         (101, "start"),
@@ -1945,7 +1987,13 @@ unsafe fn rebuild_category_tree() {
     );
 }
 unsafe fn create_main() {
-    let h = window("Flux Download Manager v0.1.1", 1160, 720, null_mut(), true);
+    let h = window(
+        concat!("Flux Download Manager v", env!("CARGO_PKG_VERSION")),
+        1160,
+        720,
+        null_mut(),
+        true,
+    );
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -2764,6 +2812,7 @@ unsafe fn open_options() {
         539,
         [25, 289, 560, 38],
     );
+    button(h, "Brave / Chrome / Edge", 537, [20, 351, 199, 34]);
     button(h, ui_text("Salvar opções"), 535, [230, 351, 170, 34]);
     button(h, ui_text("Cancelar"), 536, [420, 351, 170, 34]);
     theme();
@@ -3995,6 +4044,18 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 ),
             );
         }
+        537 if h == (*APP).options => {
+            if let Err(e) = std::env::current_exe().and_then(|exe| {
+                std::process::Command::new(exe.with_file_name("FluxoDM-Browser.exe")).spawn()
+            }) {
+                MessageBoxW(
+                    h,
+                    wide(&e.to_string()).as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+            }
+        }
         536 if h == (*APP).options => close_window(h),
         313 | 413 | 510 => close_window(h),
         414 => {
@@ -4128,7 +4189,15 @@ unsafe fn receive_browser_link(data: isize) -> isize {
     }
     set_text(item((*APP).confirm, 301), &url);
     update_suggested_destination((*APP).confirm, &url);
+    // Se a janela estava oculta na bandeja ou minimizada, restaura antes de trazer
+    // a confirmacao para frente (o navegador costuma estar em primeiro plano).
+    if IsIconic((*APP).main) != 0 {
+        ShowWindow((*APP).main, 9);
+    } else if IsWindowVisible((*APP).main) == 0 {
+        ShowWindow((*APP).main, 5);
+    }
     ShowWindow((*APP).confirm, 5);
+    present_window((*APP).confirm);
     0xF107
 }
 unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
@@ -4918,6 +4987,21 @@ struct RealJob {
     last_time: Instant,
     last_bytes: u64,
 }
+fn managed_folder(p: &std::path::Path) -> bool {
+    let base = default_folder();
+    (0..queues::CATEGORY_FOLDER_NAMES.len()).any(|i| p == queues::category_default_folder(&base, i))
+}
+fn available_folder(p: &std::path::Path) -> bool {
+    p.is_dir() || (!p.exists() && managed_folder(p))
+}
+fn prepare_download_parent(dest: &std::path::Path) -> std::io::Result<()> {
+    if let Some(p) = dest.parent() {
+        if !p.is_dir() && managed_folder(p) {
+            std::fs::create_dir_all(p)?;
+        }
+    }
+    Ok(())
+}
 fn default_folder() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
@@ -5017,12 +5101,13 @@ unsafe fn update_suggested_destination(h: Hwnd, url: &str) {
     let preferred_folder = PathBuf::from(&(*APP).remembered_paths[category]);
     // Never change a manually edited output path. Suggestions may follow the
     // saved per-category folder, provided it exists on disk.
-    let folder = if !is_folder && (is_generated || is_suggested) && preferred_folder.is_dir() {
-        preferred_folder
-    } else {
-        original_folder
-    };
-    if folder.is_dir() {
+    let folder =
+        if !is_folder && (is_generated || is_suggested) && available_folder(&preferred_folder) {
+            preferred_folder
+        } else {
+            original_folder
+        };
+    if available_folder(&folder) {
         let candidate = folder.join(name);
         if !candidate.exists() {
             let mut part = candidate.as_os_str().to_os_string();
@@ -5079,7 +5164,9 @@ unsafe fn valid_new_download(h: Hwnd, url: &str, path: &str) -> bool {
         Some(ui_text(
             "Informe uma URL HTTP ou HTTPS válida. Use o botão Magnet para torrents.",
         ))
-    } else if !p.is_absolute() || p.file_name().is_none() || !p.parent().is_some_and(|p| p.is_dir())
+    } else if !p.is_absolute()
+        || p.file_name().is_none()
+        || !p.parent().is_some_and(available_folder)
     {
         Some(ui_text(
             "Use um caminho completo, com nome de arquivo, dentro de uma pasta existente.",
@@ -5117,6 +5204,13 @@ unsafe fn start_real(idx: usize) {
             item((*APP).main, 13),
             ui_text("Limite de downloads simultâneos atingido. A tarefa aguarda uma vaga na fila."),
         );
+        return;
+    }
+    if let Err(e) = prepare_download_parent(std::path::Path::new(&d.destination)) {
+        let task = &mut (&mut (*APP).downloads)[idx];
+        task.status = Status::Error;
+        task.error = e.to_string();
+        (*APP).persistence_dirty = true;
         return;
     }
     let job = (*APP).jobs.entry(d.id).or_insert_with(|| RealJob {

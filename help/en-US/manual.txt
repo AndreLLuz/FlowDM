@@ -9,7 +9,7 @@ Flux Download Manager (FluxoDM) is an experimental, independent download manager
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
 - Optional Brave, Chrome and Edge browser extension via Native Messaging.
 
-FluxoDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.1.
+FluxoDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.2.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 

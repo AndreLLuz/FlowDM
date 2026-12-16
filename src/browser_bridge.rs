@@ -1,13 +1,119 @@
-//! Native Messaging v0.1.1: host independente e canal local de integracao.
+//! Native Messaging v0.1.2: host independente e canal local de integracao.
 //! Nenhuma URL recebida sera executada por shell ou baixada automaticamente.
 use serde_json::{json, Value};
+use std::process::{Command, Stdio};
 use std::{
     io::{self, Read, Write},
     path::Path,
-    process::Command,
 };
 pub const MAX_MESSAGE: usize = 65536;
 pub const MAX_URL: usize = 8192;
+/// Tempo maximo para o FluxoDM recem-iniciado abrir a confirmacao e aceitar a URL.
+/// A extensao so cancela o download do navegador depois de `ok:true`; em timeout o
+/// navegador retoma o download.
+#[cfg(windows)]
+pub const HOST_START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(12000);
+
+#[cfg(windows)]
+enum WaitOutcome {
+    Delivered,
+    Busy,
+    Exited,
+    TimedOut,
+}
+
+#[cfg(windows)]
+fn wait_for_delivery<F, E>(
+    mut probe: F,
+    mut has_exited: E,
+    timeout: std::time::Duration,
+) -> WaitOutcome
+where
+    F: FnMut() -> crate::browser_ipc::ForwardResult,
+    E: FnMut() -> bool,
+{
+    use crate::browser_ipc::ForwardResult;
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + timeout;
+    let mut exited_at: Option<Instant> = None;
+    loop {
+        std::thread::sleep(Duration::from_millis(120));
+        match probe() {
+            ForwardResult::Delivered => return WaitOutcome::Delivered,
+            ForwardResult::Busy => return WaitOutcome::Busy,
+            ForwardResult::NotRunning => {}
+        }
+        if exited_at.is_none() && has_exited() {
+            exited_at = Some(Instant::now());
+        }
+        // Se o processo iniciado saiu (ex.: outra instancia venceu a corrida) ainda
+        // damos uma janela curta para a instancia existente aparecer antes de falhar.
+        if let Some(at) = exited_at {
+            if at.elapsed() >= Duration::from_millis(2000) {
+                return match probe() {
+                    ForwardResult::Delivered => WaitOutcome::Delivered,
+                    ForwardResult::Busy => WaitOutcome::Busy,
+                    ForwardResult::NotRunning => WaitOutcome::Exited,
+                };
+            }
+        }
+        if Instant::now() >= deadline {
+            return WaitOutcome::TimedOut;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn deliver_to_app(executable: &Path, url: &str, timeout: std::time::Duration) -> Value {
+    use crate::browser_ipc::{forward_to_running, ForwardResult};
+    let delivered = json!({"ok":true,"status":"janela de confirmacao solicitada"});
+    let busy = json!({
+        "ok":false,
+        "error":"FluxoDM ocupado; feche a janela de confirmacao e tente novamente"
+    });
+    match forward_to_running(url) {
+        ForwardResult::Delivered => return delivered,
+        ForwardResult::Busy => return busy,
+        ForwardResult::NotRunning => {}
+    }
+    // Instancia fechada: inicia sem passar a URL por argumento e so responde ok
+    // depois que o proprio aplicativo confirmar a entrega pela janela de dialogo.
+    // A GUI nao herda stdio do host: o protocolo Native Messaging e exclusivo do host.
+    // O marcador identifica copias iniciadas pelo host: se outra copia vencer a
+    // corrida do mutex, ela encerra em silencio sem roubar o foco da confirmacao.
+    let Ok(mut child) = Command::new(executable)
+        .arg("--host-spawn")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"});
+    };
+    let outcome = wait_for_delivery(
+        || forward_to_running(url),
+        || matches!(child.try_wait(), Ok(Some(_))),
+        timeout,
+    );
+    match outcome {
+        WaitOutcome::Delivered => delivered,
+        WaitOutcome::Busy => busy,
+        WaitOutcome::Exited => json!({
+            "ok":false,
+            "error":"O FluxoDM nao abriu a janela de confirmacao; o download continua no navegador"
+        }),
+        WaitOutcome::TimedOut => {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            json!({
+                "ok":false,
+                "error":"Tempo esgotado aguardando o FluxoDM; o download continua no navegador"
+            })
+        }
+    }
+}
 pub fn valid_origin(origin: &str) -> bool {
     let Some(id) = origin
         .strip_prefix("chrome-extension://")
@@ -47,7 +153,7 @@ pub fn process_message(
     }
     match obj.get("type").and_then(Value::as_str) {
         Some("hello") if obj.len() == 2 => {
-            json!({"ok":true,"version":1,"app":"FluxoDM","release":"0.1.1"})
+            json!({"ok":true,"version":1,"app":"FluxoDM","release":env!("CARGO_PKG_VERSION")})
         }
         Some("download") if obj.len() == 3 => {
             let Some(url) = obj.get("url").and_then(Value::as_str) else {
@@ -62,18 +168,15 @@ pub fn process_message(
             // Se o FluxoDM ja esta aberto, entrega somente para a janela de confirmacao.
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
-            match crate::browser_ipc::forward_to_running(url) {
-                crate::browser_ipc::ForwardResult::Delivered => {
-                    return json!({"ok":true,"status":"janela de confirmacao solicitada"})
-                }
-                crate::browser_ipc::ForwardResult::Busy => {
-                    return json!({"ok":false,"error":"FluxoDM ocupado; feche a janela de confirmacao e tente novamente"})
-                }
-                crate::browser_ipc::ForwardResult::NotRunning => {}
+            {
+                return deliver_to_app(executable, url, HOST_START_TIMEOUT);
             }
-            match Command::new(executable).arg("--url").arg(url).spawn() {
-                Ok(_) => json!({"ok":true,"status":"janela de confirmacao solicitada"}),
-                Err(_) => json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"}),
+            #[cfg(not(windows))]
+            {
+                match Command::new(executable).arg("--url").arg(url).spawn() {
+                    Ok(_) => json!({"ok":true,"status":"janela de confirmacao solicitada"}),
+                    Err(_) => json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"}),
+                }
             }
         }
         _ => json!({"ok":false,"error":"tipo ou campos nao permitidos"}),
@@ -199,5 +302,39 @@ mod tests {
             process_message(&json!({"version":1,"type":"hello"}), ORIGIN, &approved, exe)["ok"],
             true
         );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn cold_start_waits_for_delivery_and_never_acks_without_confirmation() {
+        use crate::browser_ipc::ForwardResult;
+        use std::time::Duration;
+        let delivered = wait_for_delivery(
+            || ForwardResult::Delivered,
+            || false,
+            Duration::from_millis(400),
+        );
+        assert!(matches!(delivered, WaitOutcome::Delivered));
+        let busy = wait_for_delivery(|| ForwardResult::Busy, || false, Duration::from_millis(400));
+        assert!(matches!(busy, WaitOutcome::Busy));
+        let mut calls = 0;
+        let timed_out = wait_for_delivery(
+            || {
+                calls += 1;
+                if calls >= 2 {
+                    ForwardResult::Delivered
+                } else {
+                    ForwardResult::NotRunning
+                }
+            },
+            || false,
+            Duration::from_millis(2000),
+        );
+        assert!(matches!(timed_out, WaitOutcome::Delivered));
+        let never = wait_for_delivery(
+            || ForwardResult::NotRunning,
+            || false,
+            Duration::from_millis(250),
+        );
+        assert!(matches!(never, WaitOutcome::TimedOut));
     }
 }

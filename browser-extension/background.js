@@ -4,8 +4,12 @@ const HOST="br.com.fluxodm.bridge",MENU="fluxodm-send-link";
 const defaults=FluxCapture.defaults;
 const LIMIT=35;
 async function state(){return chrome.storage.local.get(defaults)}
+const HOST_REPLY_TIMEOUT=15000;
 function sendToHost(message){return new Promise((resolve,reject)=>{
+ let finished=false;
+ const timer=setTimeout(()=>{if(finished)return;finished=true;reject(new Error("Tempo esgotado aguardando o aplicativo; o download continua no navegador"))},HOST_REPLY_TIMEOUT);
  chrome.runtime.sendNativeMessage(HOST,message,response=>{
+  if(finished)return;finished=true;clearTimeout(timer);
   const error=chrome.runtime.lastError;
   if(error)reject(new Error(error.message));else resolve(response||{ok:false,error:"Host sem resposta"});
  });
@@ -34,20 +38,100 @@ function record(candidate){
 }
 chrome.runtime.onInstalled.addListener(()=>{
  // Idempotente após atualizar 0.0.7 -> 0.0.8 ou recarregar o MV3.
- chrome.contextMenus.removeAll(()=>chrome.contextMenus.create({id:MENU,title:"Baixar com FluxoDM",contexts:["link"]}));
+ chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:MENU,title:"Baixar com FluxoDM",contexts:["link"]});chrome.contextMenus.create({id:"fluxodm-options",title:"Opções e diagnóstico",contexts:["action"]});});
+ refreshAction();
 });
-chrome.contextMenus.onClicked.addListener(async info=>{
+chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
+ if(info.menuItemId==="fluxodm-options"){if(tab?.id)await chrome.storage.session.set({sourceTabId:tab.id});await chrome.runtime.openOptionsPage();return;}
  if(info.menuItemId!==MENU||!info.linkUrl)return;
  try{await chrome.storage.session.set({lastResult:await sendUrl(info.linkUrl)})}
  catch(e){await chrome.storage.session.set({lastResult:{ok:false,error:e.message}})}
 });
-// Read-only observation of Chrome downloads. Browser download remains untouched and continues normally.
-chrome.downloads.onCreated.addListener(async item=>{
+
+const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set();
+function pruneIds(set){if(set.size>200)for(const id of set){if(set.size<=100)break;set.delete(id)}}
+function automaticKind(item){
+ if(!item||!FluxCapture.safeUrl(item.url))return null;
+ const clean=new URL(item.url);clean.search="";clean.hash="";
+ return FluxCapture.downloadKind({...item,url:clean.href});
+}
+async function automaticDownload(item){
+ const cfg=await state(),kind=automaticKind(item);
+ if(!cfg.enabled||!cfg.autoCapture||!kind||FluxCapture.blocked(FluxCapture.hostname(item.url),cfg.excludedHosts))return false;
+ if((kind==="media"&&!cfg.observeMedia)||(kind==="file"&&!cfg.observeDownloads))return false;
+ if(!Number.isInteger(item.id)||inFlight.has(item.id))return false;
+ inFlight.add(item.id);
+ let paused=false,handedOff=false;
  try{
-  const kind=FluxCapture.downloadKind(item);if(!kind)return;
-  await record({url:item.url,kind,source:"download"});
- }catch(_){}
+  await chrome.downloads.pause(item.id);paused=true;
+  const current=await chrome.downloads.search({id:item.id});
+  if(current.length!==1||current[0].state!=="in_progress"||!current[0].paused)return false;
+  const response=await sendUrl(item.finalUrl&&FluxCapture.safeUrl(item.finalUrl)?item.finalUrl:item.url);
+  if(!response.ok)throw Error(response.error||"FluxoDM não aceitou o download");
+  await chrome.downloads.cancel(item.id);handedOff=true;
+  automaticIds.add(item.id);pruneIds(automaticIds);
+  await chrome.storage.session.set({lastResult:{ok:true,status:"Download enviado ao FluxoDM"}});
+  await refreshAction();
+  return true;
+ }catch(e){
+  await chrome.storage.session.set({lastResult:{ok:false,error:e.message}});
+  await chrome.action.setBadgeText({text:"!"});
+  await chrome.action.setTitle({title:"FluxoDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
+  return false;
+ }finally{
+  if(paused&&!handedOff){try{await chrome.downloads.resume(item.id)}catch(_){}}
+  inFlight.delete(item.id);
+ }
+}
+async function observeItem(item){
+ const kind=FluxCapture.downloadKind(item);if(kind)await record({url:item.url,kind,source:"download"});
+}
+if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilename.addListener){
+ // A captura automatica roda na definicao do nome, sem concorrer com o dialogo
+ // nativo "Salvar como". O contrato exige suggest() em todos os caminhos.
+ chrome.downloads.onDeterminingFilename.addListener((item,suggest)=>{
+  let finished=false;
+  const finish=()=>{if(finished)return;finished=true;try{suggest()}catch(_){}};
+  if(!item||!Number.isInteger(item.id)){finish();return true}
+  if(determiningIds.has(item.id)){finish();return true}
+  determiningIds.add(item.id);pruneIds(determiningIds);
+  (async()=>{
+   try{
+    let handedOff=false;
+    try{handedOff=await automaticDownload(item)}catch(_){handedOff=false}
+    if(!handedOff&&!automaticIds.has(item.id))await observeItem(item);
+   }catch(_){}finally{finish()}
+  })();
+  return true;
+ });
+ // onCreated so registra o download que o determinador nao tratou (ex.: navegador
+ // sem o evento ou download interceptado por outra ferramenta). O pequeno atraso
+ // permite que onDeterminingFilename reivindique o mesmo id sem duplicar registro.
+ chrome.downloads.onCreated.addListener(item=>{
+  setTimeout(()=>{try{if(item&&!automaticIds.has(item.id)&&!determiningIds.has(item.id))observeItem(item).catch(()=>{})}catch(_){}},250);
+ });
+}else{
+ chrome.downloads.onCreated.addListener(async item=>{
+  try{
+   if(await automaticDownload(item))return;
+   await observeItem(item);
+  }catch(_){}
+ });
+}
+async function refreshAction(){
+ const cfg=await state();
+ await chrome.action.setBadgeText({text:cfg.enabled?"":"OFF"});
+ await chrome.action.setBadgeBackgroundColor({color:"#707070"});
+ await chrome.action.setTitle({title:cfg.enabled?"FluxoDM: ativo — clique para desativar":"FluxoDM: desativado — clique para ativar"});
+}
+let toggleQueue=Promise.resolve();
+chrome.action.onClicked.addListener(()=>{
+ toggleQueue=toggleQueue.then(async()=>{const cfg=await state();await chrome.storage.local.set({enabled:!cfg.enabled});await refreshAction()}).catch(()=>{});
+ return toggleQueue;
 });
+chrome.runtime.onStartup.addListener(refreshAction);
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.enabled)refreshAction()});
+refreshAction().catch(()=>{});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||!message||typeof message!=="object")return false;
  if(!["hello","download","capture","listCaptures","clearCaptures"].includes(message.type))return false;

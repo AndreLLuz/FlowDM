@@ -11,7 +11,7 @@ O Flux Download Manager (FluxoDM) é um gerenciador de downloads experimental, d
 
 Este é um projeto independente, não afiliado ao Internet Download Manager. Alguns comandos exibidos em menus ainda são experimentais ou estão desabilitados. Não se trata de um produto final distribuído ao público.
 
-Versão instalada: 0.1.1. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
+Versão instalada: 0.1.2. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
 
 @@1|-1|Primeiros passos
 ## Antes de começar

@@ -1,0 +1,83 @@
+﻿param([switch]$SkipBuild)
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$release=Join-Path $root 'target\release-v012\release'
+$dist=Join-Path $root 'dist\v012'
+$portable=Join-Path $root 'target\package012'
+$issc=Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
+if(-not(Test-Path $issc)){$cmd=Get-Command ISCC.exe -ErrorAction SilentlyContinue; if($cmd){$issc=$cmd.Source}else{$issc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'}}
+if(-not $SkipBuild){
+  Push-Location $root
+  try {
+    cargo build --release --locked --target-dir (Join-Path $root 'target\release-v012')
+    if($LASTEXITCODE -ne 0){throw 'cargo build failed'}
+    $oldHelp=Join-Path $release 'help'
+    if(Test-Path $oldHelp){Remove-Item $oldHelp -Recurse -Force}
+    node scripts\build-help-v011.cjs --release-dir $release
+    if($LASTEXITCODE -ne 0){throw 'offline help build failed'}
+  } finally { Pop-Location }
+}
+$newest=Get-ChildItem -Recurse -File (Join-Path $root 'src'),(Join-Path $root 'locales'),(Join-Path $root 'help') | Where-Object { $_.Extension -ne '.html' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+foreach($name in @('Cargo.toml','Cargo.lock','build.rs')){$item=Get-Item (Join-Path $root $name); if($item.LastWriteTime -gt $newest.LastWriteTime){$newest=$item}}
+$exeInfo=Get-Item (Join-Path $release 'fluxodm.exe')
+if($exeInfo.LastWriteTime -lt $newest.LastWriteTime){throw "fluxodm.exe is older than $($newest.FullName); rebuild required"}
+foreach($file in @('fluxodm.exe','fluxodm-native-host.exe')){if(-not(Test-Path (Join-Path $release $file))){throw "Missing release file: $file"}}
+if(-not(Test-Path (Join-Path $release 'help\pt-BR\index.html'))){throw 'Offline help missing'}
+New-Item -ItemType Directory -Force $dist | Out-Null
+if(Test-Path $portable){Remove-Item $portable -Recurse -Force}
+New-Item -ItemType Directory -Force $portable | Out-Null
+Copy-Item (Join-Path $release 'fluxodm.exe') $portable
+Copy-Item (Join-Path $release 'fluxodm-native-host.exe') $portable
+Copy-Item (Join-Path $release 'help') (Join-Path $portable 'help') -Recurse
+Copy-Item (Join-Path $root 'browser-extension') (Join-Path $portable 'browser-extension') -Recurse
+New-Item -ItemType Directory -Force (Join-Path $portable 'assets') | Out-Null
+Copy-Item (Join-Path $root 'assets\fluxodm.ico'),(Join-Path $root 'assets\fluxodm-classic.ico') (Join-Path $portable 'assets')
+$compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $compiler /nologo /codepage:65001 /target:winexe /reference:System.Web.Extensions.dll "/win32icon:$root\assets\fluxodm.ico" "/out:$portable\FluxoDM-Browser.exe" "$root\packaging\BrowserSetup.cs"
+if($LASTEXITCODE -ne 0){throw 'Browser setup compilation failed'}
+$readme=@'
+FluxoDM 0.1.2 experimental | Windows x64
+
+No ZIP portátil, extraia a pasta inteira para um local gravável. Mantenha portable.flag.
+O histórico e as preferências ficam em Data ao lado do programa. Os downloads
+usam a pasta Downloads do Windows e os caminhos escolhidos são absolutos.
+Na versão instalada, o histórico fica no perfil do Windows.
+
+Integração opcional com Brave, Chrome e Edge
+1. Em Opções, clique em Brave / Chrome / Edge. Escolha o navegador e clique em
+   Ativar / atualizar se ainda não tiver marcado esse navegador no instalador.
+2. Cole o endereço indicado na barra do navegador. Ative Modo do desenvolvedor.
+3. Clique em Carregar sem compactação e escolha a pasta browser-extension.
+4. Clique em Testar conexão na extensão. Use o botão direito sobre um link e
+   escolha Baixar com FluxoDM. Confirme o destino no aplicativo.
+Antes de remover o portátil, desative a integração nos navegadores escolhidos.
+Se mudar a pasta de lugar, atualize a integração e carregue a nova pasta da extensão.
+'@
+[IO.File]::WriteAllText((Join-Path $portable 'LEIA-ME.txt'),$readme,[Text.UTF8Encoding]::new($true))
+$zip=Join-Path $dist 'FluxoDM-Portable-0.1.2-x64.zip'
+if(Test-Path $zip){Remove-Item $zip -Force}
+$flag=Join-Path $portable 'portable.flag'
+New-Item -ItemType File $flag | Out-Null
+Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
+try {
+  $fs=[IO.File]::Create($zip)
+  $za=New-Object IO.Compression.ZipArchive($fs,[IO.Compression.ZipArchiveMode]::Create)
+  try {
+    foreach($item in Get-ChildItem $portable -Recurse -File){
+      $rel=$item.FullName.Substring($portable.Length).TrimStart('\').Replace('\','/')
+      [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za,$item.FullName,$rel,[IO.Compression.CompressionLevel]::Optimal)
+    }
+  } finally { $za.Dispose(); $fs.Dispose() }
+} finally { Remove-Item -LiteralPath $flag }
+$zr=[IO.Compression.ZipFile]::OpenRead($zip)
+try { $names=@($zr.Entries | ForEach-Object { $_.FullName }) } finally { $zr.Dispose() }
+if($names -notcontains 'portable.flag'){throw 'ZIP is missing portable.flag'}
+$bad=@($names | Where-Object { $_ -match '(^|/)Data(/|$)' -or $_ -match '\.(dat|part|tmp|log|lock)$' -or $_ -match 'native-host\.json$' -or $_ -match '\\' })
+if($bad.Count){throw ('ZIP contains unexpected entries: ' + ($bad -join ', '))}
+if(-not(Test-Path $issc)){throw "Inno Setup compiler not found: $issc"}
+& $issc (Join-Path $root 'packaging\FluxoDM-v012.iss')
+if($LASTEXITCODE -ne 0){throw "ISCC failed: $LASTEXITCODE"}
+$hashes=Get-FileHash (Join-Path $dist 'FluxoDM-Setup-0.1.2-x64.exe'),$zip -Algorithm SHA256
+$hashes | ForEach-Object { $_.Hash.ToLowerInvariant() + '  ' + (Split-Path $_.Path -Leaf) } | Set-Content -Encoding ASCII (Join-Path $dist 'SHA256SUMS.txt')
+$hashes | Format-Table Path,Hash -AutoSize
+Get-Item (Join-Path $dist 'FluxoDM-Setup-0.1.2-x64.exe'),$zip | Select Name,Length
