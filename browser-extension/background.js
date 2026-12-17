@@ -14,11 +14,12 @@ function sendToHost(message){return new Promise((resolve,reject)=>{
   if(error)reject(new Error(error.message));else resolve(response||{ok:false,error:"Host sem resposta"});
  });
 })}
-async function sendUrl(url){
+async function sendUrl(url,filename){
  const cfg=await state();
  if(!cfg.enabled)return {ok:false,error:"Integração desativada"};
  if(!FluxCapture.safeUrl(url)||FluxCapture.blocked(FluxCapture.hostname(url),cfg.excludedHosts))return {ok:false,error:"URL inválida ou domínio excluído"};
- return sendToHost({version:1,type:"download",url});
+ const name=typeof filename==="string"?filename.split(/[\\/]/).pop():"";
+ return sendToHost({version:1,type:"download",url,...(name?{filename:name}:{})});
 }
 let recordQueue=Promise.resolve();
 async function recordCandidate(candidate){
@@ -66,7 +67,7 @@ async function automaticDownload(item){
   await chrome.downloads.pause(item.id);paused=true;
   const current=await chrome.downloads.search({id:item.id});
   if(current.length!==1||current[0].state!=="in_progress"||!current[0].paused)return false;
-  const response=await sendUrl(item.finalUrl&&FluxCapture.safeUrl(item.finalUrl)?item.finalUrl:item.url);
+  const response=await sendUrl(item.finalUrl&&FluxCapture.safeUrl(item.finalUrl)?item.finalUrl:item.url,item.filename||current[0].filename);
   if(!response.ok)throw Error(response.error||"FluxoDM não aceitou o download");
   await chrome.downloads.cancel(item.id);handedOff=true;
   automaticIds.add(item.id);pruneIds(automaticIds);
@@ -157,3 +158,4 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  })().then(reply).catch(e=>reply({ok:false,error:e.message}));
  return true;
 });
+

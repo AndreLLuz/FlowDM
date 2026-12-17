@@ -59,6 +59,11 @@ pub fn find_main_window() -> *mut std::ffi::c_void {
 
 #[cfg(windows)]
 pub fn forward_to_running(url: &str) -> ForwardResult {
+    forward_download(url, None)
+}
+
+#[cfg(windows)]
+pub fn forward_download(url: &str, filename: Option<&str>) -> ForwardResult {
     use std::ffi::c_void;
     #[repr(C)]
     struct CopyData {
@@ -79,13 +84,20 @@ pub fn forward_to_running(url: &str) -> ForwardResult {
         ) -> isize;
     }
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
-    let payload = wide(url);
+    let json;
+    let (id, text) = if let Some(name) = filename {
+        json = serde_json::json!({"url":url,"filename":name}).to_string();
+        (0xF108, json.as_str())
+    } else {
+        (0xF107, url)
+    };
+    let payload = wide(text);
     let hwnd = find_main_window();
     if hwnd.is_null() {
         return ForwardResult::NotRunning;
     }
     let data = CopyData {
-        id: 0xF107,
+        id,
         bytes: (payload.len() * 2) as u32,
         data: payload.as_ptr().cast(),
     };

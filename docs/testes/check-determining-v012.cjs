@@ -97,6 +97,12 @@ const base={state:"in_progress",mime:"application/octet-stream"};
  await wait(80);
  assert(sc7.count===1&&sc8.count===1);assert(paused.includes(8)&&paused.includes(9));assert(cancelled.includes(8)&&cancelled.includes(9));
 
+ // Preserve the filename across a redirect to an opaque asset URL.
+ const named={...base,id:21,url:"https://test.example/7z2606-x64.exe",finalUrl:"https://assets.example/opaque-id?signature=x",filename:"C:\\Downloads\\7z2606-x64.exe"};
+ const sn=suggestSpy();determiningListener(named,sn);await wait(80);
+ assert.equal(native.at(-1).filename,"7z2606-x64.exe");
+ assert.equal(native.at(-1).url,named.finalUrl);assert.equal(sn.count,1);
+
  // Sem a API nova (navegador antigo), o caminho legado continua funcional.
  let legacyCreated;let legacyNative=0;
  const legacyChrome={
@@ -112,3 +118,4 @@ const base={state:"in_progress",mime:"application/octet-stream"};
 
  console.log("DETERMINING_FILENAME_TESTS=PASS: suggest em todos os caminhos, captura unica, falha retoma, concorrencia, fallback e item.filename");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

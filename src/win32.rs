@@ -218,6 +218,7 @@ extern "system" {
     pub fn GetWindowTextW(h: Hwnd, t: *mut u16, n: i32) -> i32;
     pub fn GetWindowTextLengthW(h: Hwnd) -> i32;
     pub fn GetDlgItem(h: Hwnd, id: i32) -> Hwnd;
+    pub fn GetClassNameW(h: Hwnd, t: *mut u16, n: i32) -> i32;
     pub fn EnableWindow(h: Hwnd, e: i32) -> i32;
     pub fn IsWindowEnabled(h: Hwnd) -> i32;
     pub fn WindowFromPoint(p: Point) -> Hwnd;

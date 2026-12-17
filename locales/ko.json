@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "대기열 요일과 시간을 예약하고 FluxoDM를 열어두세요.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "강력한 ETag는 다운로드를 안전하게 재개하는 데 도움이 됩니다.",
   "Para Torrent, escolha uma pasta nova e vazia.": "Torrent의 경우 비어 있는 새 폴더를 선택합니다.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "도구 모음 크기와 언어를 변경하려면 보기 메뉴를 사용하세요."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "도구 모음 크기와 언어를 변경하려면 보기 메뉴를 사용하세요.",
+  "Sim": "예",
+  "Não": "아니요"
 }

@@ -76,7 +76,7 @@ fn run_worker(
     connections: u8,
 ) {
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-    let result = run_transfer_auto_into_with_connections(
+    let mut result = run_transfer_auto_into_with_connections(
         &url,
         &mut state,
         control,
@@ -93,6 +93,11 @@ fn run_worker(
             }
         },
     );
+    if matches!(result, Ok(TransferOutcome::Cancelled)) {
+        if let Err(e) = state.discard_partial() {
+            result = Err(e);
+        }
+    }
     let _ = tx.send(Event::Finished { result, state });
 }
 

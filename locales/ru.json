@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "Запланируйте дни и время очереди и держите FluxoDM открытым.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "Надежный ETag помогает защитить безопасное возобновление загрузок.",
   "Para Torrent, escolha uma pasta nova e vazia.": "Для Torrent выберите новую пустую папку.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "Используйте меню «Вид», чтобы изменить размер и язык панели инструментов."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "Используйте меню «Вид», чтобы изменить размер и язык панели инструментов.",
+  "Sim": "Да",
+  "Não": "Нет"
 }

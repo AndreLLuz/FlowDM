@@ -64,14 +64,19 @@ where
 }
 
 #[cfg(windows)]
-fn deliver_to_app(executable: &Path, url: &str, timeout: std::time::Duration) -> Value {
-    use crate::browser_ipc::{forward_to_running, ForwardResult};
+fn deliver_to_app(
+    executable: &Path,
+    url: &str,
+    filename: Option<&str>,
+    timeout: std::time::Duration,
+) -> Value {
+    use crate::browser_ipc::{forward_download, ForwardResult};
     let delivered = json!({"ok":true,"status":"janela de confirmacao solicitada"});
     let busy = json!({
         "ok":false,
         "error":"FluxoDM ocupado; feche a janela de confirmacao e tente novamente"
     });
-    match forward_to_running(url) {
+    match forward_download(url, filename) {
         ForwardResult::Delivered => return delivered,
         ForwardResult::Busy => return busy,
         ForwardResult::NotRunning => {}
@@ -91,7 +96,7 @@ fn deliver_to_app(executable: &Path, url: &str, timeout: std::time::Duration) ->
         return json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"});
     };
     let outcome = wait_for_delivery(
-        || forward_to_running(url),
+        || forward_download(url, filename),
         || matches!(child.try_wait(), Ok(Some(_))),
         timeout,
     );
@@ -123,6 +128,28 @@ pub fn valid_origin(origin: &str) -> bool {
     };
     id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
 }
+/// Only a leaf name may cross the browser/host boundary, never a path.
+pub fn valid_filename(name: &str) -> bool {
+    if name.is_empty()
+        || name.len() > 240
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+    {
+        return false;
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    !["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"].contains(&stem.as_str())
+        && !(stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+}
 pub fn valid_url(input: &str) -> bool {
     if input.is_empty() || input.len() > MAX_URL || input.chars().any(char::is_control) {
         return false;
@@ -148,14 +175,24 @@ pub fn process_message(
     let Some(obj) = message.as_object() else {
         return json!({"ok":false,"error":"mensagem invalida"});
     };
-    if obj.len() > 3 || obj.get("version").and_then(Value::as_u64) != Some(1) {
+    if obj.len() > 4 || obj.get("version").and_then(Value::as_u64) != Some(1) {
         return json!({"ok":false,"error":"protocolo invalido"});
     }
     match obj.get("type").and_then(Value::as_str) {
         Some("hello") if obj.len() == 2 => {
             json!({"ok":true,"version":1,"app":"FluxoDM","release":env!("CARGO_PKG_VERSION")})
         }
-        Some("download") if obj.len() == 3 => {
+        Some("download") if obj.len() == 3 || obj.len() == 4 => {
+            if obj
+                .keys()
+                .any(|k| !["version", "type", "url", "filename"].contains(&k.as_str()))
+            {
+                return json!({"ok":false,"error":"campos nao permitidos"});
+            }
+            let filename = obj.get("filename").and_then(Value::as_str);
+            if obj.contains_key("filename") && !filename.is_some_and(valid_filename) {
+                return json!({"ok":false,"error":"nome de arquivo invalido"});
+            }
             let Some(url) = obj.get("url").and_then(Value::as_str) else {
                 return json!({"ok":false,"error":"URL ausente"});
             };
@@ -169,7 +206,7 @@ pub fn process_message(
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
             {
-                return deliver_to_app(executable, url, HOST_START_TIMEOUT);
+                return deliver_to_app(executable, url, filename, HOST_START_TIMEOUT);
             }
             #[cfg(not(windows))]
             {
@@ -245,6 +282,24 @@ pub fn run_host() -> io::Result<()> {
 mod tests {
     use super::*;
     const ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+    #[test]
+    fn filename_rules() {
+        assert!(valid_filename("7z2606-x64.exe"));
+        assert!(valid_filename("relatório.pdf"));
+        for name in [
+            "../evil.exe",
+            "C:\\file.exe",
+            "file.exe:payload",
+            "CON.txt",
+            "LPT1.exe",
+            "x.",
+            "x ",
+            "",
+            "a\n.exe",
+        ] {
+            assert!(!valid_filename(name), "{name}");
+        }
+    }
     #[test]
     fn origin_rules() {
         assert!(valid_origin(ORIGIN));

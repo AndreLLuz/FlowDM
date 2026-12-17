@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "Дарааллын өдөр, цагийг төлөвлөж FluxoDM-г нээлттэй байлга.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "Хүчтэй ETag нь татан авалтыг аюулгүйгээр сэргээхэд тусалдаг.",
   "Para Torrent, escolha uma pasta nova e vazia.": "Torrent-ийн хувьд шинэ, хоосон хавтас сонгоно уу.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "Хэрэгслийн самбарын хэмжээ болон хэлийг өөрчлөхийн тулд View цэсийг ашиглана уу."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "Хэрэгслийн самбарын хэмжээ болон хэлийг өөрчлөхийн тулд View цэсийг ашиглана уу.",
+  "Sim": "Тийм",
+  "Não": "Үгүй"
 }

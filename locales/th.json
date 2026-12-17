@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "กำหนดเวลาวันและเวลาของคิวและเปิด FluxoDM ไว้",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "ETag ที่แข็งแกร่งจะช่วยปกป้องการดาวน์โหลดต่อได้อย่างปลอดภัย",
   "Para Torrent, escolha uma pasta nova e vazia.": "สำหรับ Torrent ให้เลือกโฟลเดอร์ใหม่ที่ว่างเปล่า",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "ใช้เมนูมุมมองเพื่อเปลี่ยนขนาดแถบเครื่องมือและภาษา"
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "ใช้เมนูมุมมองเพื่อเปลี่ยนขนาดแถบเครื่องมือและภาษา",
+  "Sim": "ใช่",
+  "Não": "ไม่ใช่"
 }

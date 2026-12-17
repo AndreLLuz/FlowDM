@@ -167,6 +167,8 @@ fn stream_probe_response(
     }
     state.total = unsafe { content_length(request.request.0)? };
     state.validator = unsafe { strong_etag(header(request.request.0, "ETag")?) };
+    control.resumable.store(state.validator.is_some() && state.total.is_some()
+        && unsafe { header(request.request.0, "Accept-Ranges")? }.is_some_and(|v| v.eq_ignore_ascii_case("bytes")), Ordering::Release);
     let file = state.file.as_mut().unwrap();
     let mut buffer = [0u8; 65536];
     progress(0, state.total);
@@ -394,6 +396,7 @@ pub fn run_transfer_auto_into_with_connections(
     {
         return Err(invalid("Estado segmentado inconsistente."));
     }
+    control.resumable.store(true, Ordering::Release);
     let (received, lengths) = state.segment_snapshot();
     progress(state.bytes, Some(total), received, lengths);
     let abort = AtomicBool::new(false);
@@ -461,3 +464,4 @@ pub fn run_transfer_auto_into_with_connections(
     let _ = fs::remove_file(&state.part);
     Ok(TransferOutcome::Completed)
 }
+

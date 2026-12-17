@@ -152,6 +152,9 @@ struct Control {
 struct App {
     main: Hwnd,
     progress: Hwnd,
+    delete_window: Hwnd,
+    delete_target: Option<u64>,
+    pending_delete: Option<(u64, bool)>,
     confirm: Hwnd,
     complete: Hwnd,
     complete_download_id: Option<u64>,
@@ -889,12 +892,16 @@ unsafe fn theme() {
         SendMessageW((*APP).tree, 0x111e, 0, fg as isize);
     }
     for c in (*APP).controls.clone() {
+        // ComboBox só escurece o campo fechado com o tema CFD.
+        let mut class = [0u16; 16];
+        let len = GetClassNameW(c.h, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+        let combo = String::from_utf16_lossy(&class[..len]).eq_ignore_ascii_case("ComboBox");
         SetWindowTheme(
             c.h,
-            wide(if (*APP).dark {
-                "DarkMode_Explorer"
-            } else {
-                "Explorer"
+            wide(match ((*APP).dark, combo) {
+                (true, true) => "DarkMode_CFD",
+                (true, false) => "DarkMode_Explorer",
+                (false, _) => "Explorer",
             })
             .as_ptr(),
             null(),
@@ -2033,7 +2040,9 @@ unsafe fn create_main() {
     layout_main();
     rebuild_list();
     theme();
-    ShowWindow(h, 5);
+    if !std::env::args_os().any(|arg| arg == "--host-spawn") {
+        ShowWindow(h, 5);
+    }
     // Re-measure after the window is attached to its monitor: GetDpiForWindow
     // can report the fallback DPI before the first ShowWindow on PMv2 systems.
     fit_at_dpi(h, 1160, 720, MAIN_STYLE, true, dpi(h));
@@ -2199,12 +2208,7 @@ unsafe fn open_progress() {
     for i in 0..20 {
         cell((*APP).connections, i, 0, &(i + 1).to_string(), true);
     }
-    label(
-        h,
-        ui_text("DEMONSTRAÇÃO • segmentos e velocidades simulados"),
-        235,
-        [20, 663, 780, 22],
-    );
+    label(h, "", 235, [20, 663, 780, 22]);
     if let Some(d) = selected() {
         set_check(h, 242, d.limit.is_some());
         if let Some(l) = d.limit {
@@ -2288,7 +2292,7 @@ unsafe fn update_progress() {
             Status::Paused => ui_text("Pausado").into(),
             Status::Queued => ui_text("Na fila").into(),
             Status::Complete => ui_text("Completo").into(),
-            Status::Cancelled => ui_text("Cancelado — parcial preservado").into(),
+            Status::Cancelled => ui_text("cancelled").into(),
             Status::Stopping => ui_text("Aguardando operação de rede parar...").into(),
             Status::Error => unreachable!(),
         }
@@ -2344,7 +2348,7 @@ unsafe fn update_progress() {
             if !d.real {
                 ui_text("Sim (simulado)")
             } else if d.resumable {
-                ui_text("Sim — ETag validado")
+                ui_text("Sim")
             } else {
                 ui_text("Ainda não confirmada")
             }
@@ -2355,20 +2359,7 @@ unsafe fn update_progress() {
             260,
             ui_format("Salvar em: {}", &[format!("{}", d.destination)]),
         ),
-        (
-            235,
-            if d.real {
-                ui_format(
-                    "HTTP/HTTPS • {} conexão(ões) real(is) • parcial preservado ao interromper",
-                    &[format!(
-                        "{}",
-                        d.segment_lengths.iter().filter(|&&n| n > 0).count().max(1)
-                    )],
-                )
-            } else {
-                ui_text("DEMONSTRAÇÃO • dados simulados").into()
-            },
-        ),
+        (235, String::new()),
     ] {
         set_text(item(h, id), &text);
     }
@@ -2453,7 +2444,7 @@ unsafe fn close_window(h: Hwnd) {
     if h.is_null() {
         return;
     }
-    if h == (*APP).confirm {
+    if h == (*APP).confirm || h == (*APP).delete_window {
         EnableWindow((*APP).main, 1);
     }
     if h == (*APP).support_window {
@@ -2473,7 +2464,7 @@ unsafe fn open_confirm() {
         ui_text("Informação do arquivo de download"),
         700,
         390,
-        (*APP).main,
+        null_mut(),
         false,
     );
     (*APP).confirm = h;
@@ -3833,38 +3824,34 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 }
             }
         }
-        104 => {
-            if let Some(d) = selected() {
-                let message = ui_format("Tem certeza que deseja excluir \"{}\" da lista de downloads?\n\nO arquivo baixado no disco NÃO será apagado.", &[format!("{}", d.name)]);
-                // MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2:
-                // no destructive action unless the user explicitly chooses SIM.
-                if MessageBoxW(
-                    (*APP).main,
-                    wide(&message).as_ptr(),
-                    wide(ui_text("Confirmar exclusão — FluxoDM")).as_ptr(),
-                    0x4 | 0x20 | 0x100,
-                ) != 6
-                {
+        104 => open_delete_confirmation(),
+        1801 if h == (*APP).delete_window => {
+            if check(h, 1801) {
+                set_check(h, 1802, false);
+            }
+            enable(h, 1802, !check(h, 1801));
+        }
+        1803 if h == (*APP).delete_window => {
+            let disk = check(h, 1801);
+            if let Some(id) = (*APP).delete_target {
+                let skip = !disk && check(h, 1802);
+                if let Err(e) = std::fs::write(
+                    (*APP).persistence_dir.join("delete-list-confirmation.json"),
+                    if skip { "true" } else { "false" },
+                ) {
+                    MessageBoxW(
+                        h,
+                        wide(&e.to_string()).as_ptr(),
+                        wide("FluxoDM").as_ptr(),
+                        0x30,
+                    );
                     return;
                 }
-                if torrent_source(&d.url) {
-                    torrent_remove_id(d.id);
-                } else if (*APP).jobs.get(&d.id).is_some_and(|j| j.worker.is_some()) {
-                    stop_real((*APP).selection, true);
-                    MessageBoxW(h, wide(ui_text("Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.")).as_ptr(), wide("FluxoDM").as_ptr(), 0x40);
-                } else {
-                    close_window((*APP).progress);
-                    close_window((*APP).complete);
-                    (*APP).jobs.remove(&d.id);
-                    (*APP).queue_plan.remove(d.id);
-                    (*APP).queue_dirty = true;
-                    (*APP).downloads.remove((*APP).selection);
-                    (*APP).persistence_dirty = true;
-                    (*APP).selection = 0;
-                    rebuild_list();
-                }
+                close_window(h);
+                request_delete(id, disk);
             }
         }
+        1804 if h == (*APP).delete_window => close_window(h),
         105 => {
             torrent_remove_completed();
             close_window((*APP).progress);
@@ -3927,6 +3914,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         232 => {
             stop_real((*APP).active, true);
+            close_window((*APP).progress);
             update_progress();
             update_list();
         }
@@ -4165,10 +4153,10 @@ unsafe fn receive_browser_link(data: isize) -> isize {
         return 0;
     }
     let packet = &*(data as *const BrowserCopyData);
-    if packet.id != 0xF107
+    if ![0xF107, 0xF108].contains(&packet.id)
         || packet.data.is_null()
         || packet.bytes < 4
-        || packet.bytes > 2 * (crate::browser_bridge::MAX_URL as u32 + 1)
+        || packet.bytes > 2 * (crate::browser_bridge::MAX_URL as u32 + 2048)
         || packet.bytes % 2 != 0
     {
         return 0;
@@ -4177,8 +4165,25 @@ unsafe fn receive_browser_link(data: isize) -> isize {
     if slice.last() != Some(&0) || slice[..slice.len() - 1].contains(&0) {
         return 0;
     }
-    let Ok(url) = String::from_utf16(&slice[..slice.len() - 1]) else {
+    let Ok(payload) = String::from_utf16(&slice[..slice.len() - 1]) else {
         return 0;
+    };
+    let (url, filename) = if packet.id == 0xF108 {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
+            return 0;
+        };
+        let Some(url) = value.get("url").and_then(|v| v.as_str()) else {
+            return 0;
+        };
+        let Some(name) = value.get("filename").and_then(|v| v.as_str()) else {
+            return 0;
+        };
+        if !crate::browser_bridge::valid_filename(name) {
+            return 0;
+        }
+        (url.to_owned(), Some(name.to_owned()))
+    } else {
+        (payload, None)
     };
     if !crate::browser_bridge::valid_url(&url) {
         return 0;
@@ -4189,12 +4194,8 @@ unsafe fn receive_browser_link(data: isize) -> isize {
     }
     set_text(item((*APP).confirm, 301), &url);
     update_suggested_destination((*APP).confirm, &url);
-    // Se a janela estava oculta na bandeja ou minimizada, restaura antes de trazer
-    // a confirmacao para frente (o navegador costuma estar em primeiro plano).
-    if IsIconic((*APP).main) != 0 {
-        ShowWindow((*APP).main, 9);
-    } else if IsWindowVisible((*APP).main) == 0 {
-        ShowWindow((*APP).main, 5);
+    if let Some(name) = filename {
+        update_named_destination((*APP).confirm, &name);
     }
     ShowWindow((*APP).confirm, 5);
     present_window((*APP).confirm);
@@ -4489,6 +4490,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 (*APP).progress = null_mut();
                 (*APP).connections = null_mut();
             }
+            if h == (*APP).delete_window {
+                (*APP).delete_window = null_mut();
+                (*APP).delete_target = None;
+                EnableWindow((*APP).main, 1);
+            }
             if h == (*APP).confirm {
                 (*APP).confirm = null_mut();
                 EnableWindow((*APP).main, 1);
@@ -4542,6 +4548,9 @@ pub fn run() {
         APP = Box::into_raw(Box::new(App {
             main: null_mut(),
             progress: null_mut(),
+            delete_window: null_mut(),
+            delete_target: None,
+            pending_delete: None,
             confirm: null_mut(),
             complete: null_mut(),
             complete_download_id: None,
@@ -5070,6 +5079,12 @@ unsafe fn update_suggested_destination(h: Hwnd, url: &str) {
     let Some(name) = suggested_http_filename(url) else {
         return;
     };
+    update_named_destination(h, &name);
+}
+unsafe fn update_named_destination(h: Hwnd, name: &str) {
+    if startup_argument("--output").is_some() || !crate::browser_bridge::valid_filename(name) {
+        return;
+    }
     let current = get_text(item(h, 306));
     let current_path = std::path::Path::new(&current);
     let current_name = current_path
@@ -5108,21 +5123,77 @@ unsafe fn update_suggested_destination(h: Hwnd, url: &str) {
             original_folder
         };
     if available_folder(&folder) {
-        let candidate = folder.join(name);
-        if !candidate.exists() {
-            let mut part = candidate.as_os_str().to_os_string();
-            part.push(".part");
-            if !std::path::Path::new(&part).exists() {
-                let suggestion = candidate.to_string_lossy().into_owned();
-                set_text(item(h, 306), &suggestion);
-                SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = Some(suggestion));
-            }
+        let reserved: Vec<PathBuf> = (*APP)
+            .downloads
+            .iter()
+            .map(|d| PathBuf::from(&d.destination))
+            .collect();
+        if let Some(candidate) = numbered_destination(&folder, name, &reserved) {
+            let suggestion = candidate.to_string_lossy().into_owned();
+            set_text(item(h, 306), &suggestion);
+            SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = Some(suggestion));
         }
     }
 }
+fn numbered_destination(folder: &Path, name: &str, reserved: &[PathBuf]) -> Option<PathBuf> {
+    let path = Path::new(name);
+    let stem = path.file_stem()?.to_str()?;
+    let ext = path.extension().and_then(|s| s.to_str());
+    for n in 1..=10000 {
+        let leaf = if n == 1 {
+            name.to_owned()
+        } else {
+            format!(
+                "{stem}_{n}{}",
+                ext.map(|e| format!(".{e}")).unwrap_or_default()
+            )
+        };
+        let candidate = folder.join(leaf);
+        let taken = reserved.iter().any(|p| {
+            p.to_string_lossy()
+                .eq_ignore_ascii_case(&candidate.to_string_lossy())
+        });
+        if !taken
+            && !candidate.exists()
+            && !PathBuf::from(format!("{}.part", candidate.display())).exists()
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
 #[cfg(test)]
 mod filename_tests {
-    use super::suggested_http_filename;
+    use super::*;
+    #[test]
+    fn repeated_downloads_preserve_extensions_and_existing_files() {
+        let dir = std::env::temp_dir().join(format!("fluxodm-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("7z2606-x64.exe");
+        std::fs::write(&base, b"original").unwrap();
+        let two = numbered_destination(&dir, "7z2606-x64.exe", &[]).unwrap();
+        assert_eq!(two.file_name().unwrap(), "7z2606-x64_2.exe");
+        std::fs::write(&two, b"second").unwrap();
+        let three = numbered_destination(&dir, "7z2606-x64.exe", &[]).unwrap();
+        assert_eq!(three.file_name().unwrap(), "7z2606-x64_3.exe");
+        let four = numbered_destination(&dir, "7z2606-x64.exe", &[three]).unwrap();
+        assert_eq!(four.file_name().unwrap(), "7z2606-x64_4.exe");
+        std::fs::write(dir.join("archive.zip.part"), b"active").unwrap();
+        assert_eq!(
+            numbered_destination(&dir, "archive.zip", &[])
+                .unwrap()
+                .file_name()
+                .unwrap(),
+            "archive_2.zip"
+        );
+        assert_eq!(std::fs::read(&base).unwrap(), b"original");
+        assert_eq!(queues::classify("7z2606-x64_3.exe"), 4);
+        assert_eq!(queues::classify("archive_2.zip"), 1);
+        assert_eq!(queues::classify("Ubuntu.iso"), 0);
+        assert_eq!(queues::classify("document.pdf"), 2);
+        assert_eq!(queues::classify("song.mp3"), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn extracts_http_filename_without_query() {
         assert_eq!(
@@ -5304,6 +5375,20 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         d.status = Status::Stopping;
         (*APP).persistence_dirty = true;
     } else if d.status != Status::Complete {
+        if cancel {
+            if let Some(state) = (*APP).jobs.get_mut(&d.id).and_then(|j| j.state.as_mut()) {
+                if let Err(e) = state.discard_partial() {
+                    d.error = e.to_string();
+                    d.status = Status::Error;
+                    return;
+                }
+            }
+            if let Some(job) = (*APP).jobs.get_mut(&d.id) {
+                job.state = None;
+            }
+            d.parts = [0; 20];
+            d.resumable = false;
+        }
         d.status = if cancel {
             Status::Cancelled
         } else {
@@ -5379,6 +5464,10 @@ unsafe fn poll_real() {
                         segments,
                         segment_lengths,
                     } => {
+                        d.resumable = worker
+                            .control
+                            .resumable
+                            .load(std::sync::atomic::Ordering::Acquire);
                         d.parts = segments;
                         d.segment_lengths = segment_lengths;
                         d.total = total.unwrap_or(0);
@@ -5406,7 +5495,11 @@ unsafe fn poll_real() {
                                     TransferOutcome::Paused => Status::Paused,
                                     TransferOutcome::Cancelled => Status::Cancelled,
                                 };
-                                job.state = Some(state);
+                                job.state = if outcome == TransferOutcome::Cancelled {
+                                    None
+                                } else {
+                                    Some(state)
+                                };
                                 (*APP).persistence_dirty = true;
                             }
                             Err(e) => {
@@ -5456,6 +5549,7 @@ unsafe fn poll_real() {
             }
         }
     }
+    finish_pending_delete();
     for error in errors {
         if !(*APP).closing {
             MessageBoxW(
@@ -5504,6 +5598,7 @@ fn startup_argument(name: &str) -> Option<String> {
 }
 
 include!("ui_file_actions.rs");
+include!("ui_delete.rs");
 include!("ui_settings.rs");
 include!("ui_torrent.rs");
 include!("ui_persistence.rs");

@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "安排排队日期和时间并保持 FluxoDM 开放。",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "强大的 ETag 有助于保护下载的安全恢复。",
   "Para Torrent, escolha uma pasta nova e vazia.": "对于 Torrent，选择一个新的空文件夹。",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "使用“视图”菜单更改工具栏大小和语言。"
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "使用“视图”菜单更改工具栏大小和语言。",
+  "Sim": "是",
+  "Não": "否"
 }

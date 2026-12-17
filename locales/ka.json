@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "დაგეგმეთ რიგის დღეები და დროები და დატოვეთ FluxoDM ღია.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "ძლიერი ETag დაგეხმარებათ ჩამოტვირთვების უსაფრთხო განახლების დაცვაში.",
   "Para Torrent, escolha uma pasta nova e vazia.": "ტორენტისთვის აირჩიეთ ახალი, ცარიელი საქაღალდე.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "გამოიყენეთ View მენიუ ინსტრუმენტთა ზოლის ზომისა და ენის შესაცვლელად."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "გამოიყენეთ View მენიუ ინსტრუმენტთა ზოლის ზომისა და ენის შესაცვლელად.",
+  "Sim": "დიახ",
+  "Não": "არა"
 }

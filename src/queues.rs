@@ -418,7 +418,7 @@ pub fn classify(name: &str) -> usize {
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "csv" | "odt"
         | "ods" | "rtf" | "epub" => 2,
         "mp3" | "flac" | "wav" | "aac" | "ogg" | "m4a" | "wma" => 3,
-        "exe" | "msi" | "msix" | "appx" | "apk" | "iso" | "dmg" | "deb" | "rpm" => 4,
+        "exe" | "msi" | "msix" | "appx" | "apk" | "dmg" | "deb" | "rpm" => 4,
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "m4v" | "ts" => 5,
         "torrent" => 6,
         _ => 0,

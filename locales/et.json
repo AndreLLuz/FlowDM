@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "Planeerige järjekorra päevad ja kellaajad ning hoidke FluxoDM avatuna.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "Tugev ETag aitab kaitsta allalaadimise turvalist jätkamist.",
   "Para Torrent, escolha uma pasta nova e vazia.": "Torrenti jaoks valige uus tühi kaust.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "Kasutage menüüd Vaade tööriistariba suuruse ja keele muutmiseks."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "Kasutage menüüd Vaade tööriistariba suuruse ja keele muutmiseks.",
+  "Sim": "Jah",
+  "Não": "Ei"
 }

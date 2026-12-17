@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "キューに並ぶ曜日と時間をスケジュールし、FluxoDM を開いたままにしておきます。",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "強力な ETag は、ダウンロードの安全な再開を保護するのに役立ちます。",
   "Para Torrent, escolha uma pasta nova e vazia.": "Torrent の場合は、新しい空のフォルダーを選択します。",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "ツールバーのサイズと言語を変更するには、[表示] メニューを使用します。"
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "ツールバーのサイズと言語を変更するには、[表示] メニューを使用します。",
+  "Sim": "はい",
+  "Não": "いいえ"
 }

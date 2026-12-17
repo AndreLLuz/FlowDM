@@ -244,6 +244,24 @@ pub struct TransferState {
     file: Option<File>,
 }
 impl TransferState {
+    pub fn discard_partial(&mut self) -> io::Result<()> {
+        // Never delete the final destination. A completed transfer has no owned partial.
+        if self.file.is_none() {
+            return Ok(());
+        }
+        drop(self.file.take());
+        match fs::remove_file(&self.part) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        remove_recovery(&self.destination)?;
+        self.bytes = 0;
+        self.total = None;
+        self.validator = None;
+        self.segments = None;
+        Ok(())
+    }
     pub fn new(destination: &Path) -> io::Result<Self> {
         validate_destination(destination)?;
         let part = part_path(destination);
@@ -278,6 +296,7 @@ fn validate_destination(destination: &Path) -> io::Result<()> {
 }
 #[derive(Default)]
 pub struct TransferControl {
+    pub resumable: AtomicBool,
     paused: AtomicBool,
     cancelled: AtomicBool,
     rate_limit: AtomicU64,
@@ -447,6 +466,14 @@ pub fn run_transfer_into(
         {
             return Err(invalid("Content-Length incompatível com a retomada."));
         }
+        control.resumable.store(
+            state.validator.is_some()
+                && state.total.is_some()
+                && (status == 206
+                    || header(request.0, "Accept-Ranges")?
+                        .is_some_and(|v| v.eq_ignore_ascii_case("bytes"))),
+            Ordering::Release,
+        );
         file.seek(SeekFrom::Start(state.bytes))?;
         progress(state.bytes, state.total);
         let mut buffer = [0u8; 65536];
@@ -920,5 +947,31 @@ mod tests {
         assert_eq!(fs::read(&part).unwrap(), b"keep");
         fs::remove_file(part).unwrap();
         fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod cancel_cleanup_tests {
+    use super::*;
+    #[test]
+    fn discards_owned_partial_but_preserves_final_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "fluxodm-cancel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("file.exe");
+        let mut state = TransferState::new(&dest).unwrap();
+        state.file.as_mut().unwrap().write_all(b"partial").unwrap();
+        fs::write(&dest, b"external file").unwrap();
+        state.discard_partial().unwrap();
+        assert!(!part_path(&dest).exists());
+        assert_eq!(fs::read(&dest).unwrap(), b"external file");
+        state.discard_partial().unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }

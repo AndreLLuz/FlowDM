@@ -402,5 +402,7 @@
   "Agende dias e horários das filas e mantenha o FluxoDM aberto.": "Sıra günlerini ve saatlerini planlayın ve FluxoDM'yi açık tutun.",
   "Um ETag forte ajuda a proteger a retomada segura de downloads.": "Güçlü bir ETag, indirme işlemlerinin güvenli bir şekilde sürdürülmesine yardımcı olur.",
   "Para Torrent, escolha uma pasta nova e vazia.": "Torrent için yeni, boş bir klasör seçin.",
-  "Use Visualizar para alterar tamanho dos botões e idioma.": "Araç çubuğu boyutunu ve dilini değiştirmek için Görünüm menüsünü kullanın."
+  "Use Visualizar para alterar tamanho dos botões e idioma.": "Araç çubuğu boyutunu ve dilini değiştirmek için Görünüm menüsünü kullanın.",
+  "Sim": "Evet",
+  "Não": "Hayır"
 }
