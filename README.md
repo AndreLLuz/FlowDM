@@ -16,9 +16,9 @@ Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
 </div>
 
 
-## 🤖 Equipe de desenvolvimento
+<h2 align="center">🤖 Equipe de desenvolvimento</h2>
 
-O FluxoDM é desenvolvido por **André Luz**, com a colaboração de quatro assistentes de IA:
+<p align="center">O FluxoDM é desenvolvido por <strong>André Luz</strong>, com a colaboração de quatro assistentes de IA:</p>
 
 <div align="center">
 
