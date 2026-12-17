@@ -15,6 +15,31 @@ Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
 
 </div>
 
+
+## 🤖 Equipe de desenvolvimento
+
+O FluxoDM é desenvolvido por **André Luz**, com a colaboração de quatro assistentes de IA:
+
+<div align="center">
+
+![ChatGPT](https://img.shields.io/badge/ChatGPT-OpenAI-10A37F?logo=openai&logoColor=white)
+![Claude](https://img.shields.io/badge/Claude-Anthropic-D97757?logo=anthropic&logoColor=white)
+![OpenCode](https://img.shields.io/badge/OpenCode-DeepSeek%20V4.1%20Flash%20%7C%20Free-4B6BFB)
+![Muse](https://img.shields.io/badge/Muse-Meta-0866FF?logo=meta&logoColor=white)
+
+**Quatro IAs, um desenvolvedor e nenhuma cota infinita.** 😂
+
+*A cota acaba. O desenvolvimento continua.*
+
+</div>
+
+Cada ferramenta ajuda em partes diferentes do trabalho — planejamento, programação, investigação, testes e documentação. O OpenCode utiliza atualmente o modelo **DeepSeek V4.1 Flash (gratuito)**; esse modelo pode mudar conforme a disponibilidade.
+
+O revezamento é simples: quando uma cota termina, outra IA entra em campo. O responsável pelo projeto continua sendo André, que orienta as decisões, revisa as alterações e valida os resultados.
+
+> Desenvolvido com Rust, colaboração entre IAs e uma quantidade considerável de paciência para esperar a renovação das cotas.
+
+
 ---
 
 ## Recursos
