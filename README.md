@@ -9,9 +9,9 @@ Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.1-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.2-39%20idiomas-7556D8)
 
-[Baixar a prévia 0.1.1](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.1) · [Código-fonte](https://github.com/AndreLLuz/FluxoDM) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
+[Downloads disponíveis (0.1.1)](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.1) · [Código da 0.1.2](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.2) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
 
 </div>
 
@@ -42,13 +42,28 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Prévia 0.1.2 em preparação (ainda não publicada)
+## Versão 0.1.2 — código publicado, download em preparação
 
-A versão **0.1.2** está sendo finalizada com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FluxoDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+O código da versão **0.1.2** já está disponível na branch principal e na tag `v0.1.2`, com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FluxoDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
-Os candidatos para Windows x64 foram gerados e validados em ambiente isolado, mas **não estão disponíveis como release oficial**. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. A versão permanece experimental, sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
+Os pacotes candidatos para Windows x64 foram gerados e validados em ambiente isolado. **A tag de código v0.1.2 não significa que instalador e portátil já estejam publicados em GitHub Releases**; confira a [página de lançamentos](https://github.com/AndreLLuz/FluxoDM/releases) para saber quais downloads estão disponíveis. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. A versão permanece experimental, sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
 
-**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` incluído nos pacotes quando forem publicados.
+**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote quando ele estiver disponível. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
+
+## Planejamento da versão 0.1.3
+
+A **0.1.3 ainda não foi implementada**. O cronograma abaixo reúne ajustes planejados, sujeitos a testes e revisão antes de qualquer lançamento.
+
+| Área | Ajustes planejados |
+|---|---|
+| Informações do servidor | Identificar a localização do servidor; mostrar bandeira e nome do país. |
+| Janela principal e bandeja | Remover texto técnico do rodapé sem perder a faixa cinza inferior; criar botão para minimizar à bandeja, ícone indicativo de downloads ativos e restauração de janelas minimizadas. |
+| Categorias e nomes | Adicionar categoria/pasta **Geral**; revisar a classificação de arquivos **ISO**; corrigir nomes provisórios terminados em `.bin`. |
+| Interface | Revisar alinhamentos e dimensões; comparar individualmente as telas com o IDM como referência funcional e visual, mantendo identidade própria. |
+| Continuação e cancelamento | Detectar a capacidade de retomada durante o download; simplificar essa informação; diferenciar **Pausar** de **Cancelar** e adicionar confirmação de cancelamento. |
+| Qualidade da distribuição | Testar novamente a instalação e a desinstalação dos pacotes da próxima versão. |
+
+**Estado dos 17 itens:** planejados — nenhum deve ser interpretado como funcionalidade pronta na 0.1.2.
 
 ## Recursos
 
@@ -56,7 +71,7 @@ Os candidatos para Windows x64 foram gerados e validados em ambiente isolado, ma
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
 - **Extensão para navegador:** na candidata **0.1.2**, o fluxo de instalação e os testes ponta a ponta têm escopo **Brave**. Chrome e Edge não foram validados integralmente nesta versão; as referências às versões anteriores abaixo são históricas.
-- **Idiomas:** a prévia 0.1.1 inclui 39 catálogos. A revisão linguística humana ainda está pendente.
+- **Idiomas:** o código da 0.1.2 inclui 39 catálogos de interface, com 424 textos verificados automaticamente por catálogo. A revisão linguística humana ainda está pendente.
 
 ## Prévia visual da versão 0.1.1
 
@@ -70,7 +85,7 @@ Os candidatos para Windows x64 foram gerados e validados em ambiente isolado, ma
 
 ## Código e compilação
 
-A versão pública disponível no momento desta preparação continua sendo a **0.1.1**. A **0.1.2 está em revisão local**, sem tag ou Release publicado. Consulte `docs/release-v0.1.2.md` para as notas candidatas e `HANDOFF.md` para o estado do desenvolvimento.
+A tag **v0.1.2** já contém o código da nova versão na branch principal. Para baixar executáveis prontos, consulte [Releases](https://github.com/AndreLLuz/FluxoDM/releases): a presença da tag não garante que o instalador ou o ZIP portátil já tenham sido anexados a um lançamento. Consulte `docs/release-v0.1.2.md` para as notas da candidata e `HANDOFF.md` para o estado do desenvolvimento.
 
 ## Executar
 
