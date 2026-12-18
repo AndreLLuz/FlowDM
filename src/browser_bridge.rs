@@ -175,20 +175,25 @@ pub fn process_message(
     let Some(obj) = message.as_object() else {
         return json!({"ok":false,"error":"mensagem invalida"});
     };
-    if obj.len() > 4 || obj.get("version").and_then(Value::as_u64) != Some(1) {
+    if obj.get("version").and_then(Value::as_u64) != Some(1) {
         return json!({"ok":false,"error":"protocolo invalido"});
     }
     match obj.get("type").and_then(Value::as_str) {
         Some("hello") if obj.len() == 2 => {
             json!({"ok":true,"version":1,"app":"FluxoDM","release":env!("CARGO_PKG_VERSION")})
         }
-        Some("download") if obj.len() == 3 || obj.len() == 4 => {
+        Some("download") if (3..=5).contains(&obj.len()) => {
             if obj
                 .keys()
-                .any(|k| !["version", "type", "url", "filename"].contains(&k.as_str()))
+                .any(|k| !["version", "type", "url", "filename", "automatic"].contains(&k.as_str()))
             {
                 return json!({"ok":false,"error":"campos nao permitidos"});
             }
+            let automatic = match obj.get("automatic") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return json!({"ok":false,"error":"campo automatic invalido"}),
+            };
             let filename = obj.get("filename").and_then(Value::as_str);
             if obj.contains_key("filename") && !filename.is_some_and(valid_filename) {
                 return json!({"ok":false,"error":"nome de arquivo invalido"});
@@ -198,6 +203,9 @@ pub fn process_message(
             };
             if !valid_url(url) {
                 return json!({"ok":false,"error":"URL HTTP/HTTPS invalida"});
+            }
+            if automatic && crate::browser_rules::is_excluded(url) {
+                return json!({"ok":false,"excluded":true,"error":"captura automatica desativada para esta regra"});
             }
             if !executable.is_file() {
                 return json!({"ok":false,"error":"FluxoDM nao encontrado"});
@@ -357,6 +365,24 @@ mod tests {
             process_message(&json!({"version":1,"type":"hello"}), ORIGIN, &approved, exe)["ok"],
             true
         );
+    }
+    #[test]
+    fn accepts_automatic_download_payload_with_filename() {
+        let approved = vec![ORIGIN.into()];
+        let exe = Path::new("absent.exe");
+        let response = process_message(
+            &json!({
+                "version":1,
+                "type":"download",
+                "url":"https://example.org/file.iso",
+                "filename":"file.iso",
+                "automatic":true
+            }),
+            ORIGIN,
+            &approved,
+            exe,
+        );
+        assert_eq!(response["error"], "FluxoDM nao encontrado");
     }
     #[cfg(windows)]
     #[test]

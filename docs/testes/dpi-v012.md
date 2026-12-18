@@ -1,4 +1,6 @@
-# Etapa 05 — DPI e resoluções (em andamento)
+# Etapa 05 — DPI e resoluções (validada com limitações documentadas)
+
+> **Status final em 17/12/2026:** a revalidação pós-correções descrita na última seção é a referência vigente e substitui os resultados negativos anteriores nesta página. Os registros abaixo permanecem como histórico da descoberta dos problemas.
 
 ## Intervenção de 16/12/2026 — instrumentação e linha de base a 225%
 
@@ -238,3 +240,17 @@ Observações gerais:
 - A compatibilidade não se restringe à TV 4K a 225%: **3840x2160** passou em todas as escalas testadas (100–225%) e frequências extras; **2560x1440** teve problemas de área útil a partir de 175% e corte de controle em 225%; **1920x1080** teve problemas a partir de 125% (área útil) e corte de controle em 175%; **1600x900**, **1366x768** e **1280x720** tiveram problemas de área útil e/ou controles cortados nas escalas disponíveis.
 - O defeito de texto em **Ajuda a 100%** se repete em todas as resoluções.
 - Nenhuma correção de código foi proposta ou iniciada nesta etapa. O relatório consolidado deve ser apresentado ao usuário para decisão sobre prioridades e correções.
+
+
+## Revalidação pós-correções — 17/12/2026 (resultado vigente)
+
+Foram corrigidos os problemas que a matriz de 16/12 havia reproduzido: janela principal grande demais, posicionamento de janelas secundárias fora da área útil e Ajuda truncada a 100% DPI. A principal teve a largura da lista ajustada; o cálculo de escala/encaixe limita janelas à área útil sem perder a proporção dos controles; as janelas secundárias mantêm o fator de 85%; a Ajuda foi ampliada com controles e árvore lateral reposicionados.
+
+- Build isolado atual: `target\dpi-fix-v012\release\fluxodm.exe`; SHA-256 `52310A34014429B99073E98ADA5F613733530820F379D08A3CD761C237CEBDE9`.
+- Script da última matriz: `docs/testes/check-dpi-matrix-dpifix-v012.ps1`; dados brutos e capturas em `target\dpi-fix-v012\matrix` (local, ignorado pelo Git).
+- 22 combinações resolução × escala suportadas: **22 passaram, 0 falhas**. Outras 14 combinações foram reportadas como não oferecidas pelo Windows e não foram forçadas. Todas as janelas ficaram dentro da área útil e todos os controles dentro da área cliente.
+- Cobertura por resolução: 1280×720, 1366×768, 1600×900, 1920×1080, 2560×1440 e 3840×2160, nas escalas efetivamente oferecidas pelo Windows até 225%. O cenário 1920×1080 não oferece 225% nesta máquina. Capturas da Ajuda e de diálogos em 1280×720 e 1366×768 foram conferidas; não há mais corte horizontal nos botões/árvore da Ajuda. O último item da árvore pode ficar parcialmente visível por rolagem normal.
+- Resultado anterior da matriz de 33 execuções em 16/12 descreve a descoberta dos defeitos e foi superado por esta execução pós-correção. Os 11 testes de frequência da matriz original não foram repetidos após os ajustes geométricos; a frequência não altera o cálculo de layout.
+- Limitações mantidas: só um monitor físico e Windows 11 build 10.0.26300.0; não foi possível validar movimento entre monitores com DPIs diferentes nem Windows 10. Nenhuma configuração de vídeo ficou alterada ao final; a tela voltou a 3840×2160, 60 Hz, 225% (216 DPI).
+
+A etapa DPI fica **concluída para o escopo testável neste computador**, com as limitações acima. Isto não representa certificação de todos os monitores/versões do Windows.

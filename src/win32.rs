@@ -18,6 +18,13 @@ pub struct Rect {
     pub bottom: i32,
 }
 #[repr(C)]
+pub struct MonitorInfo {
+    pub size: u32,
+    pub monitor: Rect,
+    pub work: Rect,
+    pub flags: u32,
+}
+#[repr(C)]
 pub struct WndClass {
     pub style: u32,
     pub proc: Option<Proc>,
@@ -263,6 +270,8 @@ extern "system" {
     pub fn ReleaseCapture() -> i32;
     pub fn SetCursor(c: Handle) -> Handle;
     pub fn GetSystemMetrics(i: i32) -> i32;
+    pub fn MonitorFromWindow(h: Hwnd, flags: u32) -> Handle;
+    pub fn GetMonitorInfoW(monitor: Handle, info: *mut MonitorInfo) -> i32;
     pub fn IsIconic(h: Hwnd) -> i32;
     pub fn IsWindowVisible(h: Hwnd) -> i32;
     pub fn GetForegroundWindow() -> Hwnd;

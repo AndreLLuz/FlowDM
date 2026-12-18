@@ -6,13 +6,14 @@ const fs=require("fs"),path=require("path"),http=require("http"),crypto=require(
 
 const root=path.resolve(__dirname,"../..");
 const ext=path.join(root,"browser-extension");
-const release=path.join(root,"target","release-v012","release");
-const cloud=path.join(root,"target","cloud-v012");
+const release=process.env.FLUXODM_TEST_RELEASE?path.resolve(process.env.FLUXODM_TEST_RELEASE):path.join(root,"target","dpi-fix-v012","release");
+const cloud=process.env.FLUXODM_CLOUD_TEST_ROOT?path.resolve(process.env.FLUXODM_CLOUD_TEST_ROOT):path.join(root,"target","cloud-v012");
 const base=path.join(cloud,"e2e");
 const bin=path.join(cloud,"bin");
 const winHelpExe=path.join(bin,"WinHelp.exe");
 const regScript=path.join(__dirname,"cloud-registry-v012.ps1");
-const backupState=path.join(cloud,"registry-backup","state.json");
+const backupDir=path.join(cloud,"registry-backup");
+const backupState=path.join(backupDir,"state.json");
 const restoreVerification=path.join(cloud,"registry-backup","restore-verification.json");
 const winHelpSource=path.join(__dirname,"cloud-win-help-v012.cs");
 const csc=path.join(process.env.WINDIR||"C:\\Windows","Microsoft.NET","Framework64","v4.0.30319","csc.exe");
@@ -53,40 +54,48 @@ function compile(out,source,target="exe"){
  if(r.status!==0||!fs.existsSync(out)) throw Error("csc falhou para "+out+": "+(r.stdout||"")+(r.stderr||""));
 }
 function ensureTools(){
- for(const d of [bin,base,logsDir,path.join(base,"host-main"),path.join(base,"host-timeout"),path.join(base,"fake-bad"),path.join(base,"fake-crash")])ensureDir(d);
- // WinHelp
+ const only=(process.env.CLOUD_CASES||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const wants=id=>!only.length||only.includes(id);
+ for(const d of [bin,base,logsDir,path.join(base,"host-main")])ensureDir(d);
+ if(wants("timeout"))ensureDir(path.join(base,"host-timeout"));
+ if(wants("host-invalid"))ensureDir(path.join(base,"fake-bad"));
+ if(wants("host-crash"))ensureDir(path.join(base,"fake-crash"));
+ // Os casos host-missing e cancel-confirm precisam apenas do auxiliar WinHelp.
  let r=spawnSync(csc,["/nologo","/target:exe","/out:"+winHelpExe,winHelpSource],{encoding:"utf8"});
  if(r.status!==0||!fs.existsSync(winHelpExe)) throw Error("Falha ao compilar WinHelp: "+(r.stdout||"")+(r.stderr||""));
  for(const f of ["fluxodm.exe","fluxodm-native-host.exe"]){
-  if(!fs.existsSync(path.join(release,f))) throw Error("Compilar release antes: "+f);
+  if(!fs.existsSync(path.join(release,f))) throw Error("Build canônico ausente: "+path.join(release,f));
  }
  fs.copyFileSync(path.join(release,"fluxodm.exe"),path.join(base,"host-main","fluxodm.exe"));
  fs.copyFileSync(path.join(release,"fluxodm-native-host.exe"),path.join(base,"host-main","fluxodm-native-host.exe"));
- fs.copyFileSync(path.join(release,"fluxodm-native-host.exe"),path.join(base,"host-timeout","fluxodm-native-host.exe"));
  hostMainManifest=path.join(base,"host-main","native-host.json");
- hostTimeoutManifest=path.join(base,"host-timeout","native-host.json");
- hostBadManifest=path.join(base,"fake-bad","native-host.json");
- hostCrashManifest=path.join(base,"fake-crash","native-host.json");
  missingManifest=path.join(base,"missing-host","native-host.json");
  fs.writeFileSync(hostMainManifest,manifest("FluxoDM teste principal",path.join(base,"host-main","fluxodm-native-host.exe")));
- fs.writeFileSync(hostTimeoutManifest,manifest("FluxoDM teste timeout",path.join(base,"host-timeout","fluxodm-native-host.exe")));
- // fluxodm falso que nunca abre janela: o host real deve responder erro apos 12s e encerrar o filho.
- compile(path.join(base,"host-timeout","fluxodm.exe"),"class P{static void Main(){System.Threading.Thread.Sleep(60000);}}","winexe");
- // Host que le a mensagem e responde JSON invalido.
- const badExe=path.join(base,"fake-bad","bad-host.exe");
- compile(badExe,`using System;using System.IO;using System.Text;
-class P{static void Main(){var i=Console.OpenStandardInput();var o=Console.OpenStandardOutput();var h=new byte[4];if(i.Read(h,0,4)!=4)return;int n=BitConverter.ToInt32(h,0);var b=new byte[n];int off=0;while(off<n){int r=i.Read(b,off,n-off);if(r<=0)return;off+=r;}var msg=Encoding.UTF8.GetBytes("not-json!");o.Write(BitConverter.GetBytes((uint)msg.Length),0,4);o.Write(msg,0,msg.Length);o.Flush();}}`);
- fs.writeFileSync(hostBadManifest,manifest("FluxoDM teste resposta invalida",badExe));
- // Host que le a mensagem e encerra sem resposta.
- const crashExe=path.join(base,"fake-crash","crash-host.exe");
- compile(crashExe,`using System;
-class P{static void Main(){var i=Console.OpenStandardInput();var h=new byte[4];if(i.Read(h,0,4)!=4)return;int n=BitConverter.ToInt32(h,0);var b=new byte[n];int off=0;while(off<n){int r=i.Read(b,off,n-off);if(r<=0)return;off+=r;}Environment.Exit(1);}}`);
- fs.writeFileSync(hostCrashManifest,manifest("FluxoDM teste host encerrado",crashExe));
  fs.mkdirSync(path.dirname(missingManifest),{recursive:true});
+ if(wants("timeout")){
+  fs.copyFileSync(path.join(release,"fluxodm-native-host.exe"),path.join(base,"host-timeout","fluxodm-native-host.exe"));
+  hostTimeoutManifest=path.join(base,"host-timeout","native-host.json");
+  fs.writeFileSync(hostTimeoutManifest,manifest("FluxoDM teste timeout",path.join(base,"host-timeout","fluxodm-native-host.exe")));
+  compile(path.join(base,"host-timeout","fluxodm.exe"),"class P{static void Main(){System.Threading.Thread.Sleep(60000);}}","winexe");
+ }
+ if(wants("host-invalid")){
+  hostBadManifest=path.join(base,"fake-bad","native-host.json");
+  const badExe=path.join(base,"fake-bad","bad-host.exe");
+  compile(badExe,`using System;using System.IO;using System.Text;
+class P{static void Main(){var i=Console.OpenStandardInput();var o=Console.OpenStandardOutput();var h=new byte[4];if(i.Read(h,0,4)!=4)return;int n=BitConverter.ToInt32(h,0);var b=new byte[n];int off=0;while(off<n){int r=i.Read(b,off,n-off);if(r<=0)return;off+=r;}var msg=Encoding.UTF8.GetBytes("not-json!");o.Write(BitConverter.GetBytes((uint)msg.Length),0,4);o.Write(msg,0,msg.Length);o.Flush();}}`);
+  fs.writeFileSync(hostBadManifest,manifest("FluxoDM teste resposta invalida",badExe));
+ }
+ if(wants("host-crash")){
+  hostCrashManifest=path.join(base,"fake-crash","native-host.json");
+  const crashExe=path.join(base,"fake-crash","crash-host.exe");
+  compile(crashExe,`using System;
+class P{static void Main(){var i=Console.OpenStandardInput();var h=new byte[4];if(i.Read(h,0,4)!=4)return;int n=BitConverter.ToInt32(h,0);var b=new byte[n];int off=0;while(off<n){int r=i.Read(b,off,n-off);if(r<=0)return;off+=r;}Environment.Exit(1);}}`);
+  fs.writeFileSync(hostCrashManifest,manifest("FluxoDM teste host encerrado",crashExe));
+ }
 }
 
 function regOp(args){
- const r=spawnSync("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",regScript,...args],{encoding:"utf8"});
+ const r=spawnSync("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",regScript,...args,"-BackupDir",backupDir],{encoding:"utf8"});
  const out=((r.stdout||"")+(r.stderr||"")).trim();
  fs.appendFileSync(registryOpsFile,`[${new Date().toISOString()}] ${args.join(" ")} exit=${r.status}\n${out}\n`);
  if(r.status!==0) throw Error("Operacao de Registro falhou ("+args.join(" ")+"): "+out);
@@ -665,7 +674,10 @@ async function cancelConfirmCase(s,{promptOn}){
  assert.equal(st.saveCount,0);
  assert.equal(findFileWithHash(s.save,hashes["/baixar/arquivo"]),null);
  winHelp(["cancel"]);
- await waitFor(()=>winState().confirmHwnd==="0",4000,100,"fechamento da confirmacao");
+ const warning=await waitFor(()=>{const parts=winHelp(["warn-state"]).split("|");return parts.length===4&&parts[3]==="1"?parts:null;},4000,100,"aviso Cancelando um download");
+ ev.cancelWarningSeen=warning[3]==="1";
+ winHelp(["warn-cancel"]);
+ await waitFor(()=>winState().confirmHwnd==="0",4000,100,"fechamento da confirmacao apos fechar o aviso");
  await wait(700);
  const st2=winState(); ev.afterCancel=snap(st2);
  assert.equal(st2.saveCount,0,"Salvar como apareceu apos cancelar a confirmacao");
@@ -675,7 +687,7 @@ async function cancelConfirmCase(s,{promptOn}){
  ev.browserAfterCancel=it?{state:it.state,paused:it.paused}:null;
  assert(it&&it.state==="interrupted","download do navegador nao permaneceu interrompido: "+JSON.stringify(it&&{state:it.state,paused:it.paused}));
  assert.equal(testFluxPaths().length,1,"app deveria permanecer aberto apos cancelar");
- assert.equal(st2.mainVisible,true,"janela principal deveria permanecer visivel");
+ assert.equal(st2.mainVisible,false,"janela principal deveria permanecer oculta apos cancelar a confirmacao");
  ev.files=fileNames(s.save);
  await closeAppGracefully(s);
  return ev;

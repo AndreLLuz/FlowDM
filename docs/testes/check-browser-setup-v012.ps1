@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $box=Join-Path $root ('target\v012-browser-setup-'+[Guid]::NewGuid().ToString('N'))
-Copy-Item (Join-Path $root 'target\package012') $box -Recurse
+Copy-Item (Join-Path $root 'target\dpi-fix-v012\package\stage-final-20261218') $box -Recurse
 $source=[IO.File]::ReadAllText((Join-Path $root 'packaging\BrowserSetup.cs'))
 $key='Software\FluxoDM-Setup-Test-'+[Guid]::NewGuid().ToString('N')
 $source=$source.Replace('@"Software\"','@"'+$key+'\"')
@@ -19,7 +19,7 @@ $type=[Reflection.Assembly]::LoadFile($dll).GetType('BrowserSetup')
 $flags=[Reflection.BindingFlags]'NonPublic,Static'
 function Call([string]$name,[int]$i){return $type.GetMethod($name,$flags).Invoke($null,@($i))}
 try {
- foreach($i in 0..2){
+ foreach($i in @(0)){
   Call 'Enable' $i
   if(!(Call 'Owned' $i)){throw 'Registration ownership failed'}
   $manifest=Get-Content (Join-Path $box 'native-host.json') -Raw | ConvertFrom-Json
@@ -28,7 +28,7 @@ try {
   Call 'Disable' $i
   if(Call 'Owned' $i){throw 'Unregister failed'}
  }
- Write-Output 'BROWSER_SETUP_REGISTER_UNREGISTER_THREE_BROWSERS=PASS isolated registry root'
+ Write-Output 'BROWSER_SETUP_REGISTER_UNREGISTER_BRAVE=PASS isolated registry root'
 } finally {
  if(Test-Path ('HKCU:\'+$key)){Remove-Item ('HKCU:\'+$key) -Recurse -Force}
 }

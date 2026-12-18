@@ -141,6 +141,13 @@ const TOOLS: [&str; 11] = [
     "Tema",
 ];
 #[derive(Clone, Copy)]
+struct WindowLayout {
+    width: i32,
+    height: i32,
+    style: u32,
+    menu: bool,
+}
+#[derive(Clone, Copy)]
 struct Control {
     h: Hwnd,
     parent: Hwnd,
@@ -156,6 +163,19 @@ struct App {
     delete_target: Option<u64>,
     pending_delete: Option<(u64, bool)>,
     confirm: Hwnd,
+    confirm_windows: Vec<Hwnd>,
+    suggested_destinations: HashMap<Hwnd, String>,
+    auto_capture_windows: HashSet<Hwnd>,
+    cancel_warning: Hwnd,
+    cancel_warning_parent: Hwnd,
+    duplicate_window: Hwnd,
+    duplicate_parent: Hwnd,
+    duplicate_target: Option<u64>,
+    duplicate_start: bool,
+    duplicate_bypass: Option<String>,
+    pending_replacement: Option<(String, String)>,
+    replacement_targets: HashMap<u64, String>,
+    replacement_failures: HashSet<u64>,
     complete: Hwnd,
     complete_download_id: Option<u64>,
     options: Hwnd,
@@ -171,6 +191,8 @@ struct App {
     tree: Hwnd,
     connections: Hwnd,
     controls: Vec<Control>,
+    window_layouts: HashMap<Hwnd, WindowLayout>,
+    window_scales: HashMap<Hwnd, u32>,
     window_locale_keys: Vec<(Hwnd, &'static str)>,
     tooltip_window: Hwnd,
     help_window: Hwnd,
@@ -302,6 +324,8 @@ unsafe fn preserve_ltr_layout() {
         app.find_window,
         app.speed_window,
         app.columns_window,
+        app.cancel_warning,
+        app.duplicate_window,
     ] {
         ensure_ltr_window(h);
     }
@@ -336,10 +360,7 @@ unsafe fn preserve_ltr_layout() {
         DrawMenuBar(app.main);
     }
 }
-// Tracks only our automatic suggestion; user-edited filenames stay untouched.
-thread_local! {
-    static SUGGESTED_DESTINATION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
+// Destination suggestions are kept per confirmation window.
 unsafe fn status(d: &Download) -> String {
     match d.status {
         Status::Running => {
@@ -379,8 +400,35 @@ unsafe fn pal() -> (u32, u32, u32, u32, u32) {
 unsafe fn dpi(h: Hwnd) -> u32 {
     GetDpiForWindow(h).max(96)
 }
+unsafe fn window_scale(h: Hwnd) -> u32 {
+    (*APP).window_scales.get(&h).copied().unwrap_or(100)
+}
+unsafe fn work_area(h: Hwnd) -> Rect {
+    let monitor = MonitorFromWindow(h, 2); // MONITOR_DEFAULTTONEAREST
+    if !monitor.is_null() {
+        let mut info = MonitorInfo {
+            size: size_of::<MonitorInfo>() as u32,
+            monitor: Rect::default(),
+            work: Rect::default(),
+            flags: 0,
+        };
+        if GetMonitorInfoW(monitor, &mut info) != 0
+            && info.work.right > info.work.left
+            && info.work.bottom > info.work.top
+        {
+            return info.work;
+        }
+    }
+    Rect {
+        left: 0,
+        top: 0,
+        right: GetSystemMetrics(0),
+        bottom: GetSystemMetrics(1),
+    }
+}
 unsafe fn sc(h: Hwnd, n: i32) -> i32 {
-    // Compact secondary windows while preserving the user's Windows DPI.
+    // Scale fonts and controls together. Secondary windows retain their existing
+    // 85% size, with an additional uniform factor only when the work area is tight.
     let root = (*APP)
         .controls
         .iter()
@@ -388,12 +436,20 @@ unsafe fn sc(h: Hwnd, n: i32) -> i32 {
         .map(|c| c.parent)
         .unwrap_or(h);
     let compact = !(*APP).main.is_null() && root != (*APP).main;
-    n * dpi(h) as i32 * if compact { 85 } else { 100 } / 9600
+    let compact_percent = if compact { 85 } else { 100 };
+    (n as i64 * dpi(h) as i64 * compact_percent as i64 * window_scale(h) as i64 / 960000) as i32
 }
 unsafe fn client(h: Hwnd) -> (i32, i32) {
     let mut r = Rect::default();
     GetClientRect(h, &mut r);
-    (r.right * 96 / dpi(h) as i32, r.bottom * 96 / dpi(h) as i32)
+    let effective_dpi = dpi(h) as i64 * window_scale(h) as i64 / 100;
+    if effective_dpi <= 0 {
+        return (0, 0);
+    }
+    (
+        (r.right as i64 * 96 / effective_dpi) as i32,
+        (r.bottom as i64 * 96 / effective_dpi) as i32,
+    )
 }
 unsafe fn get_text(h: Hwnd) -> String {
     let n = GetWindowTextLengthW(h);
@@ -789,23 +845,69 @@ unsafe fn place(h: Hwnd, id: i32, r: [i32; 4]) {
     MoveWindow(ch, sc(h, r[0]), sc(h, r[1]), sc(h, r[2]), sc(h, r[3]), 1);
 }
 unsafe fn fit_at_dpi(h: Hwnd, w: i32, height: i32, style: u32, menu: bool, dpi_value: u32) {
-    let scale = |value: i32| value * dpi_value as i32 / 96;
-    let mut r = Rect {
+    if h.is_null() {
+        return;
+    }
+    let dpi_value = dpi_value.max(96);
+    (*APP).window_layouts.insert(
+        h,
+        WindowLayout {
+            width: w,
+            height,
+            style,
+            menu,
+        },
+    );
+    let physical = |value: i32| (value as i64 * dpi_value as i64 / 96) as i32;
+    let mut desired = Rect {
         left: 0,
         top: 0,
-        right: scale(w),
-        bottom: scale(height),
+        right: physical(w),
+        bottom: physical(height),
     };
-    AdjustWindowRectExForDpi(&mut r, style, menu as i32, 0, dpi_value);
-    SetWindowPos(
-        h,
-        null_mut(),
-        0,
-        0,
-        r.right - r.left,
-        r.bottom - r.top,
-        0x16,
-    );
+    AdjustWindowRectExForDpi(&mut desired, style, menu as i32, 0, dpi_value);
+    let desired_width = (desired.right - desired.left).max(1);
+    let desired_height = (desired.bottom - desired.top).max(1);
+    let area = work_area(h);
+    let margin = 16;
+    let available_width = (area.right - area.left - margin * 2).max(1);
+    let available_height = (area.bottom - area.top - margin * 2).max(1);
+    let fit_width = (available_width as i64 * 100 / desired_width as i64) as u32;
+    let fit_height = (available_height as i64 * 100 / desired_height as i64) as u32;
+    let factor = fit_width.min(fit_height).min(100).max(20);
+    (*APP).window_scales.insert(h, factor);
+
+    let mut fitted = Rect {
+        left: 0,
+        top: 0,
+        right: physical((w as i64 * factor as i64 / 100) as i32),
+        bottom: physical((height as i64 * factor as i64 / 100) as i32),
+    };
+    AdjustWindowRectExForDpi(&mut fitted, style, menu as i32, 0, dpi_value);
+    let width = (fitted.right - fitted.left).max(1);
+    let height = (fitted.bottom - fitted.top).max(1);
+
+    let mut current = Rect::default();
+    GetWindowRect(h, &mut current);
+    let left_min = area.left + margin;
+    let top_min = area.top + margin;
+    let left_max = (area.right - width - margin).max(left_min);
+    let top_max = (area.bottom - height - margin).max(top_min);
+    let left = current.left.clamp(left_min, left_max);
+    let top = current.top.clamp(top_min, top_max);
+    SetWindowPos(h, null_mut(), left, top, width, height, 0x14);
+}
+unsafe fn refit_window_at_dpi(h: Hwnd, dpi_value: u32) {
+    if let Some(layout) = (*APP).window_layouts.get(&h).copied() {
+        fit_at_dpi(
+            h,
+            layout.width,
+            layout.height,
+            layout.style,
+            layout.menu,
+            dpi_value,
+        );
+    }
 }
 unsafe fn fit(h: Hwnd, w: i32, height: i32, style: u32, menu: bool) {
     // Match the 85% scale used by secondary-window controls.
@@ -2039,6 +2141,7 @@ unsafe fn create_main() {
     apply_language_ui();
     layout_main();
     rebuild_list();
+    update_controls();
     theme();
     if !std::env::args_os().any(|arg| arg == "--host-spawn") {
         ShowWindow(h, 5);
@@ -2069,10 +2172,18 @@ unsafe fn layout_main() {
         place(h, 11, [8, 103, s - 14, height - 132]);
     }
     let list_x = s + 6;
-    place(h, 12, [list_x, 78, w - s - 14, height - 83]);
+    place(h, 12, [list_x, 78, w - s - 15, height - 83]);
 }
 unsafe fn selected() -> Option<Download> {
-    (&(*APP).downloads).get((*APP).selection).cloned()
+    if (*APP).list.is_null() {
+        return None;
+    }
+    let row = SendMessageW((*APP).list, 0x100c, usize::MAX, 2);
+    if row < 0 {
+        return None;
+    }
+    let index = *(&(*APP).visible).get(row as usize)?;
+    (&(*APP).downloads).get(index).cloned()
 }
 unsafe fn progress_selected() -> Option<Download> {
     (&(*APP).downloads).get((*APP).active).cloned()
@@ -2444,7 +2555,7 @@ unsafe fn close_window(h: Hwnd) {
     if h.is_null() {
         return;
     }
-    if h == (*APP).confirm || h == (*APP).delete_window {
+    if h == (*APP).delete_window {
         EnableWindow((*APP).main, 1);
     }
     if h == (*APP).support_window {
@@ -2452,13 +2563,14 @@ unsafe fn close_window(h: Hwnd) {
     }
     DestroyWindow(h);
 }
-unsafe fn open_confirm() {
+unsafe fn open_confirm(force_new: bool) -> Hwnd {
     if (*APP).closing {
-        return;
+        return null_mut();
     }
-    if !(*APP).confirm.is_null() {
+    if !force_new && !(*APP).confirm.is_null() {
         ShowWindow((*APP).confirm, 5);
-        return;
+        present_window((*APP).confirm);
+        return (*APP).confirm;
     }
     let h = window(
         ui_text("Informação do arquivo de download"),
@@ -2467,14 +2579,25 @@ unsafe fn open_confirm() {
         null_mut(),
         false,
     );
+    let cascade = ((*APP).confirm_windows.len() as i32 % 8) * 28;
+    SetWindowPos(
+        h,
+        null_mut(),
+        150 + cascade,
+        100 + cascade,
+        0,
+        0,
+        0x0001 | 0x0004,
+    );
     (*APP).confirm = h;
+    (*APP).confirm_windows.push(h);
     let initial_url = if !(*APP).startup_consumed {
         startup_argument("--url")
     } else {
         None
     };
     (*APP).startup_consumed = true;
-    SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = None);
+    (*APP).suggested_destinations.remove(&h);
     label(h, "URL", 300, [20, 22, 94, 24]);
     edit(
         h,
@@ -2570,13 +2693,25 @@ unsafe fn open_confirm() {
     button(h, ui_text("Baixar mais tarde"), 311, [115, 315, 170, 34]);
     button(h, ui_text("Iniciar download"), 312, [300, 315, 170, 34]);
     button(h, ui_text("Cancelar"), 313, [490, 315, 170, 34]);
-    EnableWindow((*APP).main, 0);
+    if (*APP).confirm_windows.len() == 1 {
+        EnableWindow((*APP).main, 0);
+    }
     theme();
     ShowWindow(h, 5);
     SetFocus(item(h, 301));
+    h
 }
-unsafe fn accept_download(start: bool) {
-    let h = (*APP).confirm;
+unsafe fn focused_confirmation() -> Hwnd {
+    let mut focused = GetFocus();
+    while !focused.is_null() {
+        if (*APP).confirm_windows.contains(&focused) {
+            return focused;
+        }
+        focused = GetParent(focused);
+    }
+    (*APP).confirm
+}
+unsafe fn accept_download(h: Hwnd, start: bool) {
     let url = get_text(item(h, 301));
     if url.trim_start().starts_with("magnet:") {
         close_window(h);
@@ -2598,7 +2733,26 @@ unsafe fn accept_download(start: bool) {
         );
         return;
     }
+    let duplicate_approved = (*APP)
+        .duplicate_bypass
+        .take()
+        .is_some_and(|approved| approved == url);
+    if !duplicate_approved {
+        if let Some(target) = duplicate_download_id(&url) {
+            let policy = read_duplicate_policy();
+            open_duplicate_dialog(h, target, start);
+            if policy != 0 {
+                set_check((*APP).duplicate_window, 1832, policy == 1);
+                set_check((*APP).duplicate_window, 1833, policy == 2);
+                set_check((*APP).duplicate_window, 1834, policy == 3);
+                set_check((*APP).duplicate_window, 1835, true);
+                finish_duplicate_dialog(true);
+            }
+            return;
+        }
+    }
     if !valid_new_download(h, &url, &destination) {
+        (*APP).pending_replacement = None;
         return;
     }
     let mut d = Download::demo();
@@ -2608,6 +2762,7 @@ unsafe fn accept_download(start: bool) {
     d.resumable = false;
     let selected_connections = SendMessageW(item(h, 316), 0x147, 0, 0);
     if !(0..20).contains(&selected_connections) {
+        (*APP).pending_replacement = None;
         MessageBoxW(
             h,
             wide(ui_text("Escolha entre 1 e 20 conexões HTTP.")).as_ptr(),
@@ -2626,6 +2781,15 @@ unsafe fn accept_download(start: bool) {
         .to_string();
     d.url = url;
     d.destination = destination.clone();
+    if let Some((stage, target)) = (*APP).pending_replacement.as_ref() {
+        if stage == &destination {
+            d.name = Path::new(target)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&d.name)
+                .to_owned();
+        }
+    }
     d.description = get_text(item(h, 309));
     d.parts = [0; 20];
     d.category = SendMessageW(item(h, 303), 0x147, 0, 0).clamp(0, 6) as usize;
@@ -2638,6 +2802,17 @@ unsafe fn accept_download(start: bool) {
         .map(|q| q.id)
         .unwrap_or((*APP).queue_plan.default_queue);
     let download_id = d.id;
+    if let Some((stage, target)) = (*APP).pending_replacement.take() {
+        if stage == destination {
+            (*APP).replacement_targets.insert(download_id, target);
+            if let Err(error) = persist_replacement_targets() {
+                set_text(
+                    item((*APP).main, 13),
+                    &format!("Replacement recovery metadata could not be saved: {error}"),
+                );
+            }
+        }
+    }
     (*APP).remember_path = check(h, 307);
     if (*APP).remember_path {
         let folder = destination
@@ -2708,6 +2883,10 @@ unsafe fn open_complete() {
     edit(h, &d.destination, 404, [20, 184, 600, 30]);
     SendMessageW(item(h, 402), 0xcf, 1, 0);
     SendMessageW(item(h, 404), 0xcf, 1, 0);
+    let completed_path = completed_local_file(&d);
+    let open_with_enabled = completed_path
+        .as_ref()
+        .is_some_and(|path| supports_open_with(path));
     for (i, s) in [
         ui_text("Abrir"),
         ui_text("Abrir com..."),
@@ -2718,8 +2897,10 @@ unsafe fn open_complete() {
     .enumerate()
     {
         button(h, s, 410 + i as i32, [20 + i as i32 * 152, 236, 140, 32]);
-        if i < 3 {
-            enable(h, 410 + i as i32, completed_local_file(&d).is_some());
+        if i == 0 || i == 2 {
+            enable(h, 410 + i as i32, completed_path.is_some());
+        } else if i == 1 {
+            enable(h, 411, open_with_enabled);
         }
     }
     checkbox(
@@ -2740,7 +2921,7 @@ unsafe fn open_options() {
     let h = window(
         ui_text("Configuracoes do FluxoDM - Avancado"),
         620,
-        420,
+        460,
         (*APP).main,
         false,
     );
@@ -2799,13 +2980,36 @@ unsafe fn open_options() {
     set_check(h, 534, (*APP).remember_path);
     label(
         h,
+        ui_text("Ao encontrar uma URL duplicada:"),
+        540,
+        [25, 282, 245, 26],
+    );
+    let duplicate_combo = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        541,
+        TABSTOP | 0x200003,
+        [280, 278, 300, 130],
+    );
+    for text in [
+        "Perguntar a cada link duplicado",
+        "Adicionar e numerar duplicatas",
+        "Substituir com seguranca apos o download",
+        "Abrir ou reiniciar o download existente",
+    ] {
+        SendMessageW(duplicate_combo, 0x143, 0, wide(text).as_ptr() as isize);
+    }
+    SendMessageW(duplicate_combo, 0x14e, read_duplicate_policy() as usize, 0);
+    label(
+        h,
         ui_text("Essas opções alteram apenas o FluxoDM. Não modificam configurações do Windows."),
         539,
-        [25, 289, 560, 38],
+        [25, 322, 560, 34],
     );
-    button(h, "Brave / Chrome / Edge", 537, [20, 351, 199, 34]);
-    button(h, ui_text("Salvar opções"), 535, [230, 351, 170, 34]);
-    button(h, ui_text("Cancelar"), 536, [420, 351, 170, 34]);
+    button(h, "Integrar com Brave", 537, [20, 390, 199, 34]);
+    button(h, ui_text("Salvar opções"), 535, [230, 390, 170, 34]);
+    button(h, ui_text("Cancelar"), 536, [420, 390, 170, 34]);
     theme();
     ShowWindow(h, 5);
 }
@@ -3162,7 +3366,11 @@ unsafe fn find_next() {
     if count == 0 {
         return;
     }
-    let start = ((*APP).selection + 1) % count;
+    let start = if (*APP).selection < count {
+        ((*APP).selection + 1) % count
+    } else {
+        0
+    };
     let found = (0..count).map(|n| (start + n) % count).find(|&idx| {
         let d = &(&(*APP).downloads)[idx];
         d.name.to_lowercase().contains(&term)
@@ -3468,10 +3676,14 @@ unsafe fn update_controls() {
 unsafe fn context_menu() {
     let Some(d) = selected() else { return };
     let m = CreatePopupMenu();
-    let file_exists = completed_local_file(&d).is_some();
+    let completed_path = completed_local_file(&d);
+    let file_exists = completed_path.is_some();
+    let open_with_enabled = completed_path
+        .as_ref()
+        .is_some_and(|path| supports_open_with(path));
     for (text, id, disabled) in [
         (ui_text("Abrir"), 140, !file_exists),
-        (ui_text("Abrir com..."), 141, !file_exists),
+        (ui_text("Abrir com..."), 141, !open_with_enabled),
         (ui_text("Abrir pasta"), 142, !file_exists),
         (ui_text("Mover/Renomear"), 143, true),
         (ui_text("Baixar novamente"), 144, true),
@@ -3685,7 +3897,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         100 => {
             if !(*APP).closing {
-                open_confirm();
+                open_confirm(false);
             }
         }
         101 | 102 | 103 => {
@@ -3814,12 +4026,12 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                             return;
                         }
                     };
-                    open_confirm();
-                    if !(*APP).confirm.is_null() {
-                        set_text(item((*APP).confirm, 301), &d.url);
-                        update_suggested_destination((*APP).confirm, &d.url);
-                        set_text(item((*APP).confirm, 306), &destination);
-                        SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = None);
+                    let confirm = open_confirm(false);
+                    if !confirm.is_null() {
+                        set_text(item(confirm, 301), &d.url);
+                        update_suggested_destination(confirm, &d.url);
+                        set_text(item(confirm, 306), &destination);
+                        (*APP).suggested_destinations.remove(&confirm);
                     }
                 }
             }
@@ -3870,9 +4082,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 (*APP).queue_plan.remove(id);
             }
             (*APP).queue_dirty = true;
-            (*APP).selection = 0;
+            (*APP).selection = usize::MAX;
             (*APP).persistence_dirty = true;
             rebuild_list();
+            update_controls();
         }
         106 => open_options(),
         669 => open_columns_dialog(),
@@ -3973,10 +4186,53 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 );
             }
         }
-        311 => accept_download(false),
-        312 => accept_download(true),
-        140..=142 | 410..=412 => selected_file_action(id, h),
+        311 => accept_download(h, false),
+        312 => accept_download(h, true),
+        140..=142 => selected_file_action(id, h),
+        410..=412 => {
+            selected_file_action(id, h);
+            // The completion dialog is one-shot after any file action. The
+            // launched application/Explorer window remains independent.
+            if h == (*APP).complete {
+                close_window(h);
+            }
+        }
         535 if h == (*APP).options => {
+            let duplicate_policy = SendMessageW(item(h, 541), 0x147, 0, 0);
+            if !(0..=3).contains(&duplicate_policy) {
+                MessageBoxW(
+                    h,
+                    wide("Escolha uma opcao valida para links duplicados.").as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
+            let duplicate_path = duplicate_policy_path();
+            let policy_result = if duplicate_policy == 0 {
+                std::fs::remove_file(duplicate_path).or_else(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        Ok(())
+                    } else {
+                        Err(e)
+                    }
+                })
+            } else {
+                std::fs::create_dir_all(&(*APP).persistence_dir)
+                    .and_then(|_| std::fs::write(duplicate_path, duplicate_policy.to_string()))
+            };
+            if let Err(error) = policy_result {
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Nao foi possivel salvar a opcao de duplicidade: {error}"
+                    ))
+                    .as_ptr(),
+                    wide("FluxoDM").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
             let selection = SendMessageW(item(h, 531), 0x147, 0, 0);
             if !(0..20).contains(&selection) {
                 MessageBoxW(
@@ -4045,7 +4301,18 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         536 if h == (*APP).options => close_window(h),
+        313 if (*APP).auto_capture_windows.contains(&h) => {
+            if crate::browser_rules::read().suppress_cancel_warning {
+                close_window(h);
+            } else {
+                open_browser_cancel_warning(h);
+            }
+        }
         313 | 413 | 510 => close_window(h),
+        1825 if h == (*APP).cancel_warning => finish_browser_cancel_warning(true),
+        1826 if h == (*APP).cancel_warning => finish_browser_cancel_warning(false),
+        1836 if h == (*APP).duplicate_window => finish_duplicate_dialog(true),
+        1837 if h == (*APP).duplicate_window => finish_duplicate_dialog(false),
         414 => {
             (*APP).show_complete = !check(h, 414);
             if let Err(e) = save_current_settings() {
@@ -4117,9 +4384,11 @@ unsafe fn notify(lp: isize) -> isize {
             if row >= 0 {
                 if let Some(idx) = (&(*APP).visible).get(row as usize) {
                     (*APP).selection = *idx;
-                    update_controls();
                 }
+            } else {
+                (*APP).selection = usize::MAX;
             }
+            update_controls();
         }
     }
     if hdr.hwnd == (*APP).help_tree && hdr.code == (-451i32) as u32 {
@@ -4149,7 +4418,7 @@ struct BrowserCopyData {
     data: *const c_void,
 }
 unsafe fn receive_browser_link(data: isize) -> isize {
-    if data == 0 || (*APP).closing || !(*APP).confirm.is_null() {
+    if data == 0 || (*APP).closing {
         return 0;
     }
     let packet = &*(data as *const BrowserCopyData);
@@ -4188,18 +4457,55 @@ unsafe fn receive_browser_link(data: isize) -> isize {
     if !crate::browser_bridge::valid_url(&url) {
         return 0;
     }
-    open_confirm();
-    if (*APP).confirm.is_null() {
+    // Cada captura abre uma confirmação própria, sem restaurar a janela principal.
+    // Assim, se ela estiver recolhida na bandeja ou minimizada, permanece assim.
+    let confirm = open_confirm(true);
+    if confirm.is_null() {
         return 0;
     }
-    set_text(item((*APP).confirm, 301), &url);
-    update_suggested_destination((*APP).confirm, &url);
-    if let Some(name) = filename {
-        update_named_destination((*APP).confirm, &name);
+    if packet.id == 0xF108 {
+        (*APP).auto_capture_windows.insert(confirm);
     }
-    ShowWindow((*APP).confirm, 5);
-    present_window((*APP).confirm);
+    set_text(item(confirm, 301), &url);
+    update_suggested_destination(confirm, &url);
+    if let Some(name) = filename {
+        SendMessageW(item(confirm, 303), 0x14e, queues::classify(&name), 0);
+        update_named_destination(confirm, &name);
+    }
+    ShowWindow(confirm, 5);
+    present_window(confirm);
     0xF107
+}
+unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rect) {
+    if !suggested.is_null() {
+        let rect = &*suggested;
+        SetWindowPos(
+            h,
+            null_mut(),
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            0x14, // SWP_NOZORDER | SWP_NOACTIVATE
+        );
+    }
+    refit_window_at_dpi(h, dpi_value.max(96));
+    make_font(h);
+    for control in (*APP).controls.clone() {
+        if control.parent == h {
+            MoveWindow(
+                control.h,
+                sc(h, control.r[0]),
+                sc(h, control.r[1]),
+                sc(h, control.r[2]),
+                sc(h, control.r[3]),
+                1,
+            );
+        }
+    }
+    if h == (*APP).help_window {
+        help_layout();
+    }
 }
 unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     if APP.is_null() {
@@ -4207,20 +4513,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     }
     match m {
         0x02e0 if h == (*APP).main => {
-            // Windows supplies the correctly scaled outer rectangle when the main
-            // window first enters its monitor's per-monitor DPI context.
-            if l != 0 {
-                let suggested = &*(l as *const Rect);
-                SetWindowPos(
-                    h,
-                    null_mut(),
-                    suggested.left,
-                    suggested.top,
-                    suggested.right - suggested.left,
-                    suggested.bottom - suggested.top,
-                    0x14, // SWP_NOZORDER | SWP_NOACTIVATE
-                );
-            }
+            let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
+            apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
+            layout_main();
+            apply_toolbar_size();
             0
         }
         0x0005 if h == (*APP).main => {
@@ -4277,7 +4573,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         0x111 => {
             let id = (w & 0xffff) as i32;
             let code = (w >> 16) as u32;
-            if h == (*APP).confirm && id == 301 && code == 0x300 {
+            if (*APP).confirm_windows.contains(&h) && id == 301 && code == 0x300 {
                 let url = get_text(item(h, 301));
                 update_suggested_destination(h, &url);
             }
@@ -4334,32 +4630,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x2e0 => {
-            let r = &*(l as *const Rect);
-            SetWindowPos(
-                h,
-                null_mut(),
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                0x14,
-            );
-            make_font(h);
-            for c in (*APP).controls.clone() {
-                if c.parent == h {
-                    MoveWindow(
-                        c.h,
-                        sc(h, c.r[0]),
-                        sc(h, c.r[1]),
-                        sc(h, c.r[2]),
-                        sc(h, c.r[3]),
-                        1,
-                    );
-                }
-            }
-            if h == (*APP).main {
-                layout_main();
-            }
+            let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
+            apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
             0
         }
         0x201 => {
@@ -4495,9 +4767,35 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 (*APP).delete_target = None;
                 EnableWindow((*APP).main, 1);
             }
-            if h == (*APP).confirm {
-                (*APP).confirm = null_mut();
-                EnableWindow((*APP).main, 1);
+            if (*APP).confirm_windows.contains(&h) {
+                (*APP).confirm_windows.retain(|&window| window != h);
+                (*APP).auto_capture_windows.remove(&h);
+                (*APP).suggested_destinations.remove(&h);
+                if (*APP).confirm == h {
+                    (*APP).confirm = (*APP).confirm_windows.last().copied().unwrap_or(null_mut());
+                }
+                if (*APP).confirm_windows.is_empty() {
+                    EnableWindow((*APP).main, 1);
+                }
+            }
+            if h == (*APP).duplicate_window {
+                (*APP).duplicate_window = null_mut();
+                let parent = (*APP).duplicate_parent;
+                (*APP).duplicate_parent = null_mut();
+                (*APP).duplicate_target = None;
+                if !parent.is_null() {
+                    EnableWindow(parent, 1);
+                    present_window(parent);
+                }
+            }
+            if h == (*APP).cancel_warning {
+                (*APP).cancel_warning = null_mut();
+                let parent = (*APP).cancel_warning_parent;
+                (*APP).cancel_warning_parent = null_mut();
+                if !parent.is_null() {
+                    EnableWindow(parent, 1);
+                    present_window(parent);
+                }
             }
             if h == (*APP).complete {
                 (*APP).complete = null_mut();
@@ -4552,6 +4850,19 @@ pub fn run() {
             delete_target: None,
             pending_delete: None,
             confirm: null_mut(),
+            confirm_windows: Vec::new(),
+            suggested_destinations: HashMap::new(),
+            auto_capture_windows: HashSet::new(),
+            cancel_warning: null_mut(),
+            cancel_warning_parent: null_mut(),
+            duplicate_window: null_mut(),
+            duplicate_parent: null_mut(),
+            duplicate_target: None,
+            duplicate_start: false,
+            duplicate_bypass: None,
+            pending_replacement: None,
+            replacement_targets: HashMap::new(),
+            replacement_failures: HashSet::new(),
             complete: null_mut(),
             complete_download_id: None,
             options: null_mut(),
@@ -4567,6 +4878,8 @@ pub fn run() {
             tree: null_mut(),
             connections: null_mut(),
             controls: vec![],
+            window_layouts: HashMap::new(),
+            window_scales: HashMap::new(),
             window_locale_keys: vec![],
             tooltip_window: null_mut(),
             help_window: null_mut(),
@@ -4591,7 +4904,7 @@ pub fn run() {
             bg: CreateSolidBrush(0x383838),
             edit_bg: CreateSolidBrush(0x303030),
             downloads: Vec::new(),
-            selection: 0,
+            selection: usize::MAX,
             active: 0,
             menu_labels: Vec::new(),
             root_menu: null_mut(),
@@ -4673,6 +4986,8 @@ pub fn run() {
             return;
         }
         load_persisted_downloads();
+        load_replacement_targets();
+        recover_completed_replacements();
         queue_load();
         torrent_load();
         restore_user_settings();
@@ -4741,14 +5056,14 @@ pub fn run() {
             open_torrent();
         }
         if startup_argument("--url").is_some() {
-            open_confirm();
+            open_confirm(false);
         }
         let mut m: Msg = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             if m.message == 0x100 {
                 let ctrl = GetKeyState(0x11) < 0;
                 if ctrl && m.wp == 0x4e && (*APP).confirm.is_null() {
-                    open_confirm();
+                    open_confirm(false);
                     continue;
                 }
                 if ctrl && m.wp == 0x54 {
@@ -4769,8 +5084,13 @@ pub fn run() {
                     continue;
                 }
                 if m.wp == 0x1b {
-                    let h = if !(*APP).confirm.is_null() {
-                        (*APP).confirm
+                    let focused_confirm = focused_confirmation();
+                    let h = if !(*APP).duplicate_window.is_null() {
+                        (*APP).duplicate_window
+                    } else if !(*APP).cancel_warning.is_null() {
+                        (*APP).cancel_warning
+                    } else if !focused_confirm.is_null() {
+                        focused_confirm
                     } else if !(*APP).options.is_null() {
                         (*APP).options
                     } else if !(*APP).scheduler.is_null() {
@@ -4790,8 +5110,9 @@ pub fn run() {
                     }
                 }
                 if m.wp == 0xd {
-                    if !(*APP).confirm.is_null() {
-                        accept_download(true);
+                    let confirm = focused_confirmation();
+                    if !confirm.is_null() {
+                        accept_download(confirm, true);
                         continue;
                     } else if GetFocus() == (*APP).list {
                         open_progress();
@@ -4803,11 +5124,13 @@ pub fn run() {
                     continue;
                 }
             }
-            let dialogs = [
-                (*APP).confirm,
+            let mut dialogs = (*APP).confirm_windows.clone();
+            dialogs.extend([
                 (*APP).torrent_window,
                 (*APP).progress,
                 (*APP).complete,
+                (*APP).cancel_warning,
+                (*APP).duplicate_window,
                 (*APP).options,
                 (*APP).scheduler,
                 (*APP).find_window,
@@ -4815,7 +5138,7 @@ pub fn run() {
                 (*APP).find_window,
                 (*APP).speed_window,
                 (*APP).main,
-            ];
+            ]);
             if dialogs
                 .iter()
                 .any(|&h| !h.is_null() && IsDialogMessageW(h, &mut m) != 0)
@@ -5093,7 +5416,10 @@ unsafe fn update_named_destination(h: Hwnd, name: &str) {
         .unwrap_or("");
     let is_generated = current_name.starts_with("download-") && current_name.ends_with(".bin");
     let is_folder = current.ends_with(['\\', '/']);
-    let is_suggested = SUGGESTED_DESTINATION.with(|s| s.borrow().as_deref() == Some(&current));
+    let is_suggested = (*APP)
+        .suggested_destinations
+        .get(&h)
+        .is_some_and(|s| s == &current);
     if !is_generated && !is_folder && !is_suggested {
         return; // honor user changes
     }
@@ -5131,7 +5457,7 @@ unsafe fn update_named_destination(h: Hwnd, name: &str) {
         if let Some(candidate) = numbered_destination(&folder, name, &reserved) {
             let suggestion = candidate.to_string_lossy().into_owned();
             set_text(item(h, 306), &suggestion);
-            SUGGESTED_DESTINATION.with(|s| *s.borrow_mut() = Some(suggestion));
+            (*APP).suggested_destinations.insert(h, suggestion);
         }
     }
 }
@@ -5549,6 +5875,33 @@ unsafe fn poll_real() {
             }
         }
     }
+    let replacements: Vec<(u64, String, String, Status)> = (*APP)
+        .replacement_targets
+        .iter()
+        .filter_map(|(id, target)| {
+            let d = (*APP).downloads.iter().find(|d| d.id == *id)?;
+            Some((*id, d.destination.clone(), target.clone(), d.status))
+        })
+        .collect();
+    for (id, source, target, status) in replacements {
+        if status == Status::Complete && !(*APP).replacement_failures.contains(&id) {
+            match publish_replacement(Path::new(&source), Path::new(&target)) {
+                Ok(()) => {
+                    if let Some(d) = (*APP).downloads.iter_mut().find(|d| d.id == id) {
+                        d.destination = target;
+                    }
+                    (*APP).replacement_targets.remove(&id);
+                    (*APP).replacement_failures.remove(&id);
+                    let _ = persist_replacement_targets();
+                    (*APP).persistence_dirty = true;
+                }
+                Err(error) => {
+                    (*APP).replacement_failures.insert(id);
+                    errors.push(format!("Download finished, but safe replacement failed: {error}. The previous file remains intact; the new file is preserved at {source}."));
+                }
+            }
+        }
+    }
     finish_pending_delete();
     for error in errors {
         if !(*APP).closing {
@@ -5598,6 +5951,8 @@ fn startup_argument(name: &str) -> Option<String> {
 }
 
 include!("ui_file_actions.rs");
+include!("ui_browser_warning.rs");
+include!("ui_duplicate.rs");
 include!("ui_delete.rs");
 include!("ui_settings.rs");
 include!("ui_torrent.rs");
@@ -5649,9 +6004,13 @@ unsafe fn refresh_queue_combo(owner: Hwnd, id: i32) {
     }
 }
 unsafe fn refresh_localized_dialogs() {
-    refresh_queue_combo((*APP).confirm, 315);
+    for &confirm in &(*APP).confirm_windows {
+        refresh_queue_combo(confirm, 315);
+    }
     refresh_queue_combo((*APP).scheduler, 632);
-    refresh_category_combo((*APP).confirm, 303);
+    for &confirm in &(*APP).confirm_windows {
+        refresh_category_combo(confirm, 303);
+    }
     refresh_category_combo((*APP).scheduler, 623);
     if !(*APP).options.is_null() {
         let combo = item((*APP).options, 531);

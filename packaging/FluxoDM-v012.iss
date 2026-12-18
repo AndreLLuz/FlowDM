@@ -7,7 +7,7 @@ AppVersion={#AppVersion}
 AppPublisher=Andre Luz
 DefaultDirName={autopf}\FluxoDM
 DefaultGroupName=FluxoDM
-OutputDir=..\dist\v012
+OutputDir=..\target\dpi-fix-v012\package
 OutputBaseFilename=FluxoDM-Setup-{#AppVersion}-x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -27,16 +27,14 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
 Name: "Brave"; Description: "Brave"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
-Name: "Chrome"; Description: "Chrome"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
-Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
 [Files]
-Source: "..\target\package012\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\target\dpi-fix-v012\package\stage-final-20261218\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\FluxoDM - Guia de extensão"; Filename: "{app}\LEIA-ME.txt"
 Name: "{autoprograms}\FluxoDM"; Filename: "{app}\fluxodm.exe"
 Name: "{autodesktop}\FluxoDM"; Filename: "{app}\fluxodm.exe"; Tasks: desktopicon
 [UninstallRun]
-Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "--uninstall"; Flags: skipifdoesntexist waituntilterminated
+Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "--uninstall"; Flags: skipifdoesntexist waituntilterminated; RunOnceId: "UninstallFluxoDMNativeHost"
 [UninstallDelete]
 Type: files; Name: "{app}\native-host.json"
 [Code]
@@ -44,9 +42,7 @@ function BrowserArgs(Param: String): String;
 begin
   Result := '';
   if WizardIsTaskSelected('Brave') then Result := Result + ' --Brave';
-  if WizardIsTaskSelected('Chrome') then Result := Result + ' --Chrome';
-  if WizardIsTaskSelected('Edge') then Result := Result + ' --Edge';
 end;
 [Run]
-Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "{code:BrowserArgs}"; Tasks: Brave or Chrome or Edge; Flags: nowait skipifsilent
+Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "{code:BrowserArgs}"; Tasks: Brave; Flags: nowait skipifsilent
 Filename: "{app}\fluxodm.exe"; Description: "Iniciar FluxoDM"; Flags: postinstall nowait skipifsilent

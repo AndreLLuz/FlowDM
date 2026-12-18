@@ -1,3 +1,4 @@
+
 {
   "tasks": "&Tarefas",
   "file": "&Arquivo",
@@ -404,5 +405,23 @@
   "Para Torrent, escolha uma pasta nova e vazia.": "Para Torrent, escolha uma pasta nova e vazia.",
   "Use Visualizar para alterar tamanho dos botões e idioma.": "Use Visualizar para alterar tamanho dos botões e idioma.",
   "Sim": "Sim",
-  "Não": "Não"
+  "Não": "Não",
+  "Ao encontrar uma URL duplicada:": "Ao encontrar uma URL duplicada:",
+  "Cancelando um download": "Cancelando um download",
+  "Você cancelou um download iniciado automaticamente.": "Você cancelou um download iniciado automaticamente.",
+  "Você pode impedir novas capturas deste site ou de links semelhantes:": "Você pode impedir novas capturas deste site ou de links semelhantes:",
+  "Não iniciar downloads automaticamente deste site: {0}": "Não iniciar downloads automaticamente deste site: {0}",
+  "Não iniciar downloads de endereços semelhantes: {0}": "Não iniciar downloads de endereços semelhantes: {0}",
+  "Não mostrar esta mensagem novamente": "Não mostrar esta mensagem novamente",
+  "Não foi possível salvar as opções: {0}": "Não foi possível salvar as opções: {0}",
+  "Link de download duplicado": "Link de download duplicado",
+  "Este arquivo já existe na lista. Escolha uma ação:": "Este arquivo já existe na lista. Escolha uma ação:",
+  "Adicionar duplicata e numerar (arquivo_2.ext)": "Adicionar duplicata e numerar (arquivo_2.ext)",
+  "Baixar novamente e substituir com segurança": "Baixar novamente e substituir com segurança",
+  "Mostrar o download existente ou reiniciá-lo": "Mostrar o download existente ou reiniciá-lo",
+  "Lembrar minha opção e não mostrar esta mensagem novamente": "Lembrar minha opção e não mostrar esta mensagem novamente",
+  "O arquivo existente está indisponível ou incompleto e não pode ser substituído com segurança.": "O arquivo existente está indisponível ou incompleto e não pode ser substituído com segurança.",
+  "Não foi possível reservar um arquivo temporário seguro para a substituição.": "Não foi possível reservar um arquivo temporário seguro para a substituição.",
+  "Não foi possível salvar esta preferência: {0}": "Não foi possível salvar esta preferência: {0}",
+  "OK": "OK"
 }

@@ -56,7 +56,8 @@ unsafe fn finish_pending_delete() {
     (*APP).queue_plan.remove(id);
     (*APP).queue_dirty = true;
     (*APP).downloads.remove(idx);
-    (*APP).selection = 0;
+    (*APP).selection = usize::MAX;
     (*APP).persistence_dirty = true;
     rebuild_list();
+    update_controls();
 }

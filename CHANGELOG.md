@@ -1,3 +1,18 @@
+## Candidato final de empacotamento 0.1.2 (18/12/2026)
+
+- Empacotador alinhado ao build canônico `target/dpi-fix-v012` e com comparação SHA-256 entre executáveis de origem e de estágio. Corrigido LF antes do BOM no arquivo `.iss` que bloqueava a compilação Inno Setup.
+- Instalador e assistente de integração limitados ao Brave; Chrome/Edge não são anunciados como validados na 0.1.2. Workflow de release preparado localmente para v0.1.2 e notas de lançamento criadas, sem publicação.
+- Rust fmt/test/build PASS (127 testes aprovados/2 ignorados na execução padrão); 39 idiomas × 424 textos e regressões Node PASS. ZIP com 21 arquivos conferidos por SHA-256 e instalador compilado, instalado/desinstalado **em ambiente isolado**, sem alterar instalação habitual.
+- Pacotes candidatos no `target/dpi-fix-v012/package`, hashes em `SHA256SUMS.txt`; `dist/v012` preservado. Pendente revisão integral dos diffs, decisão sobre imagens soltas e autorização do usuário para commit/publicação.
+
+## Revalidação local da 0.1.2 — DPI, regressões e pacote candidato (17/12/2026)
+
+- Corrigido o encaixe da janela principal e de janelas secundárias em áreas úteis menores, mantendo o fator de 85% das secundárias; a janela Ajuda teve largura/controles ajustados para 100% DPI.
+- Matriz pós-correção: 22 combinações resolução × escala oferecidas pelo Windows, 0 falhas; 14 combinações indisponíveis foram registradas sem forçar modos. Nenhuma janela fora da área útil ou controle fora da área cliente. Capturas visuais confirmaram Ajuda legível em resoluções baixas. Relatório: `docs/testes/dpi-v012.md`.
+- Testes: `cargo fmt --check`; `cargo test --locked --offline` (127 aprovados, 2 ignorados no conjunto padrão; as duas fixtures torrent ignoradas passaram separadamente); validações Node de localização, extensão e captura automática; GUI de regressão; torrent local; capturas claro/escuro; pacote portátil extraído em sandbox — PASS.
+- Build release, ajuda offline, ZIP portátil e instalador candidatos gerados em `target/dpi-fix-v012`; ZIP validado com downloads HTTP locais e perfil isolado. Instalador apenas compilado; não instalado, conforme preferência do usuário. `dist/v012` não foi alterado.
+- Limitações: apenas Windows 11 e um monitor; transição real entre DPIs e Windows 10 não testados. Integração Brave/Chrome/Edge ainda requer fechamento da matriz E2E. Nenhum commit, push, tag ou release.
+
 ## Revisão Cloud da 0.1.2 — correções e validação E2E (16/12/2026)
 
 - Host Native Messaging só responde `ok` após `forward_to_running` retornar `Delivered`; cold start inicia o app com `--host-spawn` (sem `--url`), aguarda até 12 s, encerra filho pendente em timeout e devolve `ok:false` para o navegador retomar. A janela é localizada por classe + prefixo do título (aceita versão anterior); segunda instância com `--url` apenas encaminha e encerra; cópia extra iniciada pelo host (`--host-spawn`) sem URL encerra em silêncio, sem trazer a janela principal para frente; duplicata manual continua restaurando a principal.

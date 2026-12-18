@@ -1,3 +1,4 @@
+
 {
   "tasks": "&Opgaver",
   "file": "&Fil",
@@ -404,5 +405,23 @@
   "Para Torrent, escolha uma pasta nova e vazia.": "For Torrent skal du vælge en ny, tom mappe.",
   "Use Visualizar para alterar tamanho dos botões e idioma.": "Brug menuen Vis til at ændre værktøjslinjens størrelse og sprog.",
   "Sim": "Ja",
-  "Não": "Nej"
+  "Não": "Nej",
+  "Ao encontrar uma URL duplicada:": "Når du støder på en duplikeret URL:",
+  "Cancelando um download": "Cancelling a download",
+  "Você cancelou um download iniciado automaticamente.": "You cancelled a download that was started automatically.",
+  "Você pode impedir novas capturas deste site ou de links semelhantes:": "You can prevent future captures from this site or similar links:",
+  "Não iniciar downloads automaticamente deste site: {0}": "Do not automatically start downloads from this site: {0}",
+  "Não iniciar downloads de endereços semelhantes: {0}": "Do not automatically start downloads from similar addresses: {0}",
+  "Não mostrar esta mensagem novamente": "Do not show this message again",
+  "Não foi possível salvar as opções: {0}": "Could not save the options: {0}",
+  "Link de download duplicado": "Duplicate download link",
+  "Este arquivo já existe na lista. Escolha uma ação:": "This file is already in the list. Choose an action:",
+  "Adicionar duplicata e numerar (arquivo_2.ext)": "Add a duplicate and number it (file_2.ext)",
+  "Baixar novamente e substituir com segurança": "Download again and safely replace",
+  "Mostrar o download existente ou reiniciá-lo": "Show or restart the existing download",
+  "Lembrar minha opção e não mostrar esta mensagem novamente": "Remember my choice and do not show this message again",
+  "O arquivo existente está indisponível ou incompleto e não pode ser substituído com segurança.": "The existing file is unavailable or incomplete and cannot be safely replaced.",
+  "Não foi possível reservar um arquivo temporário seguro para a substituição.": "Could not reserve a safe temporary file for replacement.",
+  "Não foi possível salvar esta preferência: {0}": "Could not save this preference: {0}",
+  "OK": "OK"
 }

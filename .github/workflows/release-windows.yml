@@ -101,9 +101,18 @@ jobs:
       - name: Package installer and portable ZIP
         shell: pwsh
         run: |
-          if ($env:RELEASE_TAG -ne 'v0.1.1') { throw 'This packaging script is for 0.1.1; update it before building a new version.' }
-          ./scripts/package-v011.ps1
-          Get-Content dist/SHA256SUMS.txt
+          if ($env:RELEASE_TAG -eq 'v0.1.1') {
+            ./scripts/package-v011.ps1
+            $packageDir = 'dist'
+          } elseif ($env:RELEASE_TAG -eq 'v0.1.2') {
+            ./scripts/package-v012.ps1
+            $packageDir = 'target/dpi-fix-v012/package'
+          } else {
+            throw "Packaging workflow not yet configured for $env:RELEASE_TAG."
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PACKAGE_DIR=$packageDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Content (Join-Path $packageDir 'SHA256SUMS.txt')
 
       - name: Publish GitHub prerelease (explicit opt-in only)
         if: ${{ inputs.publish_release == true }}
@@ -111,7 +120,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:RELEASE_TAG "dist/FluxoDM-Setup-0.1.1-x64.exe" "dist/FluxoDM-Portable-0.1.1-x64.zip" dist/SHA256SUMS.txt --verify-tag --title "FluxoDM $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
+          $version = $env:RELEASE_TAG.Substring(1)
+          $pkg = $env:PACKAGE_DIR
+          gh release create $env:RELEASE_TAG "$pkg/FluxoDM-Setup-$version-x64.exe" "$pkg/FluxoDM-Portable-$version-x64.zip" "$pkg/SHA256SUMS.txt" --verify-tag --title "FluxoDM $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Report build-only mode

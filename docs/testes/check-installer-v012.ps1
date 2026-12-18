@@ -8,7 +8,7 @@ $testSource=Join-Path $root 'packaging\FluxoDM-v012-test.iss'
 $s=[IO.File]::ReadAllText($source)
 $s=$s.Replace('B8F5E58A-64C2-47C8-9E17-417119C1A711','8A393599-98EA-4DCC-9BA6-28D38CA709F2')
 $s=$s.Replace('DefaultGroupName=FluxoDM','DefaultGroupName=FluxoDM-v012-test')
-$s=$s.Replace('OutputDir=..\dist\v012','OutputDir='+$box)
+$s=$s.Replace('OutputDir=..\target\dpi-fix-v012\package','OutputDir='+$box)
 $s=$s.Replace('{autoprograms}\FluxoDM','{group}\FluxoDM')
 $compiler=Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
 [IO.File]::WriteAllText($testSource,$s,[Text.UTF8Encoding]::new($true))
@@ -21,7 +21,7 @@ $setup=Join-Path $box 'FluxoDM-Setup-0.1.2-x64.exe'
 $p=Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/TASKS=""',('/DIR="'+$dest+'"'),('/LOG="'+$box+'\install.log"')) -PassThru -Wait
 if($p.ExitCode -ne 0){throw "Install failed: $($p.ExitCode)"}
 try {
- $stage=Join-Path $root 'target\package012'
+ $stage=Join-Path $root 'target\dpi-fix-v012\package\stage-final-20261218'
  $count=0
  foreach($f in Get-ChildItem $stage -Recurse -File){
   $rel=$f.FullName.Substring($stage.Length+1)

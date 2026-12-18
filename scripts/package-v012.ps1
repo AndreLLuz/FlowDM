@@ -1,15 +1,16 @@
 ﻿param([switch]$SkipBuild)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$release=Join-Path $root 'target\release-v012\release'
-$dist=Join-Path $root 'dist\v012'
-$portable=Join-Path $root 'target\package012'
+$targetDir=Join-Path $root 'target\dpi-fix-v012'
+$release=Join-Path $targetDir 'release'
+$dist=Join-Path $targetDir 'package'
+$portable=Join-Path $dist 'stage-final-20261218'
 $issc=Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
 if(-not(Test-Path $issc)){$cmd=Get-Command ISCC.exe -ErrorAction SilentlyContinue; if($cmd){$issc=$cmd.Source}else{$issc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'}}
 if(-not $SkipBuild){
   Push-Location $root
   try {
-    cargo build --release --locked --target-dir (Join-Path $root 'target\release-v012')
+    cargo build --release --locked --target-dir $targetDir
     if($LASTEXITCODE -ne 0){throw 'cargo build failed'}
     $oldHelp=Join-Path $release 'help'
     if(Test-Path $oldHelp){Remove-Item $oldHelp -Recurse -Force}
@@ -28,6 +29,11 @@ if(Test-Path $portable){Remove-Item $portable -Recurse -Force}
 New-Item -ItemType Directory -Force $portable | Out-Null
 Copy-Item (Join-Path $release 'fluxodm.exe') $portable
 Copy-Item (Join-Path $release 'fluxodm-native-host.exe') $portable
+foreach($file in @('fluxodm.exe','fluxodm-native-host.exe')){
+  $built=(Get-FileHash (Join-Path $release $file) -Algorithm SHA256).Hash
+  $staged=(Get-FileHash (Join-Path $portable $file) -Algorithm SHA256).Hash
+  if($built -ne $staged){throw "Staged $file differs from canonical release build"}
+}
 Copy-Item (Join-Path $release 'help') (Join-Path $portable 'help') -Recurse
 Copy-Item (Join-Path $root 'browser-extension') (Join-Path $portable 'browser-extension') -Recurse
 New-Item -ItemType Directory -Force (Join-Path $portable 'assets') | Out-Null
@@ -43,14 +49,13 @@ O histórico e as preferências ficam em Data ao lado do programa. Os downloads
 usam a pasta Downloads do Windows e os caminhos escolhidos são absolutos.
 Na versão instalada, o histórico fica no perfil do Windows.
 
-Integração opcional com Brave, Chrome e Edge
-1. Em Opções, clique em Brave / Chrome / Edge. Escolha o navegador e clique em
-   Ativar / atualizar se ainda não tiver marcado esse navegador no instalador.
+Integração opcional com Brave
+1. Em Opções, selecione Brave e clique em Ativar / atualizar.
 2. Cole o endereço indicado na barra do navegador. Ative Modo do desenvolvedor.
 3. Clique em Carregar sem compactação e escolha a pasta browser-extension.
 4. Clique em Testar conexão na extensão. Use o botão direito sobre um link e
    escolha Baixar com FluxoDM. Confirme o destino no aplicativo.
-Antes de remover o portátil, desative a integração nos navegadores escolhidos.
+Antes de mover ou remover o portátil, desative a integração com o Brave.
 Se mudar a pasta de lugar, atualize a integração e carregue a nova pasta da extensão.
 '@
 [IO.File]::WriteAllText((Join-Path $portable 'LEIA-ME.txt'),$readme,[Text.UTF8Encoding]::new($true))

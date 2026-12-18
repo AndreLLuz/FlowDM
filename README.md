@@ -42,12 +42,20 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
+## Prévia 0.1.2 em preparação (ainda não publicada)
+
+A versão **0.1.2** está sendo finalizada com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FluxoDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+
+Os candidatos para Windows x64 foram gerados e validados em ambiente isolado, mas **não estão disponíveis como release oficial**. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. A versão permanece experimental, sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
+
+**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` incluído nos pacotes quando forem publicados.
+
 ## Recursos
 
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; de 1 a 20 conexões por arquivo, conforme o servidor permitir.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** integração experimental com Brave, Chrome e Edge.
+- **Extensão para navegador:** na candidata **0.1.2**, o fluxo de instalação e os testes ponta a ponta têm escopo **Brave**. Chrome e Edge não foram validados integralmente nesta versão; as referências às versões anteriores abaixo são históricas.
 - **Idiomas:** a prévia 0.1.1 inclui 39 catálogos. A revisão linguística humana ainda está pendente.
 
 ## Prévia visual da versão 0.1.1
@@ -62,7 +70,7 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ## Código e compilação
 
-A branch principal acompanha a versão experimental 0.1.1. Consulte as notas e os pacotes na página de Releases.
+A versão pública disponível no momento desta preparação continua sendo a **0.1.1**. A **0.1.2 está em revisão local**, sem tag ou Release publicado. Consulte `docs/release-v0.1.2.md` para as notas candidatas e `HANDOFF.md` para o estado do desenvolvimento.
 
 ## Executar
 

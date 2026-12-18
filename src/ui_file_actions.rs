@@ -8,7 +8,12 @@ extern "system" {
  fn SHParseDisplayName(name:*const u16, binding:Handle, pidl:*mut Handle,
   attrs:u32, result:*mut u32)->i32;
  fn SHOpenFolderAndSelectItems(folder:Handle,count:u32,children:*const Handle,flags:u32)->i32;
+ fn SHOpenWithDialog(parent:Hwnd,info:*const OpenAsInfo)->i32;
 }
+#[repr(C)]
+struct OpenAsInfo { file:*const u16, class:*const u16, flags:u32 }
+const ERROR_CANCELLED_HRESULT:u32=0x8007_04C7;
+fn open_with_succeeded(result:i32)->bool { result>=0 || result as u32==ERROR_CANCELLED_HRESULT }
 #[link(name="ole32")]
 extern "system" {
     fn CoTaskMemFree(ptr:Handle);
@@ -22,6 +27,9 @@ fn completed_local_file(download:&Download)->Option<PathBuf>{
  let path=PathBuf::from(&download.destination);
  if !path.is_absolute() || !path.is_file() {return None}
  Some(path)
+}
+fn supports_open_with(path:&Path)->bool {
+ !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
 }
 fn safe_explorer_select(path:&Path)->bool {
  // SHParseDisplayName accepts a filesystem path; no shell command is interpreted.
@@ -52,10 +60,13 @@ unsafe fn file_action(download:&Download,action:i32,owner:Hwnd)->bool{
    (result as usize)>32
   },
   411|141=>{
-   // The Windows 'openas' verb shows an app chooser for this exact local file.
-   let result=ShellExecuteW(owner,wide("openas").as_ptr(),filename.as_ptr(),
-    std::ptr::null(),std::ptr::null(),1);
-   (result as usize)>32
+   if !supports_open_with(&path) {return false;}
+   // Windows app chooser for formats such as MP3 and ZIP; executables use Open.
+   // "openas" via ShellExecute fails with SE_ERR_NOASSOC on Windows 11; the
+   // documented SHOpenWithDialog API (Windows 8+) opens the same chooser.
+   let info=OpenAsInfo{file:filename.as_ptr(),class:std::ptr::null(),
+    flags:0x1|0x4}; // OAIF_ALLOW_REGISTRATION | OAIF_EXEC
+   open_with_succeeded(SHOpenWithDialog(owner,&info))
   },
   412|142=>safe_explorer_select(&path),
   _=>false
@@ -77,6 +88,18 @@ unsafe fn selected_file_action(action:i32,owner:Hwnd){
 #[cfg(test)]
 mod file_actions_tests {
  use super::*;
+ #[test]
+ fn open_with_is_available_for_media_and_archives_but_not_executables() {
+  assert!(supports_open_with(Path::new("song.mp3")));
+  assert!(supports_open_with(Path::new("archive.zip")));
+  assert!(!supports_open_with(Path::new("setup.exe")));
+ }
+ #[test]
+ fn open_with_treats_user_cancel_as_non_error() {
+  assert!(open_with_succeeded(0));
+  assert!(open_with_succeeded(0x8007_04C7u32 as i32));
+  assert!(!open_with_succeeded(0x8007_0002u32 as i32));
+ }
  #[test]
  fn completed_file_availability_is_strict() {
   let sandbox=std::env::temp_dir().join(format!("fluxodm-actions-{}-{}",std::process::id(),

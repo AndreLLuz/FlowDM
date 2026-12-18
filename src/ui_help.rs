@@ -256,12 +256,12 @@ unsafe fn help_layout() {
     let width = rect.right.saturating_mul(1000) / unit;
     let height = rect.bottom.saturating_mul(1000) / unit;
     if width < 400 || height < 300 { return; }
-    let sidebar = if (*APP).help_tree_visible { 258 } else { 0 };
+    let sidebar = if (*APP).help_tree_visible { 620 } else { 0 };
     show(h, 905, (*APP).help_tree_visible);
-    place(h, 901, [12, 7, 89, 29]);
-    place(h, 902, [106, 7, 86, 29]);
-    place(h, 903, [196, 7, 89, 29]);
-    place(h, 904, [290, 7, 86, 29]);
+    place(h, 901, [12, 7, 130, 29]);
+    place(h, 902, [148, 7, 130, 29]);
+    place(h, 903, [284, 7, 130, 29]);
+    place(h, 904, [420, 7, 130, 29]);
     if (*APP).help_tree_visible {
         place(h, 905, [7, 50, sidebar - 12, height - 62]);
     }
@@ -276,7 +276,7 @@ unsafe fn help_open(index: usize) {
         return;
     }
     let h = window(help_text((*APP).language, "Manual do Flux Download Manager", "Flux Download Manager Manual"),
-        1030, 700, (*APP).main, false);
+        1300, 760, (*APP).main, false);
     if h.is_null() { return; }
     (*APP).help_window = h;
     (*APP).help_history.clear();
@@ -285,11 +285,11 @@ unsafe fn help_open(index: usize) {
     // Standard native buttons keep the light, classic help-viewer appearance.
     for (label, id, x) in [
         (help_text((*APP).language, "Ocultar", "Hide"), 901, 12),
-        (help_text((*APP).language, "Voltar", "Back"), 902, 106),
-        (help_text((*APP).language, "Imprimir", "Print"), 903, 196),
-        (help_text((*APP).language, "Opções", "Options"), 904, 290),
+        (help_text((*APP).language, "Voltar", "Back"), 902, 148),
+        (help_text((*APP).language, "Imprimir", "Print"), 903, 284),
+        (help_text((*APP).language, "Opções", "Options"), 904, 420),
     ] {
-        ctrl(h, "BUTTON", label, id, TABSTOP, [x, 7, 89, 29]);
+        ctrl(h, "BUTTON", label, id, TABSTOP, [x, 7, 130, 29]);
     }
     (*APP).help_tree = ctrl(h, "SysTreeView32", "", 905,
         TABSTOP | 0x00800000 | 1 | 2 | 4 | 0x20, [7, 74, 246, 600]);

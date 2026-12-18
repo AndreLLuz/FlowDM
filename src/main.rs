@@ -4,6 +4,7 @@ mod browser_bridge;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod browser_ipc;
+mod browser_rules;
 mod engine;
 mod model;
 mod queues;

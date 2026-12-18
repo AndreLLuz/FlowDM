@@ -14,9 +14,10 @@ class BrowserSetup : Form {
     static readonly string Manifest=Path.Combine(Root,"native-host.json");
     static readonly string Bridge=Path.Combine(Root,"fluxodm-native-host.exe");
     static readonly string Extension=Path.Combine(Root,"browser-extension");
-    static readonly string[] Names={"Brave","Chrome","Edge"};
-    static readonly string[] Paths={@"Google\Chrome",@"Google\Chrome",@"Microsoft\Edge"};
-    static readonly string[] Pages={"brave://extensions","chrome://extensions","edge://extensions"};
+    static readonly string[] Names={"Brave"};
+    // Brave usa a chave de Native Messaging compartilhada com o Chromium/Chrome.
+    static readonly string[] Paths={@"Google\Chrome"};
+    static readonly string[] Pages={"brave://extensions"};
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
     static string Key(int i){return @"Software\"+Paths[i]+@"\NativeMessagingHosts\"+Host;}
     static string Current(int i){
@@ -80,13 +81,13 @@ class BrowserSetup : Form {
         note.SetBounds(20,y,540,height); Controls.Add(note);
     }
     BrowserSetup(int initial){
-        Text="FluxoDM | Integração com navegadores";
+        Text="FluxoDM | Integração com Brave";
         Font=new Font("Segoe UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;
         ClientSize=new Size(580,407);
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
-        Note("1. Ative a conexão. Brave e Chrome compartilham esta configuração.",18,28);
+        Note("1. Ative a conexão com o Brave (registro Native Messaging compartilhado).",18,28);
         browser.DropDownStyle=ComboBoxStyle.DropDownList;
         browser.Items.AddRange(Names);browser.SetBounds(20,55,145,30);
         Controls.Add(browser);
@@ -108,11 +109,11 @@ class BrowserSetup : Form {
         Application.EnableVisualStyles();
         try{
             if(args.Length==1 && args[0]=="--uninstall"){
-                for(int i=0;i<3;i++) Disable(i);
+                for(int i=0;i<Names.Length;i++) Disable(i);
                 return 0;
             }
             int first=0;
-            for(int i=0;i<3;i++) if(Array.IndexOf(args,"--"+Names[i])>=0){Enable(i);first=i;}
+            for(int i=0;i<Names.Length;i++) if(Array.IndexOf(args,"--"+Names[i])>=0){Enable(i);first=i;}
             Application.Run(new BrowserSetup(first));return 0;
         }catch(Exception ex){MessageBox.Show(ex.Message,"FluxoDM");return 1;}
     }

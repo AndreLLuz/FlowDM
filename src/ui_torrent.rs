@@ -467,9 +467,10 @@ unsafe fn torrent_remove_id(id: u64) {
     if (*APP).torrent_focus == Some(id) {
         (*APP).torrent_focus = None
     }
-    (*APP).selection = 0;
+    (*APP).selection = usize::MAX;
     (*APP).torrent_dirty = true;
     rebuild_list();
+    update_controls();
     torrent_render_view();
 }
 unsafe fn torrent_remove_completed() {

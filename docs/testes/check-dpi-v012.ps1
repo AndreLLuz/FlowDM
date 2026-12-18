@@ -7,7 +7,7 @@ if(-not(Test-Path $exe)){throw "Executavel isolado ausente: $exe"}
 if(Get-Process fluxodm -ErrorAction SilentlyContinue){throw 'Feche o FluxoDM antes do diagnostico.'}
 $run=Join-Path $root "target\dpi-v012\$RunName"
 $sandbox=Join-Path $root ('target\dpi-v012\sandbox-dpi-'+[guid]::NewGuid().ToString('N'))
-$shots=if($CaptureSubdir){Join-Path $PSScriptRoot "capturas-dpi-v012\$CaptureSubdir"}else{Join-Path $PSScriptRoot 'capturas-dpi-v012'}
+$shots=if($CaptureSubdir){Join-Path $root "target\dpi-fix-v012\captures\$CaptureSubdir"}else{Join-Path $root 'target\dpi-fix-v012\captures\baseline'}
 New-Item -ItemType Directory -Force $run,"$sandbox\Downloads","$sandbox\AppData",$shots | Out-Null
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -91,7 +91,7 @@ function WaitWin([uint32]$processId,[int]$id,[int]$seconds=12,$visible=$true){
  $end=[DateTime]::UtcNow.AddSeconds($seconds);do{$h=[DpiProbe]::FindByControl($processId,$id,$visible);if($h -ne [IntPtr]::Zero){return $h};Start-Sleep -Milliseconds 120}while([DateTime]::UtcNow -lt $end)
  throw "Janela ausente (controle $id)"
 }
-function WaitGone([int]$id,[int]$seconds=5){$end=[DateTime]::UtcNow.AddSeconds($seconds);do{if([DpiProbe]::FindByControl([uint32]$app.Id,$id,$false) -eq [IntPtr]::Zero){return};Start-Sleep -Milliseconds 100}while([DateTime]::UtcNow -lt $end);throw "Janela nao fechou (controle $id)"}
+function WaitGone([int]$id,[int]$seconds=5){$end=[DateTime]::UtcNow.AddSeconds($seconds);do{if([DpiProbe]::FindByControl([uint32]$app.Id,$id,$true) -eq [IntPtr]::Zero){return};Start-Sleep -Milliseconds 100}while([DateTime]::UtcNow -lt $end);throw "Janela continua visivel (controle $id)"}
 function Cmd([IntPtr]$h,[int]$id){if(-not[DpiProbe]::PostMessage($h,0x111,[IntPtr]$id,[IntPtr]::Zero)){throw "PostMessage falhou: $id"};Start-Sleep -Milliseconds 350}
 function OpenClose([string]$name,[IntPtr]$main,[int]$open,[int]$marker,[int]$close,[int]$shotMs=450){
  Cmd $main $open;$h=WaitWin ([uint32]$app.Id) $marker;Start-Sleep -Milliseconds $shotMs;MeasureWindow $name $h;Cmd $h $close;WaitGone $marker
@@ -111,7 +111,7 @@ try{
 
  $json=@{url="http://127.0.0.1:$port/opaque";filename='dpi-baseline.zip'}|ConvertTo-Json -Compress
  if(-not[DpiProbe]::Deliver($main,$json)){throw 'IPC de confirmacao falhou'}
- $d=WaitWin ([uint32]$app.Id) 303;Start-Sleep -Milliseconds 500;MeasureWindow 'confirmacao' $d;Cmd $d 313;WaitGone 303
+ $d=WaitWin ([uint32]$app.Id) 303;Start-Sleep -Milliseconds 500;MeasureWindow 'confirmacao' $d;[void][DpiProbe]::PostMessage($d,0x10,[IntPtr]::Zero,[IntPtr]::Zero);WaitGone 303
 
  OpenClose 'opcoes' $main 106 531 536
  OpenClose 'agendador' $main 107 632 607
@@ -129,8 +129,7 @@ try{
  $d=WaitWin ([uint32]$app.Id) 303;Start-Sleep -Milliseconds 300;Cmd $d 312;WaitGone 303
  $p=WaitWin ([uint32]$app.Id) 226 12;Start-Sleep -Milliseconds 500;MeasureWindow 'progresso-detalhes' $p
  Cmd $p 230;Start-Sleep -Milliseconds 500;MeasureWindow 'progresso-resumo' $p
- Cmd $p 231;Start-Sleep -Milliseconds 500
- [void][DpiProbe]::PostMessage($p,0x10,[IntPtr]::Zero,[IntPtr]::Zero);WaitGone 226
+ $visibleProgress=[DpiProbe]::FindByControl([uint32]$app.Id,226,$true);if($visibleProgress -ne [IntPtr]::Zero){[void][DpiProbe]::PostMessage($visibleProgress,0x10,[IntPtr]::Zero,[IntPtr]::Zero);WaitGone 226}
 
  Cmd $main 104;$del=WaitWin ([uint32]$app.Id) 1801;Start-Sleep -Milliseconds 500;MeasureWindow 'confirmar-exclusao' $del;Cmd $del 1804;WaitGone 1801
 
