@@ -13,7 +13,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
 ![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.2-39%20idiomas-7556D8)
 
-[Downloads disponíveis (0.1.1)](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.1) · [Código da 0.1.2](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.2) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
+[Downloads disponíveis (0.1.2)](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2) · [Código da 0.1.2](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.2) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
 
 </div>
 
