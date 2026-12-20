@@ -1,6 +1,6 @@
 <div align="center">
 
-# FluxoDM
+# Flow Download Manager (FlowDM)
 
 **Gerenciador de downloads experimental para Windows 10 e 11 (x64), feito em Rust + Win32.**
 
@@ -18,7 +18,7 @@ Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
 
 <h2 align="center">🤖 Equipe de desenvolvimento</h2>
 
-<p align="center">O FluxoDM é desenvolvido por <strong>André Luz</strong>, com a colaboração de quatro assistentes de IA:</p>
+<p align="center">O FlowDM é desenvolvido por <strong>André Luz</strong>, com a colaboração de quatro assistentes de IA:</p>
 
 <div align="center">
 
@@ -44,7 +44,7 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ## Versão 0.1.2 — código publicado, download em preparação
 
-O código da versão **0.1.2** já está disponível na branch principal e na tag `v0.1.2`, com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FluxoDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+O código da versão **0.1.2** já está disponível na branch principal e na tag `v0.1.2`, com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FlowDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
 Os pacotes candidatos para Windows x64 foram gerados e validados em ambiente isolado. **A tag de código v0.1.2 não significa que instalador e portátil já estejam publicados em GitHub Releases**; confira a [página de lançamentos](https://github.com/AndreLLuz/FluxoDM/releases) para saber quais downloads estão disponíveis. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. A versão permanece experimental, sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
 
@@ -77,7 +77,7 @@ A **0.1.3 ainda não foi implementada**. O cronograma abaixo reúne ajustes plan
 
 | Janela principal e ícones | Adicionar download HTTP/HTTPS |
 |---|---|
-| ![Janela principal do FluxoDM 0.1.1 com barra de ferramentas e categorias](docs/images/showcase-v011/pt-BR-main.png) | ![Janela de inclusão de download com categoria, fila e conexões](docs/images/showcase-v011/pt-BR-add.png) |
+| ![Janela principal do FlowDM 0.1.1 com barra de ferramentas e categorias](docs/images/showcase-v011/pt-BR-main.png) | ![Janela de inclusão de download com categoria, fila e conexões](docs/images/showcase-v011/pt-BR-add.png) |
 
 | Torrent / Magnet | Filas e agendamento |
 |---|---|
@@ -103,17 +103,17 @@ O resultado padrão estará em `target\release\fluxodm.exe`. Os executáveis nã
 
 ## Ajuda offline — versão 0.1.1
 
-O menu **Ajuda** contém Índice da ajuda, Tutoriais, Agendar filas, Ajuda sobre Torrent e Magnet, Dica do dia, Site do FluxoDM, Entrar em contato, Verificar atualizações, Sobre o FluxoDM e Indique a um amigo. O **manual nativo Win32** apresenta um índice navegável de 19 capítulos, conteúdo original em português e inglês, e um botão **Imprimir** que abre a edição HTML offline no navegador padrão (use Ctrl+P). As opções de link vão ao repositório/Issues/Releases no GitHub; a verificação de atualizações é **somente manual**, sem download ou instalação automática. A opção Indique a um amigo copia o endereço do projeto após um clique do usuário.
+O menu **Ajuda** contém Índice da ajuda, Tutoriais, Agendar filas, Ajuda sobre Torrent e Magnet, Dica do dia, Site do FlowDM, Entrar em contato, Verificar atualizações, Sobre o FlowDM e Indique a um amigo. O **manual nativo Win32** apresenta um índice navegável de 19 capítulos, conteúdo original em português e inglês, e um botão **Imprimir** que abre a edição HTML offline no navegador padrão (use Ctrl+P). As opções de link vão ao repositório/Issues/Releases no GitHub; a verificação de atualizações é **somente manual**, sem download ou instalação automática. A opção Indique a um amigo copia o endereço do projeto após um clique do usuário.
 
 Os capítulos ficam em `help/pt-BR/manual.txt` e `help/en-US/manual.txt`; o programa inclui esses textos no próprio executável. Para impressão e leitura no navegador, a pasta **help** deve acompanhar o `.exe`; o projeto gera os arquivos HTML sem internet nem compilador CHM usando `node scripts/build-help-v011.cjs`. Para gerar e copiar na build: `node scripts/build-help-v011.cjs --release-dir target\help-v011\release` após compilar o executável. Os arquivos CHM proprietários do IDM não são necessários e não são distribuídos. Veja `docs/help-v011.md`.
 
 ## Atualização 0.1.1 — até 20 conexões e ajuda ajustada
 
-O FluxoDM agora permite configurar **qualquer quantidade de 1 a 20 conexões HTTP/HTTPS reais por arquivo**, mantendo 8 como padrão. O valor é definido em **Opções avançadas** (para novos downloads) ou na janela **Adicionar download** (para um arquivo individual). O motor utiliza apenas a quantidade que o tamanho do arquivo e o servidor permitem: para transferências pequenas, servidores sem `Range` confiável, sem ETag forte ou com outras restrições, pode operar com menos conexões, até uma única conexão. Retomadas preservam a divisão previamente validada. As 20 linhas de detalhes refletem atividades efetivas, sem simular segmentos adicionais.
+O FlowDM agora permite configurar **qualquer quantidade de 1 a 20 conexões HTTP/HTTPS reais por arquivo**, mantendo 8 como padrão. O valor é definido em **Opções avançadas** (para novos downloads) ou na janela **Adicionar download** (para um arquivo individual). O motor utiliza apenas a quantidade que o tamanho do arquivo e o servidor permitem: para transferências pequenas, servidores sem `Range` confiável, sem ETag forte ou com outras restrições, pode operar com menos conexões, até uma única conexão. Retomadas preservam a divisão previamente validada. As 20 linhas de detalhes refletem atividades efetivas, sem simular segmentos adicionais.
 
 O histórico `downloads-v1.dat` conserva o nome, mas usa **formato interno v3**, com compatibilidade de leitura dos registros v1 e v2 (que possuíam oito slots); os arquivos `.fluxresume` recuperáveis também aceitam até 20 segmentos. Não há sobrescrita de parciais desconhecidos. O menu Ajuda e o manual offline foram ajustados para acompanhar a nova configuração.
 
-**Segurança:** HTTP não criptografa o tráfego; prefira HTTPS. O FluxoDM utiliza WinHTTP com verificação TLS/certificados do Windows nas conexões HTTPS, sem desabilitar validação. HTTPS protege o transporte, mas não comprova que um arquivo baixado seja seguro: mantenha as proteções do Windows e só use fontes confiáveis.
+**Segurança:** HTTP não criptografa o tráfego; prefira HTTPS. O FlowDM utiliza WinHTTP com verificação TLS/certificados do Windows nas conexões HTTPS, sem desabilitar validação. HTTPS protege o transporte, mas não comprova que um arquivo baixado seja seguro: mantenha as proteções do Windows e só use fontes confiáveis.
 
 ## Downloads HTTP/HTTPS
 
@@ -123,25 +123,25 @@ O histórico `downloads-v1.dat` conserva o nome, mas usa **formato interno v3**,
 4. Inicie o download. A janela acompanha bytes recebidos, velocidade, estado e progresso real por conexão quando houver segmentação.
 5. Pausa, continuação, cancelamento e limite de velocidade são operacionais. O arquivo temporário `.part` é preservado quando aplicável.
 
-**Novidade 0.0.4:** arquivos HTTP/HTTPS elegíveis são transferidos com **até 8 conexões simultâneas por arquivo**, usando solicitações `Range` de bytes disjuntos; a janela exibe o progresso individual real de cada conexão. O servidor precisa responder ao teste com `206`, `Content-Range` exato, tamanho conhecido, codificação identidade e ETag forte. Se ignorar `Range` e responder `200`, o FluxoDM consome essa mesma resposta em uma conexão, sem download duplicado.
+**Novidade 0.0.4:** arquivos HTTP/HTTPS elegíveis são transferidos com **até 8 conexões simultâneas por arquivo**, usando solicitações `Range` de bytes disjuntos; a janela exibe o progresso individual real de cada conexão. O servidor precisa responder ao teste com `206`, `Content-Range` exato, tamanho conhecido, codificação identidade e ETag forte. Se ignorar `Range` e responder `200`, o FlowDM consome essa mesma resposta em uma conexão, sem download duplicado.
 
-A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento, permitindo **continuar após fechar e abrir novamente o FluxoDM**, sem repetir as partes já gravadas e validadas. Não sobrescreve arquivo de destino nem `.part` preexistentes.
+A retomada HTTP depende de comprimento conhecido e de ETag forte. O cliente valida `Range`, `Content-Range` e os identificadores recebidos, recusando dados divergentes. A pausa preserva os offsets de cada segmento, permitindo **continuar após fechar e abrir novamente o FlowDM**, sem repetir as partes já gravadas e validadas. Não sobrescreve arquivo de destino nem `.part` preexistentes.
 
 **Limitações HTTP (atualizadas em 0.1.1):** até 20 conexões reais configuráveis por novo arquivo; o servidor e o tamanho do arquivo podem permitir menos conexões. Redirecionamentos 3xx desabilitados; sem cookies, cabeçalhos de autenticação ou detecção de nomes via `Content-Disposition`. URLs sem nome útil exigem caminho manual. Servidores sem suporte seguro a segmentos operam em conexão única.
 
 ## Histórico e recuperação entre execuções — novidade 0.0.5
 
-O FluxoDM agora salva a lista de downloads HTTP/HTTPS da cópia independente em:
+O FlowDM agora salva a lista de downloads HTTP/HTTPS da cópia independente em:
 
 `%LOCALAPPDATA%\FluxoDM-Chat\downloads-v1.dat`
 
-Para retomar um download interrompido, clique em **Pausar** e aguarde a operação terminar, ou **feche o FluxoDM normalmente**, aguardando o encerramento das transferências. Ao reabrir, os downloads anteriores aparecem na lista. Selecione o arquivo e clique em **Continuar**. O download não começa sozinho. Os registros de downloads já concluídos e de tarefas ainda não iniciadas também são preservados.
+Para retomar um download interrompido, clique em **Pausar** e aguarde a operação terminar, ou **feche o FlowDM normalmente**, aguardando o encerramento das transferências. Ao reabrir, os downloads anteriores aparecem na lista. Selecione o arquivo e clique em **Continuar**. O download não começa sozinho. Os registros de downloads já concluídos e de tarefas ainda não iniciadas também são preservados.
 
 Para downloads com ETag forte e tamanho conhecido, o programa salva um pequeno arquivo `.fluxresume` junto do `.part`. Ele contém os offsets e as validações necessários para reconstruir até vinte faixas sem rebaixar a verificação HTTP. Antes de retomar, o programa confere o tamanho, a data de modificação e o **SHA-256 de todos os bytes já recebidos**. Os metadados locais também têm checksum, e a gravação do histórico utiliza substituição atômica.
 
 **Limitações importantes:** a recuperação é garantida somente quando o encerramento normal ou a pausa terminaram e os metadados foram gravados corretamente. Quedas de energia, encerramento forçado e falhas antes de salvar o checkpoint podem deixar um `.part` sem estado recuperável. O programa **não tenta adivinhar os segmentos**, nem sobrescreve arquivos existentes para forçar uma retomada. Servidores sem ETag forte e tamanho conhecido podem baixar normalmente, mas não permitem continuar um parcial depois de reiniciar. Mover ou modificar o `.part`/`.fluxresume` manualmente impede a recuperação. As URLs de download são armazenadas localmente em texto legível (inclusive parâmetros da URL), sem envio de telemetria.
 
-Se o histórico estiver danificado, o FluxoDM avisa e **bloqueia a sobrescrita do arquivo antigo**. Uma segunda instância usando o mesmo histórico também é impedida, para evitar gravações concorrentes.
+Se o histórico estiver danificado, o FlowDM avisa e **bloqueia a sobrescrita do arquivo antigo**. Uma segunda instância usando o mesmo histórico também é impedida, para evitar gravações concorrentes.
 
 ## Filas, categorias e agendamento — novidade 0.0.6
 
@@ -149,15 +149,15 @@ O botão **Agendar** abre agora um gerenciador funcional de filas. A fila **Prin
 
 Para organizar: em **Adicionar**, selecione a fila na caixa ao lado de Categoria e use **Baixar mais tarde**. Na janela Agendar, selecione uma fila e use **Mover download selecionado da lista principal para esta fila**. As opções **Subir/Descer** alteram a prioridade das tarefas da fila; são iniciadas primeiro as tarefas no topo, respeitando os limites. Downloads já em execução não podem ser movidos. **Parar fila** pausa as transferências e devolve à fila as que foram interrompidas por esse comando. **Iniciar fila** inicia as tarefas ainda pendentes e permite continuar tarefas pausadas; tarefas com erro não são reiniciadas automaticamente. Downloads iniciados manualmente também respeitam os limites simultâneos.
 
-A categoria pode ser **sugerida automaticamente pela extensão** do nome do arquivo obtido da URL (compactados, documentos, música, programas, vídeo, torrents). No primeiro uso, o FluxoDM **cria dentro da pasta Downloads do usuário** as subpastas **Compactados**, **Documentos**, **Música**, **Programas**, **Vídeos** e **Torrents**, se ainda não existirem. Cada categoria usa sua subpasta para sugerir o destino de novos arquivos. Exemplos: `.zip` e `.rar` em Compactados, `.pdf` em Documentos, `.mp3` em Música, `.exe` e `.iso` em Programas, `.mp4` em Vídeos. A janela Agendar permite escolher **uma pasta existente por categoria** para substituir o padrão; pastas personalizadas não são alteradas automaticamente. Destinos editados manualmente nunca são mudados pelo classificador, e arquivos antigos não são movidos.
+A categoria pode ser **sugerida automaticamente pela extensão** do nome do arquivo obtido da URL (compactados, documentos, música, programas, vídeo, torrents). No primeiro uso, o FlowDM **cria dentro da pasta Downloads do usuário** as subpastas **Compactados**, **Documentos**, **Música**, **Programas**, **Vídeos** e **Torrents**, se ainda não existirem. Cada categoria usa sua subpasta para sugerir o destino de novos arquivos. Exemplos: `.zip` e `.rar` em Compactados, `.pdf` em Documentos, `.mp3` em Música, `.exe` e `.iso` em Programas, `.mp4` em Vídeos. A janela Agendar permite escolher **uma pasta existente por categoria** para substituir o padrão; pastas personalizadas não são alteradas automaticamente. Destinos editados manualmente nunca são mudados pelo classificador, e arquivos antigos não são movidos.
 
 **Exclusão da lista:** o primeiro botão **Excluir** pede confirmação com **Sim/Não**, com **Não** como opção padrão. Ele remove o registro da lista, mas **não apaga o arquivo do disco**. Se a transferência estiver em andamento, primeiro solicita o cancelamento e preserva o parcial; a remoção definitiva da lista pode ser repetida quando o worker parar. O segundo botão **Concluídos** remove da lista todos os downloads já concluídos, também **sem apagar os arquivos baixados**. A opção de remover os arquivos físicos do disco, mostrada na referência do IDM, **não foi habilitada** nesta versão por segurança.
 
-O agendador permite definir **horário de início, horário de parada e dias da semana por fila**, com relógio local do Windows no formato **HH:MM**. Agendamentos atravessando a meia-noite (ex.: segunda 23:00 até terça 07:30) utilizam o dia do início para determinar a parada. O FluxoDM **precisa permanecer aberto**; horários perdidos com o programa fechado não são executados retroativamente. A opção **Iniciar esta fila automaticamente ao abrir** é opt-in, desativada por padrão. Fora dela, o programa não inicia automaticamente downloads restaurados após ser reaberto.
+O agendador permite definir **horário de início, horário de parada e dias da semana por fila**, com relógio local do Windows no formato **HH:MM**. Agendamentos atravessando a meia-noite (ex.: segunda 23:00 até terça 07:30) utilizam o dia do início para determinar a parada. O FlowDM **precisa permanecer aberto**; horários perdidos com o programa fechado não são executados retroativamente. A opção **Iniciar esta fila automaticamente ao abrir** é opt-in, desativada por padrão. Fora dela, o programa não inicia automaticamente downloads restaurados após ser reaberto.
 
 As configurações e atribuições de filas, prioridades, agendas e pastas são salvas em `%LOCALAPPDATA%\FluxoDM-Chat\queues-v1.dat`, independentemente do catálogo de downloads `downloads-v1.dat`. As gravações usam checksum SHA-256 e substituição atômica. Um arquivo de filas corrompido é preservado: o programa avisa e bloqueia a sobrescrita automática, em vez de apagar os dados. Após migração da 0.0.5, downloads históricos sem atribuição explícita são organizados na fila padrão.
 
-**Limites da 0.0.6, preservados:** o agendamento é local e exige o FluxoDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas continuam funcionando exclusivamente com HTTP/HTTPS; na 0.0.9 os torrents aparecem na lista principal, mas mantêm sessões e comandos independentes do agendador HTTP. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. Desde a 0.1.1, o número de conexões por arquivo é configurável de 1 a 20.
+**Limites da 0.0.6, preservados:** o agendamento é local e exige o FlowDM aberto, sem serviço Windows em segundo plano, sem execução retroativa de horários perdidos e sem reinício automático de downloads que apresentaram erro. As filas continuam funcionando exclusivamente com HTTP/HTTPS; na 0.0.9 os torrents aparecem na lista principal, mas mantêm sessões e comandos independentes do agendador HTTP. Os limites de simultaneidade se aplicam a **arquivos**, cada arquivo podendo utilizar até oito conexões HTTP/HTTPS independentes. Desde a 0.1.1, o número de conexões por arquivo é configurável de 1 a 20.
 
 ## Torrent / Magnet (experimental)
 
@@ -171,7 +171,7 @@ A versão 0.0.9 salva automaticamente os registros em `%LOCALAPPDATA%\FluxoDM-Ch
 
 ## Interface
 
-Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FluxoDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração com navegadores da 0.0.7–0.0.8 foi validada em perfis isolados; a observação opcional de downloads e a descoberta manual de mídia direta funcionam, mas a interceptação/substituição automática de transferências continua fora do escopo.
+Temas claro/escuro; barra superior e categorias com ícones aprovados, criados para o FlowDM; painel de categorias; três abas de progresso; janelas compactas; linhas indicativas 1–20; janela de torrents com seleção múltipla de arquivos. O agendador gerencia filas, prioridades, categorias e horários de forma funcional. A integração com navegadores da 0.0.7–0.0.8 foi validada em perfis isolados; a observação opcional de downloads e a descoberta manual de mídia direta funcionam, mas a interceptação/substituição automática de transferências continua fora do escopo.
 
 **Ícone do programa:** o logotipo 3D enviado pelo usuário foi convertido para `assets/fluxodm.ico` (16, 24, 32, 48, 64, 128 e 256 px) e incorporado ao executável pelo `build.rs` com o compilador de recursos do Windows SDK. Foi visualmente conferido no Windows, na barra de título e na barra de tarefas.
 
@@ -210,7 +210,7 @@ A **0.0.7** entrega a extensão e Native Messaging testados realmente em Brave/C
 
 Esta etapa inclui `browser-extension/` (extensão Chromium **Manifest V3**) e `fluxodm-native-host.exe` (host Native Messaging compilado separadamente em Rust). É uma **integração manual opt-in**: carregar a extensão e configurar IDs permitidos são etapas explícitas. Os testes carregam a extensão apenas em perfis descartáveis; o registro HKCU foi executado separadamente, após autorização expressa, e pode ser desfeito pelo script de desregistro.
 
-A extensão oferece **Baixar com FluxoDM** no menu de contexto de links HTTP/HTTPS e um popup com teste de comunicação, envio opcional da URL da aba atual, ativar/desativar a integração e exceções de domínio (por exemplo `example.com, *.privado.net`). Não há interceptação automática de downloads, acesso a cookies, leitura de cabeçalhos privados nem suporte a HLS/DASH. O envio de uma página HTML como URL é permitido apenas quando o usuário escolhe a ação, não equivale a captura de arquivo.
+A extensão oferece **Baixar com FlowDM** no menu de contexto de links HTTP/HTTPS e um popup com teste de comunicação, envio opcional da URL da aba atual, ativar/desativar a integração e exceções de domínio (por exemplo `example.com, *.privado.net`). Não há interceptação automática de downloads, acesso a cookies, leitura de cabeçalhos privados nem suporte a HLS/DASH. O envio de uma página HTML como URL é permitido apenas quando o usuário escolhe a ação, não equivale a captura de arquivo.
 
 ### Compilar e preparar
 
@@ -247,7 +247,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Register-NativeHos
 
 O registro usa apenas `HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\br.com.fluxodm.bridge`, `HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge` e `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge`, conforme os navegadores selecionados. Há confirmação de cada alteração, que foi dispensada somente na operação expressamente autorizada de teste. Não modifica Defender, firewall, associações de arquivos, protocolo magnet nem inicialização automática.
 
-5. Reinicie o navegador cujo host foi registrado e clique em **Testar conexão** no popup. Em um link HTTP/HTTPS, clique com o botão direito e selecione **Baixar com FluxoDM**. A janela existente do FluxoDM (se aberta) recebe o link; caso esteja fechado, o host inicia a aplicação. **Nenhum download começa sem o usuário confirmar a janela do FluxoDM e escolher destino e fila**.
+5. Reinicie o navegador cujo host foi registrado e clique em **Testar conexão** no popup. Em um link HTTP/HTTPS, clique com o botão direito e selecione **Baixar com FlowDM**. A janela existente do FlowDM (se aberta) recebe o link; caso esteja fechado, o host inicia a aplicação. **Nenhum download começa sem o usuário confirmar a janela do FlowDM e escolher destino e fila**.
 6. Para desregistrar, só com autorização expressa:
 
 ```powershell
@@ -258,13 +258,13 @@ O desregistro só remove as chaves próprias quando elas apontam para o manifest
 
 ### Segurança e limites reais
 
-O host recebe JSON delimitado por **comprimento little-endian de 4 bytes** em stdin/stdout, com limite de 64 KiB, protocolo versão 1, tipos `hello`/`download`, origens exatas permitidas e somente URLs HTTP/HTTPS (até 8 KiB, sem credenciais ou caracteres de controle). Não aceita caminho de saída, comandos, parâmetros arbitrários, conteúdos de páginas ou execução por terminal. Se o FluxoDM já estiver aberto, usa mensagem Win32 para pedir a janela de confirmação; janela ocupada retorna erro sem sobrescrever a edição do usuário. O mecanismo não garante autenticação criptográfica de processos locais; portanto é destinado a uso pessoal em Windows confiável, ainda em avaliação.
+O host recebe JSON delimitado por **comprimento little-endian de 4 bytes** em stdin/stdout, com limite de 64 KiB, protocolo versão 1, tipos `hello`/`download`, origens exatas permitidas e somente URLs HTTP/HTTPS (até 8 KiB, sem credenciais ou caracteres de controle). Não aceita caminho de saída, comandos, parâmetros arbitrários, conteúdos de páginas ou execução por terminal. Se o FlowDM já estiver aberto, usa mensagem Win32 para pedir a janela de confirmação; janela ocupada retorna erro sem sobrescrever a edição do usuário. O mecanismo não garante autenticação criptográfica de processos locais; portanto é destinado a uso pessoal em Windows confiável, ainda em avaliação.
 
 Testes integrados em `docs/testes/check-native-v007.ps1` cobrem handshake binário, rejeição de esquemas inseguros, GUI com app aberto/fechado e recusa do diálogo ocupado. **Validação efetiva nos três navegadores concluída** em 14/12/2026 com Chrome instalado pelo usuário e host registrado no HKCU mediante autorização: `node docs/testes/check-browser-integration-v007.cjs` (BROWSER_E2E PASS), usando perfis separados de Brave, Chrome e Edge. O teste carregou a extensão real, confirmou handshake via popup, bloqueios, confirmação Win32 e baixou 1024 bytes HTTP reais por navegador, conferidos byte a byte. O ID de teste da extensão foi `pnbiigcecedndhbepnobijmgnkhifmag`, liberado no manifesto `target/release-v007/release/native-host.json` (gerado localmente, fora do Git). **A extensão não foi adicionada aos perfis normais do usuário**: para uso permanente, carregá-la manualmente e ajustar o manifesto se o ID diferir. Essas validações são de desenvolvimento, não uma auditoria de segurança ou distribuição pública.
 
 ## 0.0.8 — Observação de downloads e mídias diretas (opcional)
 
-O popup da extensão Chromium passou a oferecer **Observar novos downloads de arquivos no navegador**, **Observar downloads de mídia no navegador** e **Procurar mídia nesta aba**. As duas opções de observação vêm **desmarcadas por padrão**. É necessário abrir o popup, escolher as opções e clicar em **Salvar opções**. Nenhuma opção intercepta ou cancela um download: o navegador continua baixando normalmente e o FluxoDM mantém uma lista de até 35 links recentes para envio **quando o usuário clicar em Enviar ao FluxoDM**. A abertura da janela nativa exige confirmação do usuário e escolha de destino, como na 0.0.7.
+O popup da extensão Chromium passou a oferecer **Observar novos downloads de arquivos no navegador**, **Observar downloads de mídia no navegador** e **Procurar mídia nesta aba**. As duas opções de observação vêm **desmarcadas por padrão**. É necessário abrir o popup, escolher as opções e clicar em **Salvar opções**. Nenhuma opção intercepta ou cancela um download: o navegador continua baixando normalmente e o FlowDM mantém uma lista de até 35 links recentes para envio **quando o usuário clicar em Enviar ao FlowDM**. A abertura da janela nativa exige confirmação do usuário e escolha de destino, como na 0.0.7.
 
 A busca manual por mídias usa `chrome.scripting.executeScript` com a permissão `activeTab`, concedida ao clicar no ícone da extensão. Ela examina apenas URLs de elementos HTML `video`, `audio`, `source` e links diretos identificáveis na aba ativa; não inspeciona requisições de rede, cookies, senhas, cabeçalhos de autenticação nem corpo da mídia. O resultado é filtrado para URLs HTTP/HTTPS diretas: HLS `.m3u8`, DASH `.mpd`, `blob:`, `data:` e fontes com EME ativo não entram na lista. URLs capturadas com parâmetros `?...` ou fragmentos `#...` não são armazenadas automaticamente para evitar gravar credenciais ou assinaturas em texto claro. Por isso alguns links legítimos ficarão de fora; o envio **manual** de uma URL válida continua disponível.
 
@@ -304,7 +304,7 @@ A versão 0.0.8 é um **protótipo experimental**. O motor HTTP continua sem red
 
 Para baixar vários torrents, abra **Magnet**, informe um arquivo `.torrent` absoluto ou link `magnet:?`, escolha uma pasta de destino **nova e separada** e clique em **Ler metadados**. Quando os arquivos aparecerem, selecione os desejados e clique em **Iniciar selecionados**. Para adicionar outro, clique em **Nova tarefa**. Cada torrent aparece na lista principal, e você pode selecioná-lo para pausar, continuar ou abrir seus detalhes. Os limites de download/upload de cada torrent são independentes.
 
-Para retomar um torrent após fechar/reabrir o FluxoDM, selecione a tarefa restaurada na lista principal e clique em **Continuar**. Nenhum torrent inicia automaticamente ao abrir o programa. A pasta original e o arquivo `.torrent` (ou link magnet) devem continuar disponíveis e associados ao marcador criado pelo FluxoDM, para evitar misturar arquivos de torrents distintos. A retomada usa revalidação das peças pelo motor `librqbit`. Para excluir uma tarefa, use **Excluir** e confirme; somente o registro é retirado, **os arquivos físicos não são apagados**.
+Para retomar um torrent após fechar/reabrir o FlowDM, selecione a tarefa restaurada na lista principal e clique em **Continuar**. Nenhum torrent inicia automaticamente ao abrir o programa. A pasta original e o arquivo `.torrent` (ou link magnet) devem continuar disponíveis e associados ao marcador criado pelo FlowDM, para evitar misturar arquivos de torrents distintos. A retomada usa revalidação das peças pelo motor `librqbit`. Para excluir uma tarefa, use **Excluir** e confirme; somente o registro é retirado, **os arquivos físicos não são apagados**.
 
 Os torrents agora compartilham a tabela de downloads, mas **não participam das filas, limites globais ou horários automáticos de HTTP/HTTPS**, pois possuem seu próprio mecanismo de transferência. O histórico Torrent fica em `%LOCALAPPDATA%\FluxoDM-Chat\torrents-v1.dat`, com verificação SHA-256, gravado de forma atômica. Se estiver corrompido, o aplicativo preserva o original e bloqueia substituição automática. O download BitTorrent pode enviar pedaços a outros peers enquanto baixa; ao concluir, encerra o compartilhamento.
 
@@ -330,9 +330,9 @@ A próxima etapa prevista no roadmap é **0.1.0**, com opções avançadas, ajus
 
 ### Como ajustar as conexões
 
-Abra **Configurações/Opções** na janela principal. Em **Configurações do FluxoDM - Avançado**, escolha o padrão para **novos downloads**: **1, 2, 4 ou 8 conexões**. Também pode decidir se quer exibir a janela de download completo, usar tema escuro e lembrar a pasta por categoria. Clique **Salvar opções** para gravar; **Cancelar** não altera preferências. As configurações ficam em `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat`, com checksum e gravação atômica.
+Abra **Configurações/Opções** na janela principal. Em **Configurações do FlowDM - Avançado**, escolha o padrão para **novos downloads**: **1, 2, 4 ou 8 conexões**. Também pode decidir se quer exibir a janela de download completo, usar tema escuro e lembrar a pasta por categoria. Clique **Salvar opções** para gravar; **Cancelar** não altera preferências. As configurações ficam em `%LOCALAPPDATA%\FluxoDM-Chat\options-v1.dat`, com checksum e gravação atômica.
 
-Ao abrir a janela **Informação do arquivo de download**, o campo **Conexões HTTP** permite escolher 1, 2, 4 ou 8 **somente para aquele novo arquivo**. Quando há suporte a `Range` e ETag forte, o FluxoDM divide o arquivo em até essa quantidade de segmentos. Se o servidor não permitir, utiliza uma conexão segura. Para um arquivo já parcialmente baixado e recuperável, conserva a divisão de segmentos anteriormente validada em vez de modificar a distribuição no meio da transferência. O catálogo local `downloads-v1.dat` agora tem formato v2; registros históricos v1 permanecem legíveis e são migrados ao salvar.
+Ao abrir a janela **Informação do arquivo de download**, o campo **Conexões HTTP** permite escolher 1, 2, 4 ou 8 **somente para aquele novo arquivo**. Quando há suporte a `Range` e ETag forte, o FlowDM divide o arquivo em até essa quantidade de segmentos. Se o servidor não permitir, utiliza uma conexão segura. Para um arquivo já parcialmente baixado e recuperável, conserva a divisão de segmentos anteriormente validada em vez de modificar a distribuição no meio da transferência. O catálogo local `downloads-v1.dat` agora tem formato v2; registros históricos v1 permanecem legíveis e são migrados ao salvar.
 
 ### Janela Download completo — correção solicitada no print do IDM
 
@@ -366,7 +366,7 @@ O relatório de testes, a lista das alterações e as limitações restantes con
 
 ## Menu Tarefas — ciclo visual 0.1.1 em desenvolvimento
 
-O menu Tarefas foi reorganizado com separadores e submenus Exportar e Importar, seguindo a referência visual fornecida do IDM sem copiar recursos proprietários. O FluxoDM mantém Adicionar torrent / Magnet como comando próprio.
+O menu Tarefas foi reorganizado com separadores e submenus Exportar e Importar, seguindo a referência visual fornecida do IDM sem copiar recursos proprietários. O FlowDM mantém Adicionar torrent / Magnet como comando próprio.
 
 Nesta etapa, Adicionar novo download, Adicionar torrent / Magnet e Sair continuam ativos e ligados aos fluxos já existentes. As opções de download em lote, captura de site, coletor de links e importação/exportação estão visíveis, mas desabilitadas até que suas funções sejam implementadas e testadas. Isso evita apresentar comandos que parecem funcionais mas não executam uma operação real.
 
@@ -380,7 +380,7 @@ O menu Arquivo agora contém os quatro comandos da referência: Parar download, 
 
 O menu Downloads oferece Pausar todos, Parar todos, Apagar todos os completos, Localizar (Ctrl+F), Localizar próxima (F3), Agendar, iniciar/parar as filas Principal e Sincronização, Limitador de Velocidade (Ligado/Desligado/Configurações) e Opções.
 
-A busca percorre nome do arquivo, URL e descrição. O limitador global aceita 1 a 102400 KiB/s e distribui o teto entre os downloads HTTP/HTTPS ativos; limites individuais mais baixos continuam valendo. A configuração global é temporária e volta ao padrão ao reiniciar o FluxoDM. Torrents/Magnets não entram nesse limitador.
+A busca percorre nome do arquivo, URL e descrição. O limitador global aceita 1 a 102400 KiB/s e distribui o teto entre os downloads HTTP/HTTPS ativos; limites individuais mais baixos continuam valendo. A configuração global é temporária e volta ao padrão ao reiniciar o FlowDM. Torrents/Magnets não entram nesse limitador.
 
 ## Idiomas — estado atual da 0.1.1
 
