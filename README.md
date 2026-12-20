@@ -44,13 +44,13 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.2 — código publicado, download em preparação
+## Versão 0.1.2 — disponível para download (experimental)
 
-O código da versão **0.1.2** já está disponível na branch principal e na tag `v0.1.2`, com foco na integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FlowDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+A versão pública atual é o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
-Os pacotes candidatos para Windows x64 foram gerados e validados em ambiente isolado. **A tag de código v0.1.2 não significa que instalador e portátil já estejam publicados em GitHub Releases**; confira a [página de lançamentos](https://github.com/AndreLLuz/FluxoDM/releases) para saber quais downloads estão disponíveis. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. A versão permanece experimental, sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
+A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
 
-**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote quando ele estiver disponível. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
+**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
 
 ## Versão 0.1.3 — em desenvolvimento
 
@@ -78,7 +78,7 @@ O cronograma detalhado acompanha a situação de cada item. O suporte atual é W
 
 ## Código e compilação
 
-A tag **v0.1.2** já contém o código da nova versão na branch principal. Para baixar executáveis prontos, consulte [Releases](https://github.com/AndreLLuz/FluxoDM/releases): a presença da tag não garante que o instalador ou o ZIP portátil já tenham sido anexados a um lançamento. Consulte `docs/release-v0.1.2.md` para as notas da candidata e `HANDOFF.md` para o estado do desenvolvimento.
+O código da versão **0.1.2** está na tag `v0.1.2`. Para baixar o instalador ou a versão portátil prontos, consulte a [release v0.1.2](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). Consulte `docs/release-v0.1.2.md` para as notas da versão e `HANDOFF.md` para o estado do desenvolvimento.
 
 ## Executar
 
