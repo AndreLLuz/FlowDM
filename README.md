@@ -1,10 +1,12 @@
 <div align="center">
 
-# Flow Download Manager (FlowDM)
+# FlowDM — gerenciador de downloads
 
-**Gerenciador de downloads experimental para Windows 10 e 11 (x64), feito em Rust + Win32.**
+Até a versão 0.1.2, o programa é distribuído como FluxoDM. A partir da versão 0.1.3, a marca passa a ser FlowDM. A versão 0.1.3 está em desenvolvimento; a versão pública disponível continua sendo a 0.1.2.
 
-Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
+**Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
+
+O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agendamento e Torrent/Magnet.
 
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
@@ -50,20 +52,11 @@ Os pacotes candidatos para Windows x64 foram gerados e validados em ambiente iso
 
 **Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote quando ele estiver disponível. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
 
-## Planejamento da versão 0.1.3
+## Versão 0.1.3 — em desenvolvimento
 
-A **0.1.3 ainda não foi implementada**. O cronograma abaixo reúne ajustes planejados, sujeitos a testes e revisão antes de qualquer lançamento.
+A versão 0.1.3 está em desenvolvimento e ainda não foi lançada. No projeto local, as fases 2A, 2B e 2C foram implementadas e integradas. Permanecem atividades do cronograma, validações e preparação da distribuição. Isso não significa que todos os 17 ajustes estejam concluídos nem que a versão esteja disponível para download.
 
-| Área | Ajustes planejados |
-|---|---|
-| Informações do servidor | Identificar a localização do servidor; mostrar bandeira e nome do país. |
-| Janela principal e bandeja | Remover texto técnico do rodapé sem perder a faixa cinza inferior; criar botão para minimizar à bandeja, ícone indicativo de downloads ativos e restauração de janelas minimizadas. |
-| Categorias e nomes | Adicionar categoria/pasta **Geral**; revisar a classificação de arquivos **ISO**; corrigir nomes provisórios terminados em `.bin`. |
-| Interface | Revisar alinhamentos e dimensões; comparar individualmente as telas com o IDM como referência funcional e visual, mantendo identidade própria. |
-| Continuação e cancelamento | Detectar a capacidade de retomada durante o download; simplificar essa informação; diferenciar **Pausar** de **Cancelar** e adicionar confirmação de cancelamento. |
-| Qualidade da distribuição | Testar novamente a instalação e a desinstalação dos pacotes da próxima versão. |
-
-**Estado dos 17 itens:** planejados — nenhum deve ser interpretado como funcionalidade pronta na 0.1.2.
+O cronograma detalhado acompanha a situação de cada item. O suporte atual é Windows 10 e 11 (x64); Linux e macOS são planos futuros, sem prazo anunciado.
 
 ## Recursos
 
