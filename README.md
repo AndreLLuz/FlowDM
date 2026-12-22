@@ -62,7 +62,7 @@ O suporte é Windows 10 e 11 (x64). Linux e macOS são planos futuros, sem prazo
 
 ## Recursos
 
-- **HTTP/HTTPS:** downloads segmentados, pausa e retomada; de 1 a 20 conexões por arquivo, conforme o servidor permitir.
+- **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
 - **Extensão para navegador:** na 0.1.3, o instalador pode preparar a integração com o Brave. O carregamento da extensão continua manual; Chrome e Edge não foram validados integralmente nesta versão.

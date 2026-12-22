@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Preuzmite kasnije",
   "Iniciar download": "Započni preuzimanje",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Unesite URL i apsolutno odredište da biste preuzeli datoteku.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Izaberite između 1 i 20 HTTP veza.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Izaberite između 1, 2, 4, 8, 16, 32 HTTP veza.",
   "Download completo": "Preuzimanje je završeno",
   "Download completo — DEMONSTRAÇÃO": "Preuzimanje je završeno — DEMO",
   "Endereço:": "Adresa:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nije moguće pronaći ime besplatnog odredišta.",
   "Confirmar exclusão — FlowDM": "Potvrdite brisanje — FlukoDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Zatraženo je otkazivanje. Sačekajte da se zaustavi pre uklanjanja. Delimična datoteka će biti sačuvana.",
-  "Escolha de 1 a 20 conexões.": "Izaberite od 1 do 20 veza.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Izaberite od 1, 2, 4, 8, 16, 32 veza.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Datoteka postavki je oštećena. Sačuvan je; popravite ga pre čuvanja.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Podešavanja su sačuvana. Nova preuzimanja će koristiti izabrani broj veza.",
   "FlowDM — histórico inválido": "FlukoDM — nevažeća istorija",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlukoDM - podešavanja"
 }

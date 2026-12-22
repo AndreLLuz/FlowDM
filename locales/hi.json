@@ -268,7 +268,7 @@
   "Baixar mais tarde": "बाद में डाउनलोड करें",
   "Iniciar download": "अधःभारण शुरू करें",
   "Preencha URL e destino absoluto para baixar o arquivo.": "URL और फ़ाइल डाउनलोड करने का संपूर्ण गंतव्य भरें।",
-  "Escolha entre 1 e 20 conexões HTTP.": "1 और 20 HTTP कनेक्शनों में से चुनें।",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "1, 2, 4, 8, 16, 32 HTTP कनेक्शनों में से चुनें।",
   "Download completo": "डाउनलोड पूर्ण",
   "Download completo — DEMONSTRAÇÃO": "पूरा डाउनलोड करें - डेमो",
   "Endereço:": "पता:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "निःशुल्क गंतव्य नाम ढूँढने में असमर्थ.",
   "Confirmar exclusão — FlowDM": "हटाने की पुष्टि करें - FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "रद्द करने का अनुरोध किया गया. हटाने से पहले इसके रुकने का इंतज़ार करें। आंशिक फ़ाइल सुरक्षित रखी जाएगी.",
-  "Escolha de 1 a 20 conexões.": "1 से 20 कनेक्शन में से चुनें.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "1, 2, 4, 8, 16, 32 कनेक्शन में से चुनें.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "सेटिंग्स फ़ाइल क्षतिग्रस्त है. इसे संरक्षित कर लिया गया है; सहेजने से पहले इसकी मरम्मत करें.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "सेटिंग्स को सहेजा गया। नए डाउनलोड चुने गए कनेक्शनों की संख्या का उपयोग करेंगे।",
   "FlowDM — histórico inválido": "FlowDM - अमान्य इतिहास",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - सेटिंग्स"
 }

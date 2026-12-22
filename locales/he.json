@@ -268,7 +268,7 @@
   "Baixar mais tarde": "הורד מאוחר יותר",
   "Iniciar download": "התחל הורדה",
   "Preencha URL e destino absoluto para baixar o arquivo.": "מלא את URL ואת היעד המוחלט כדי להוריד את הקובץ.",
-  "Escolha entre 1 e 20 conexões HTTP.": "בחר בין 1 ל-20 חיבורי HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "בחר בין 1, 2, 4, 8, 16, 32 חיבורי HTTP.",
   "Download completo": "ההורדה הושלמה",
   "Download completo — DEMONSTRAÇÃO": "ההורדה הושלמה - הדגמה",
   "Endereço:": "כתובת:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "לא ניתן למצוא שם יעד חינמי.",
   "Confirmar exclusão — FlowDM": "אשר מחיקה - FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "התבקש ביטול. המתן עד שיפסיק לפני ההסרה. הקובץ החלקי יישמר.",
-  "Escolha de 1 a 20 conexões.": "בחר בין 1 עד 20 חיבורים.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "בחר בין 1, 2, 4, 8, 16, 32 חיבורים.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "קובץ ההגדרות פגום. הוא נשמר; לתקן אותו לפני השמירה.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "ההגדרות נשמרו. הורדות חדשות ישתמשו במספר החיבורים הנבחר.",
   "FlowDM — histórico inválido": "FlowDM - היסטוריה לא חוקית",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - הגדרות"
 }

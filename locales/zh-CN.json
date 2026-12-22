@@ -268,7 +268,7 @@
   "Baixar mais tarde": "稍后下载",
   "Iniciar download": "开始下载",
   "Preencha URL e destino absoluto para baixar o arquivo.": "填写下载文件的 URL 和绝对目的地。",
-  "Escolha entre 1 e 20 conexões HTTP.": "在 1 到 20 个 HTTP 连接之间选择。",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "在 1, 2, 4, 8, 16, 32 个 HTTP 连接之间选择。",
   "Download completo": "下载完成",
   "Download completo — DEMONSTRAÇÃO": "下载完成 — DEMO",
   "Endereço:": "地址：",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "无法找到空闲目标名称。",
   "Confirmar exclusão — FlowDM": "确认删除 — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "已请求取消。等待其停止后再移除。部分文件将被保留。",
-  "Escolha de 1 a 20 conexões.": "从 1 到 20 个连接中选择。",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "从 1, 2, 4, 8, 16, 32 个连接中选择。",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "设置文件已损坏。已被保存；保存之前修复它。",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "设置已保存。新的下载将使用所选的连接数。",
   "FlowDM — histórico inválido": "FlowDM — 无效历史记录",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - 设置"
 }

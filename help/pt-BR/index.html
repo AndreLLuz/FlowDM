@@ -41,7 +41,7 @@ aside.collapsed{display:none}
 <button type="button" class="topic depth0" data-id="17" aria-label="Perguntas frequentes">Perguntas frequentes</button>
 <button type="button" class="topic depth0" data-id="18" aria-label="Atalhos e segurança">Atalhos e segurança</button></div></aside><main id="content"><article class="page" data-page="0"><h1><span class="marker">▶</span> Sobre o FlowDM</h1><p>O Flow Download Manager (FlowDM) é um gerenciador de downloads experimental, desenvolvido em Rust com interface nativa para Windows 10 e 11. Ele combina downloads HTTP/HTTPS, filas programadas, histórico local e suporte experimental a Torrent e Magnet.</p>
 <h2>O que o programa oferece</h2>
-<ul><li>Downloads HTTP e HTTPS, com 1 a 20 conexões reais por arquivo configuráveis (8 por padrão), quando servidor e tamanho do arquivo permitem.</li><li>Pausa e retomada segura de arquivos elegíveis, com verificação dos dados recebidos.</li><li>Categorias, pastas de destino, filas, prioridades e horários de início e parada.</li><li>Tarefas Torrent/Magnet independentes das filas HTTP.</li><li>Integração opcional com Brave por extensão e Native Messaging. O carregamento da extensão é manual; Chrome e Edge não foram validados nesta versão.</li></ul>
+<ul><li>Downloads HTTP e HTTPS, com opções de 1, 2, 4, 8, 16 ou 32 conexões por arquivo (8 por padrão), quando servidor e tamanho permitem.</li><li>Pausa e retomada segura de arquivos elegíveis, com verificação dos dados recebidos.</li><li>Categorias, pastas de destino, filas, prioridades e horários de início e parada.</li><li>Tarefas Torrent/Magnet independentes das filas HTTP.</li><li>Integração opcional com Brave por extensão e Native Messaging. O carregamento da extensão é manual; Chrome e Edge não foram validados nesta versão.</li></ul>
 <p>Este é um projeto independente, não afiliado ao Internet Download Manager. A prévia experimental FlowDM 0.1.3 está disponível no GitHub sob licença MIT; ainda não é a versão estável 1.0. Alguns comandos podem continuar experimentais ou desabilitados.</p>
 <p>Versão instalada: 0.1.3. Use Ajuda &gt; Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.</p></article>
 <article class="page" data-page="1"><h1><span class="marker">▶</span> Primeiros passos</h1><h2>Antes de começar</h2>
@@ -70,9 +70,9 @@ aside.collapsed{display:none}
 <p>HTTPS criptografa a transferência e usa a validação de certificados TLS do Windows. HTTP não é criptografado; terceiros na rede podem observar ou adulterar o conteúdo. Prefira HTTPS de fontes confiáveis. Mesmo HTTPS não garante ausência de vírus: mantenha seu antivírus ativo.</p>
 <h2>Iniciar agora ou depois</h2>
 <p>Selecione uma fila e uma categoria. Baixar agora inicia a tarefa; Baixar mais tarde a coloca na fila escolhida. Se o servidor exigir autenticação, cookies ou redirecionamentos não suportados, a transferência poderá não ser aceita nesta versão experimental.</p></article>
-<article class="page" data-page="6"><h1><span class="marker">▶</span> Conexões e segmentos</h1><h2>Até 20 conexões</h2>
+<article class="page" data-page="6"><h1><span class="marker">▶</span> Conexões e segmentos</h1><h2>Até 32 conexões</h2>
 <p>Quando o servidor anuncia tamanho conhecido, aceita requisições Range e fornece um ETag forte, o FlowDM pode dividir o arquivo em segmentos paralelos. O progresso de cada conexão aparece na janela de detalhes.</p>
-<p>Nas configurações avançadas é possível escolher qualquer número de 1 a 20 conexões para novos downloads (padrão: 8). A quantidade efetiva pode ser menor, inclusive 1, conforme tamanho do arquivo e suporte do servidor a Range, Content-Range e ETag forte. A janela de detalhes mostra somente as conexões realmente usadas.</p>
+<p>Nas configurações avançadas ou ao adicionar um download, escolha 1, 2, 4, 8, 16 ou 32 como máximo (padrão: 8). O FlowDM usa menos quando o arquivo é pequeno ou o servidor não confirma Range, Content-Range e ETag forte com segurança; pode usar uma conexão. As 32 linhas ficam visíveis e as não usadas permanecem vazias.</p>
 <h2>Integridade dos dados</h2>
 <p>Antes de publicar um download concluído, o mecanismo verifica as partes recebidas. Não modifique manualmente arquivos .part ou .fluxresume enquanto uma tarefa estiver ativa ou pausada.</p></article>
 <article class="page" data-page="7"><h1><span class="marker">▶</span> Pausar e continuar</h1><h2>Durante o download</h2>
@@ -87,6 +87,7 @@ aside.collapsed{display:none}
 <p>O painel esquerdo permite filtrar a lista; os arquivos não são movidos fisicamente apenas por selecionar uma categoria.</p></article>
 <article class="page" data-page="9"><h1><span class="marker">▶</span> Configurações</h1><h2>Opções</h2>
 <p>O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrão de conexões, avisos de conclusão, tema e lembrança da pasta de destino.</p>
+<p>Em Opções → Conexão → Exceções, escolha o esquema HTTP ou HTTPS e um host exato (example.com), *.example.com para subdomínios sem incluir o domínio principal, ou * para qualquer host. A porta é opcional: sem porta, vale para todas as portas; com porta, somente para a porta efetiva indicada. Regras específicas prevalecem sobre padrões e empates usam o menor limite. A exceção vale apenas para downloads novos; tarefas existentes e redirecionamentos mantêm o limite escolhido na criação. FTP, RTMP e MMS ainda não afetam o motor HTTP/HTTPS.</p>
 <p>O menu Visualizar concentra escolhas de aparência, idioma, fonte, colunas e apresentação. Apenas Português (Brasil) e Inglês estão atualmente liberados integralmente para seleção no catálogo experimental.</p>
 <p>Recursos exibidos como indisponíveis ainda não devem ser considerados funcionais. As configurações aceitas são salvas localmente com validação dos dados.</p></article>
 <article class="page" data-page="10"><h1><span class="marker">▶</span> Integração com navegadores</h1><h2>Integração opcional</h2>
@@ -137,8 +138,8 @@ aside.collapsed{display:none}
 <p>Não. É um programa independente, experimental, inspirado em algumas conveniências visuais, com código e identidade próprios.</p>
 <h2>Apagar da lista exclui o arquivo?</h2>
 <p>Não. Os comandos de exclusão removem o registro da lista, mas preservam os arquivos no disco.</p>
-<h2>Posso escolher de 1 a 20 conexões?</h2>
-<p>Sim. Em Opções avançadas defina o padrão ou, no novo download, escolha uma quantidade específica de 1 a 20. O valor padrão é 8. Servidores sem suporte seguro a Range/ETag e arquivos pequenos podem utilizar menos conexões, às vezes somente uma.</p>
+<h2>Posso escolher até 32 conexões?</h2>
+<p>Sim. Em Opções avançadas defina o máximo padrão ou escolha um máximo para um novo download: 1, 2, 4, 8, 16 ou 32. O padrão é 8. Servidores sem suporte seguro a Range/ETag e arquivos pequenos podem utilizar menos conexões, às vezes somente uma.</p>
 <h2>HTTP é tão seguro quanto HTTPS?</h2>
 <p>Não. HTTP não criptografa o tráfego; prefira HTTPS. O FlowDM usa a validação TLS normal do Windows nos downloads HTTPS, sem desabilitar certificados. Isso não substitui a verificação de arquivos suspeitos.</p>
 <h2>Existe atualização automática?</h2>

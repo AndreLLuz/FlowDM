@@ -300,7 +300,7 @@ struct App {
     sound_programmatic_update: bool,
     server_exception_window: Hwnd,
     server_exception_edit: Option<usize>,
-    server_exceptions: Vec<(String, u8)>,
+    server_exceptions: crate::server_connections::Rules,
     site_user_window: Hwnd,
     site_user_edit: Option<usize>,
     site_users: Vec<(String, String, String)>,
@@ -3115,15 +3115,7 @@ unsafe fn update_progress() {
         ),
     );
     for i in 0..32 {
-        let used = i < if d.real {
-            d.segment_lengths
-                .iter()
-                .filter(|&&len| len > 0)
-                .count()
-                .max(1)
-        } else {
-            8
-        };
+        let used = d.connection_row_used(i);
         cell(
             (*APP).connections,
             i,
@@ -3456,7 +3448,7 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
     d.total = 0;
     d.total_known = false;
     d.set_resume_capability(None);
-    d.connections = (*APP).default_connections.clamp(1, 20);
+    d.connections = crate::server_connections::new_download_limit(&(*APP).persistence_dir, &url, (*APP).default_connections);
     d.id = (*APP).next_id;
     (*APP).next_id += 1;
     d.name = destination
@@ -3476,7 +3468,7 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
         }
     }
     d.description = get_text(item(h, 309));
-    d.parts = [0; 20];
+    d.parts = [0; 32];
     d.category = SendMessageW(item(h, 303), 0x147, 0, 0).clamp(0, 6) as usize;
     if d.category == 0 && !(*APP).manual_category_selection.contains(&h) {
         d.category = queues::classify(&d.name);
@@ -4884,7 +4876,7 @@ unsafe fn browse_antivirus(owner: Hwnd) {
     let mut data = OpenFileNameW { size: size_of::<OpenFileNameW>() as u32, owner, instance: null_mut(), filter: filter.as_ptr(), custom_filter: null_mut(), max_custom_filter: 0, filter_index: 1, file: file.as_mut_ptr(), max_file: file.len() as u32, file_title: null_mut(), max_file_title: 0, initial_dir: initial.as_ptr(), title: title.as_ptr(), flags: 0x1000 | 0x800 | 0x80000, file_offset: 0, file_extension: 0, default_extension: null(), custom_data: 0, hook: null_mut(), template_name: null(), reserved: null_mut(), reserved_dword: 0, flags_ex: 0 };
     if get_open_file_name_native(&mut data) != 0 { let len = file.iter().position(|c| *c == 0).unwrap_or(file.len()); set_text(item(owner, 5361), &String::from_utf16_lossy(&file[..len])); }
 }
-const SERVER_CONNECTION_CHOICES: [u8; 7] = [1, 2, 4, 8, 16, 24, 32];
+const SERVER_CONNECTION_CHOICES: [u8; 6] = crate::transport::HTTP_CONNECTION_CHOICES;
 const SERVER_PROTOCOLS: [&str; 5] = ["http://", "https://", "ftp://", "rtmp://", "mms://"];
 
 unsafe fn update_dialup_controls(h: Hwnd) {
@@ -5034,11 +5026,10 @@ unsafe fn selected_server_exception(h: Hwnd) -> Option<usize> {
     (row >= 0 && (row as usize) < (*APP).server_exceptions.len()).then_some(row as usize)
 }
 
-unsafe fn save_server_exceptions(h: Hwnd, values: Vec<(String, u8)>) -> bool {
-    let result = serde_json::to_vec_pretty(&values).map_err(std::io::Error::other)
-        .and_then(|data| std::fs::write((*APP).persistence_dir.join("server-connection-exceptions.json"), data));
+unsafe fn save_server_exceptions(h: Hwnd, values: crate::server_connections::Rules) -> bool {
+    let result = crate::server_connections::save(&(*APP).persistence_dir, &values);
     if let Err(error) = result {
-        MessageBoxW(h, wide(&format!("Não foi possível salvar a exceção: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(h, wide(&ui_format("Não foi possível salvar: {e}", &[error.to_string()])).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
         return false;
     }
     (*APP).server_exceptions = values;
@@ -5051,7 +5042,8 @@ unsafe fn refresh_server_exceptions(h: Hwnd) {
     SendMessageW(list, 0x1009, 0, 0);
     for (row, (server, count)) in (*APP).server_exceptions.iter().enumerate() {
         cell(list, row, 0, server, true);
-        cell(list, row, 1, &count.to_string(), false);
+        let displayed = crate::server_connections::normalize_count(*count).map(u64::from).unwrap_or(*count);
+        cell(list, row, 1, &displayed.to_string(), false);
     }
     enable(h, 5406, false);
     enable(h, 5407, false);
@@ -5078,13 +5070,15 @@ unsafe fn open_server_exception(index: Option<usize>) {
     SendMessageW(count, 0x14e, 0, 0);
     if let Some((server, number)) = index.and_then(|i| (&(*APP).server_exceptions).get(i).cloned()) {
         for (i, prefix) in SERVER_PROTOCOLS.iter().enumerate() {
-            if let Some(host) = server.strip_prefix(prefix) {
+            if server.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
+                let host = &server[prefix.len()..];
                 SendMessageW(protocol, 0x14e, i, 0);
                 set_text(item(h, 5422), host);
                 break;
             }
         }
-        let selection = SERVER_CONNECTION_CHOICES.iter().position(|v| *v == number).unwrap_or(0);
+        let selection = crate::server_connections::normalize_count(number)
+            .and_then(|n| SERVER_CONNECTION_CHOICES.iter().position(|v| *v == n)).unwrap_or(usize::MAX);
         SendMessageW(count, 0x14e, selection, 0);
     }
     button(h, "OK", 5426, [108, 153, 82, 28]);
@@ -5158,7 +5152,7 @@ unsafe fn open_options() {
         return;
     }
     let h = window(
-        ui_text("Configuração do Flow Download Manager"),
+        ui_text("Configuração do FlowDM"),
         525,
         640,
         (*APP).main,
@@ -5499,7 +5493,7 @@ unsafe fn open_options() {
         TABSTOP | 0x200003,
         [370, 119, 125, 28],
     );
-    let connection_choices = [1u8, 2, 4, 8, 16, 24, 32];
+    let connection_choices = crate::transport::HTTP_CONNECTION_CHOICES;
     for count in connection_choices {
         let text = if count == 1 { ui_text("1 conexão").to_string() }
             else { ui_format("{count} conexões", &[format!("{}", count)]) };
@@ -5518,8 +5512,7 @@ unsafe fn open_options() {
         [28, 171, 450, 24],
     );
     list_create(h, 5404, [28, 198, 350, 172], &["Servidor", "Número"], &[250, 96]);
-    (*APP).server_exceptions = std::fs::read((*APP).persistence_dir.join("server-connection-exceptions.json"))
-        .ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
+    (*APP).server_exceptions = crate::server_connections::load(&(*APP).persistence_dir).unwrap_or_default();
     refresh_server_exceptions(h);
     button(h, ui_text("Novo"), 5405, [395, 205, 100, 30]);
     button(h, ui_text("Apagar"), 5406, [395, 245, 100, 30]);
@@ -6669,19 +6662,18 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         5426 if h == (*APP).server_exception_window => {
             let host = get_text(item(h, 5422));
-            let host = host.trim();
             let protocol = SendMessageW(item(h, 5421), 0x147, 0, 0);
             let count = SendMessageW(item(h, 5425), 0x147, 0, 0);
-            if host.is_empty() || host.contains(char::is_whitespace) || host.contains("://") || protocol < 0 || count < 0 {
-                MessageBoxW(h, wide("Informe um servidor válido.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            if !(0..SERVER_PROTOCOLS.len() as isize).contains(&protocol) || !(0..SERVER_CONNECTION_CHOICES.len() as isize).contains(&count) {
+                MessageBoxW(h, wide(ui_text("Endereço ou destino inválido, ocupado ou protegido pelo download.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                 return;
             }
-            let value = (format!("{}{host}", SERVER_PROTOCOLS[protocol as usize]), SERVER_CONNECTION_CHOICES[count as usize]);
+            let value = (format!("{}{host}", SERVER_PROTOCOLS[protocol as usize]), u64::from(SERVER_CONNECTION_CHOICES[count as usize]));
+            if !crate::server_connections::valid_rule(&value.0) {
+                MessageBoxW(h, wide(ui_text("Endereço ou destino inválido, ocupado ou protegido pelo download.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                return;
+            }
             let mut values = (*APP).server_exceptions.clone();
-            if values.iter().enumerate().any(|(i, (server, _))| Some(i) != (*APP).server_exception_edit && server.eq_ignore_ascii_case(&value.0)) {
-                MessageBoxW(h, wide("Já existe uma exceção para esse servidor.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
-                return;
-            }
             if let Some(index) = (*APP).server_exception_edit { values[index] = value; } else { values.push(value); }
             if save_server_exceptions(h, values) { close_window(h); }
         }
@@ -7387,16 +7379,16 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 return;
             }
             let selection = SendMessageW(item(h, 531), 0x147, 0, 0);
-            if !(0..7).contains(&selection) {
+            if !(0..6).contains(&selection) {
                 MessageBoxW(
                     h,
-                    wide(ui_text("Escolha de 1 a 20 conexões.")).as_ptr(),
+                    wide(ui_text("Escolha entre 1, 2, 4, 8, 16 e 32 conexões.")).as_ptr(),
                     wide("FlowDM").as_ptr(),
                     0x30,
                 );
                 return;
             }
-            let count = [1u8, 2, 4, 8, 16, 24, 32][selection as usize];
+            let count = SERVER_CONNECTION_CHOICES[selection as usize];
             let settings = UserSettings {
                 connections: count,
                 show_complete: check(h, 532),
@@ -9216,8 +9208,8 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
             }
             d.cancelled_bytes = d.downloaded();
             d.last_attempt_at = transfer_local_timestamp();
-            d.parts = [0; 20];
-            d.segment_lengths = [0; 20];
+            d.parts = [0; 32];
+            d.segment_lengths = [0; 32];
             d.last_rate = 0;
             d.set_resume_capability(None);
         }
@@ -9323,8 +9315,8 @@ unsafe fn poll_real() {
                             Ok(outcome) => {
                                 if outcome == TransferOutcome::Cancelled {
                                     d.cancelled_bytes = d.downloaded();
-                                    d.parts = [0; 20];
-                                    d.segment_lengths = [0; 20];
+                                    d.parts = [0; 32];
+                                    d.segment_lengths = [0; 32];
                                 } else {
                                     (d.parts, d.segment_lengths) = state.segment_snapshot();
                                     d.total = state.total.unwrap_or(state.bytes);
@@ -9540,7 +9532,7 @@ unsafe fn refresh_localized_dialogs() {
         let combo = item((*APP).options, 531);
         let selection = SendMessageW(combo, 0x147, 0, 0);
         SendMessageW(combo, 0x14b, 0, 0);
-        for count in 1..=20 {
+        for count in crate::transport::HTTP_CONNECTION_CHOICES {
             let text = if count == 1 {
                 ui_text("1 conexão").to_owned()
             } else {

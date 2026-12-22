@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Later downloaden",
   "Iniciar download": "Downloaden starten",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Vul de URL en de absolute bestemming in om het bestand te downloaden.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Kies tussen 1 en 20 HTTP-verbindingen.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Kies tussen 1, 2, 4, 8, 16, 32 HTTP-verbindingen.",
   "Download completo": "Download voltooid",
   "Download completo — DEMONSTRAÇÃO": "Download voltooid - DEMO",
   "Endereço:": "Adres:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Kan geen vrije bestemmingsnaam vinden.",
   "Confirmar exclusão — FlowDM": "Verwijdering bevestigen — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Annulering aangevraagd. Wacht tot het stopt voordat u het verwijdert. Het gedeeltelijke bestand blijft behouden.",
-  "Escolha de 1 a 20 conexões.": "Keuze uit 1 tot 20 aansluitingen.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Keuze uit 1, 2, 4, 8, 16, 32 aansluitingen.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Het instellingenbestand is beschadigd. Het is bewaard gebleven; repareer het voordat u het opslaat.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Instellingen opgeslagen. Nieuwe downloads gebruiken het gekozen aantal verbindingen.",
   "FlowDM — histórico inválido": "FlowDM — ongeldige geschiedenis",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - instellingen"
 }

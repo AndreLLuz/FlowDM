@@ -14,11 +14,11 @@ impl SegmentProgress {
     }
 }
 impl TransferState {
-    pub fn segment_snapshot(&self) -> ([u64; 20], [u64; 20]) {
-        let mut received = [0u64; 20];
-        let mut lengths = [0u64; 20];
+    pub fn segment_snapshot(&self) -> ([u64; 32], [u64; 32]) {
+        let mut received = [0u64; 32];
+        let mut lengths = [0u64; 32];
         if let Some(segments) = &self.segments {
-            for (i, segment) in segments.iter().enumerate().take(20) {
+            for (i, segment) in segments.iter().enumerate().take(32) {
                 received[i] = segment.received;
                 lengths[i] = segment.length();
             }
@@ -101,6 +101,9 @@ fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeRe
         return Ok(ProbeResult::Stream(request));
     }
     if request.redirected || status == 416 {
+        return Ok(ProbeResult::RetryUnsegmented(None));
+    }
+    if matches!(status, 405 | 501) {
         return Ok(ProbeResult::RetryUnsegmented(None));
     }
     if status != 206 {
@@ -296,7 +299,7 @@ pub fn run_transfer_auto_into(
     url: &str,
     state: &mut TransferState,
     control: Arc<TransferControl>,
-    progress: impl FnMut(u64, Option<u64>, [u64; 20], [u64; 20]),
+    progress: impl FnMut(u64, Option<u64>, [u64; 32], [u64; 32]),
 ) -> io::Result<TransferOutcome> {
     run_transfer_auto_into_with_connections(url, state, control, 8, progress)
 }
@@ -305,10 +308,10 @@ pub fn run_transfer_auto_into_with_connections(
     state: &mut TransferState,
     control: Arc<TransferControl>,
     requested: u8,
-    mut progress: impl FnMut(u64, Option<u64>, [u64; 20], [u64; 20]),
+    mut progress: impl FnMut(u64, Option<u64>, [u64; 32], [u64; 32]),
 ) -> io::Result<TransferOutcome> {
-    if !(1..=20).contains(&requested) {
-        return Err(invalid("Numero de conexoes deve estar entre 1 e 20."));
+    if !HTTP_CONNECTION_CHOICES.contains(&requested) {
+        return Err(invalid("Número de conexões deve ser 1, 2, 4, 8, 16 ou 32."));
     }
     let mut verified_range = None;
     if state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
@@ -320,8 +323,8 @@ pub fn run_transfer_auto_into_with_connections(
         match probe {
           ProbeResult::Stream(request) => {
             return stream_probe_response(request, state, control, |bytes, total| {
-                let mut amounts = [0u64; 20];
-                let mut lengths = [0u64; 20];
+                let mut amounts = [0u64; 32];
+                let mut lengths = [0u64; 32];
                 amounts[0] = bytes;
                 lengths[0] = total.unwrap_or(0);
                 progress(bytes, total, amounts, lengths);
@@ -332,27 +335,32 @@ pub fn run_transfer_auto_into_with_connections(
             verified_range = Some((total, validator));
           }
           ProbeResult::Segmented(total, validator) => {
-            validate_destination(&state.destination)?;
-            let ranges = plan_segments(total, ((total / 65536).min(u64::from(requested))) as usize)?;
-            let file = state.file.as_ref()
-                .ok_or_else(|| invalid("Estado sem arquivo parcial."))?;
-            if file.metadata()?.len() != 0 {
-                return Err(invalid("Arquivo parcial inesperadamente preenchido."));
+            let effective = (total / 65536).max(1).min(u64::from(requested));
+            if effective == 1 {
+                verified_range = Some((total, validator));
+            } else {
+                validate_destination(&state.destination)?;
+                let ranges = plan_segments(total, effective as usize)?;
+                let file = state.file.as_ref()
+                    .ok_or_else(|| invalid("Estado sem arquivo parcial."))?;
+                if file.metadata()?.len() != 0 {
+                    return Err(invalid("Arquivo parcial inesperadamente preenchido."));
+                }
+                file.set_len(total)?;
+                state.segments = Some(ranges.into_iter().map(|(start, end)| {
+                    SegmentProgress { start, end, received: 0 }
+                }).collect());
+                state.total = Some(total);
+                state.validator = Some(validator);
+                control.set_resume_capability(Some(true));
             }
-            file.set_len(total)?;
-            state.segments = Some(ranges.into_iter().map(|(start, end)| {
-                SegmentProgress { start, end, received: 0 }
-            }).collect());
-            state.total = Some(total);
-            state.validator = Some(validator);
-            control.set_resume_capability(Some(true));
           }
         }
     }
     if state.segments.is_none() {
         return run_transfer_into_with_probe(url, state, control, verified_range, |bytes, total| {
-            let mut amounts = [0u64; 20];
-            let mut lengths = [0u64; 20];
+            let mut amounts = [0u64; 32];
+            let mut lengths = [0u64; 32];
             amounts[0] = bytes;
             lengths[0] = total.unwrap_or(0);
             progress(bytes, total, amounts, lengths);
@@ -365,7 +373,7 @@ pub fn run_transfer_auto_into_with_connections(
     let segments = state.segments.as_ref().unwrap().clone();
     let total = state.total.ok_or_else(|| invalid("Sem tamanho segmentado."))?;
     let validator = state.validator.clone().ok_or_else(|| invalid("Sem ETag para segmentos."))?;
-    if segments.len() > 20 || segments.is_empty()
+    if segments.len() > 32 || segments.is_empty()
         || segments.iter().map(SegmentProgress::length).sum::<u64>() != total
         || state.bytes != segments.iter().map(|s| s.received).sum::<u64>()
         || state.file.as_ref().unwrap().metadata()?.len() != total

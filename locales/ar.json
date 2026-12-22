@@ -268,7 +268,7 @@
   "Baixar mais tarde": "قم بالتنزيل لاحقًا",
   "Iniciar download": "ابدأ التنزيل",
   "Preencha URL e destino absoluto para baixar o arquivo.": "املأ عنوان URL والوجهة المطلقة لتنزيل الملف.",
-  "Escolha entre 1 e 20 conexões HTTP.": "اختر بين 1 و20 اتصال HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "اختر بين 1, 2, 4, 8, 16, 32 اتصال HTTP.",
   "Download completo": "اكتمل التنزيل",
   "Download completo — DEMONSTRAÇÃO": "اكتمل التنزيل — العرض التوضيحي\nعنوان",
   "Endereço:": ":",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "غير قادر على العثور على اسم وجهة مجاني.",
   "Confirmar exclusão — FlowDM": "تأكيد الحذف - FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "طلب الإلغاء. انتظر حتى يتوقف قبل الإزالة. سيتم الاحتفاظ بالملف الجزئي.",
-  "Escolha de 1 a 20 conexões.": "اختر من 1 إلى 20 اتصالاً.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "اختر من 1, 2, 4, 8, 16, 32 اتصالاً.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "ملف الإعدادات تالف. لقد تم الحفاظ عليه. إصلاحه قبل الحفظ.\nتم حفظ إعدادات",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": ". ستستخدم التنزيلات الجديدة العدد المختار من الاتصالات.",
   "FlowDM — histórico inválido": "FlowDM — سجل غير صالح",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - الإعدادات"
 }

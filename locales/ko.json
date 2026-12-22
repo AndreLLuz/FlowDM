@@ -268,7 +268,7 @@
   "Baixar mais tarde": "나중에 다운로드",
   "Iniciar download": "다운로드 시작",
   "Preencha URL e destino absoluto para baixar o arquivo.": "파일을 다운로드하려면 URL와 절대 대상을 입력하세요.",
-  "Escolha entre 1 e 20 conexões HTTP.": "1~20개의 HTTP 연결 중에서 선택하세요.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "1, 2, 4, 8, 16, 32개의 HTTP 연결 중에서 선택하세요.",
   "Download completo": "다운로드 완료",
   "Download completo — DEMONSTRAÇÃO": "다운로드 완료 — 데모",
   "Endereço:": "주소:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "무료 대상 이름을 찾을 수 없습니다.",
   "Confirmar exclusão — FlowDM": "삭제 확인 — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "취소를 요청했습니다. 제거하기 전에 멈출 때까지 기다리십시오. 부분 파일은 보존됩니다.",
-  "Escolha de 1 a 20 conexões.": "1~20개의 연결 중에서 선택하세요.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "1, 2, 4, 8, 16, 32개의 연결 중에서 선택하세요.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "설정 파일이 손상되었습니다. 그것은 보존되었습니다. 저장하기 전에 수리하십시오.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "설정이 저장되었습니다. 새로운 다운로드는 선택한 연결 수를 사용합니다.",
   "FlowDM — histórico inválido": "FlowDM — 잘못된 기록",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - 설정"
 }

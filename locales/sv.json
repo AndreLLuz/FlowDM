@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Ladda ner senare",
   "Iniciar download": "Starta nedladdning",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Fyll i URL och absolut destination för att ladda ner filen.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Välj mellan 1 och 20 HTTP-anslutningar.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Välj mellan 1, 2, 4, 8, 16, 32 HTTP-anslutningar.",
   "Download completo": "Nedladdningen är klar",
   "Download completo — DEMONSTRAÇÃO": "Nedladdningen är klar — DEMO",
   "Endereço:": "Adress:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Det gick inte att hitta ett ledigt destinationsnamn.",
   "Confirmar exclusão — FlowDM": "Bekräfta borttagning — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Avbokning begärs. Vänta tills det slutar innan du tar bort det. Delfilen kommer att bevaras.",
-  "Escolha de 1 a 20 conexões.": "Välj mellan 1 till 20 anslutningar.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Välj mellan 1, 2, 4, 8, 16, 32 anslutningar.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Inställningsfilen är skadad. Den har bevarats; reparera den innan du sparar.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Inställningar sparade. Nya nedladdningar kommer att använda det valda antalet anslutningar.",
   "FlowDM — histórico inválido": "FlowDM — ogiltig historik",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - inställningar"
 }

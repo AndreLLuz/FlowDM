@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Preuzmite kasnije",
   "Iniciar download": "Pokreni preuzimanje",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Unesite URL i apsolutno odredište za preuzimanje datoteke.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Odaberite između 1 i 20 HTTP veza.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Odaberite između 1, 2, 4, 8, 16, 32 HTTP veza.",
   "Download completo": "Preuzimanje je završeno",
   "Download completo — DEMONSTRAÇÃO": "Preuzimanje završeno — DEMO",
   "Endereço:": "Adresa:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nije moguće pronaći naziv besplatnog odredišta.",
   "Confirmar exclusão — FlowDM": "Potvrdite brisanje — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Zatraženo je otkazivanje. Pričekajte da se zaustavi prije uklanjanja. Djelomična datoteka će biti sačuvana.",
-  "Escolha de 1 a 20 conexões.": "Odaberite od 1 do 20 veza.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Odaberite od 1, 2, 4, 8, 16, 32 veza.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Datoteka postavki je oštećena. Sačuvan je; popravite ga prije spremanja.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Postavke su sačuvane. Nova preuzimanja će koristiti odabrani broj veza.",
   "FlowDM — histórico inválido": "FlowDM — nevažeća istorija",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - postavke"
 }

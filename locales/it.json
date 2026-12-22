@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Scarica più tardi",
   "Iniciar download": "Avvia il download",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Inserisci URL e la destinazione assoluta per scaricare il file.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Scegli tra 1 e 20 connessioni HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Scegli tra 1, 2, 4, 8, 16, 32 connessioni HTTP.",
   "Download completo": "Scaricamento completo",
   "Download completo — DEMONSTRAÇÃO": "Download completo: DEMO",
   "Endereço:": "Indirizzo:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Impossibile trovare un nome di destinazione libero.",
   "Confirmar exclusão — FlowDM": "Conferma l'eliminazione: FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Richiesta cancellazione. Attendere che si fermi prima di rimuoverlo. Il file parziale verrà conservato.",
-  "Escolha de 1 a 20 conexões.": "Scegli da 1 a 20 connessioni.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Scegli da 1, 2, 4, 8, 16, 32 connessioni.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Il file delle impostazioni è danneggiato. È stato preservato; ripararlo prima di salvare.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Impostazioni salvate. I nuovi download utilizzeranno il numero di connessioni scelto.",
   "FlowDM — histórico inválido": "FlowDM: cronologia non valida",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - impostazioni"
 }

@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Laadige alla hiljem",
   "Iniciar download": "Alusta allalaadimist",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Faili allalaadimiseks täitke URL ja absoluutne sihtkoht.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Valige 1 kuni 20 HTTP ühenduse vahel.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Valige 1, 2, 4, 8, 16, 32 HTTP ühenduse vahel.",
   "Download completo": "Allalaadimine on lõpetatud",
   "Download completo — DEMONSTRAÇÃO": "Allalaadimine on lõpetatud – DEMO",
   "Endereço:": "Aadress:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Vaba sihtkoha nime ei leitud.",
   "Confirmar exclusão — FlowDM": "Kinnitage kustutamine — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Tühistamist taotleti. Enne eemaldamist oodake, kuni see peatub. Osaline fail säilitatakse.",
-  "Escolha de 1 a 20 conexões.": "Valige 1 kuni 20 ühendust.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Valige 1, 2, 4, 8, 16, 32 ühendust.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Seadete fail on kahjustatud. See on säilinud; parandage see enne salvestamist.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Seaded salvestatud. Uued allalaadimised kasutavad valitud arvu ühendusi.",
   "FlowDM — histórico inválido": "FlowDM – vigane ajalugu",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM – seaded"
 }

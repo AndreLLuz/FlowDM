@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Daha sonra indir",
   "Iniciar download": "İndirmeyi Başlat",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Dosyayı indirmek için URL ve mutlak hedefi girin.",
-  "Escolha entre 1 e 20 conexões HTTP.": "1 ila 20 HTTP bağlantısı arasından seçim yapın.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "1, 2, 4, 8, 16, 32 HTTP bağlantısı arasından seçim yapın.",
   "Download completo": "İndirme tamamlandı",
   "Download completo — DEMONSTRAÇÃO": "İndirme tamamlandı — DEMO",
   "Endereço:": "Adres:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Ücretsiz bir hedef adı bulunamıyor.",
   "Confirmar exclusão — FlowDM": "Silmeyi onayla — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "İptal talep edildi. Çıkarmadan önce durmasını bekleyin. Kısmi dosya korunacaktır.",
-  "Escolha de 1 a 20 conexões.": "1'den 20'ye kadar bağlantı arasından seçim yapın.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "1, 2, 4, 8, 16, 32'ye kadar bağlantı arasından seçim yapın.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Ayarlar dosyası zarar görmüş. Korundu; kaydetmeden önce onarın.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Ayarlar kaydedildi. Yeni indirmelerde seçilen sayıda bağlantı kullanılacaktır.",
   "FlowDM — histórico inválido": "FlowDM — geçersiz geçmiş",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - ayarlar"
 }

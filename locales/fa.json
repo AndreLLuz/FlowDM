@@ -268,7 +268,7 @@
   "Baixar mais tarde": "بعدا دانلود کنید",
   "Iniciar download": "دانلود را شروع کنید",
   "Preencha URL e destino absoluto para baixar o arquivo.": "برای دانلود فایل URL و مقصد مطلق را وارد کنید.",
-  "Escolha entre 1 e 20 conexões HTTP.": "بین 1 تا 20 اتصال HTTP انتخاب کنید.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "بین 1, 2, 4, 8, 16, 32 اتصال HTTP انتخاب کنید.",
   "Download completo": "دانلود کامل شد",
   "Download completo — DEMONSTRAÇÃO": "دانلود کامل شد - DEMO",
   "Endereço:": "آدرس:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "نام مقصد رایگان پیدا نشد.",
   "Confirmar exclusão — FlowDM": "حذف را تأیید کنید - FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "لغو درخواست شد. قبل از برداشتن صبر کنید تا متوقف شود. فایل جزئی حفظ خواهد شد.",
-  "Escolha de 1 a 20 conexões.": "از 1 تا 20 اتصال را انتخاب کنید.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "از 1, 2, 4, 8, 16, 32 اتصال را انتخاب کنید.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "فایل تنظیمات آسیب دیده است. حفظ شده است؛ قبل از ذخیره آن را تعمیر کنید.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "تنظیمات ذخیره شد. دانلودهای جدید از تعداد اتصالات انتخاب شده استفاده خواهند کرد.",
   "FlowDM — histórico inválido": "FlowDM - سابقه نامعتبر است",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - تنظیمات"
 }

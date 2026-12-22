@@ -268,7 +268,7 @@
   "Baixar mais tarde": "ดาวน์โหลดในภายหลัง",
   "Iniciar download": "เริ่มดาวน์โหลด",
   "Preencha URL e destino absoluto para baixar o arquivo.": "กรอก URL และปลายทางที่แน่นอนเพื่อดาวน์โหลดไฟล์",
-  "Escolha entre 1 e 20 conexões HTTP.": "เลือกการเชื่อมต่อ HTTP ระหว่าง 1 ถึง 20 รายการ",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "เลือกการเชื่อมต่อ HTTP ระหว่าง 1, 2, 4, 8, 16, 32 รายการ",
   "Download completo": "ดาวน์โหลดเสร็จสมบูรณ์",
   "Download completo — DEMONSTRAÇÃO": "ดาวน์โหลดเสร็จสมบูรณ์ — DEMO",
   "Endereço:": "ที่อยู่:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "ไม่พบชื่อปลายทางฟรี",
   "Confirmar exclusão — FlowDM": "ยืนยันการลบ — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "ขอยกเลิกแล้ว. รอให้หยุดก่อนจึงจะถอดออก ไฟล์บางส่วนจะถูกเก็บรักษาไว้",
-  "Escolha de 1 a 20 conexões.": "เลือกการเชื่อมต่อตั้งแต่ 1 ถึง 20 รายการ",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "เลือกการเชื่อมต่อตั้งแต่ 1, 2, 4, 8, 16, 32 รายการ",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "ไฟล์การตั้งค่าเสียหาย มันถูกเก็บรักษาไว้ ซ่อมแซมก่อนที่จะบันทึก",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "บันทึกการตั้งค่าแล้ว การดาวน์โหลดใหม่จะใช้จำนวนการเชื่อมต่อที่เลือก",
   "FlowDM — histórico inválido": "FlowDM — ประวัติไม่ถูกต้อง",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - การตั้งค่า"
 }

@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Скачать позже",
   "Iniciar download": "Начать загрузку",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Введите URL и укажите абсолютное место назначения для загрузки файла.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Выберите от 1 до 20 подключений HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Выберите от 1, 2, 4, 8, 16, 32 подключений HTTP.",
   "Download completo": "Загрузка завершена",
   "Download completo — DEMONSTRAÇÃO": "Загрузка завершена — ДЕМО",
   "Endereço:": "Адрес:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Не удалось найти свободное название места назначения.",
   "Confirmar exclusão — FlowDM": "Подтвердить удаление — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Запрошена отмена. Подождите, пока он остановится, прежде чем удалять. Частичный файл будет сохранен.",
-  "Escolha de 1 a 20 conexões.": "Выберите от 1 до 20 подключений.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Выберите от 1, 2, 4, 8, 16, 32 подключений.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Файл настроек поврежден. Оно сохранилось; отремонтируйте его перед сохранением.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Настройки сохранены. Новые загрузки будут использовать выбранное количество подключений.",
   "FlowDM — histórico inválido": "FlowDM — неверная история",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM — настройки"
 }

@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Unduh nanti",
   "Iniciar download": "Mulai Unduh",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Isi URL dan tujuan absolut untuk mendownload file.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Pilih antara 1 dan 20 koneksi HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Pilih antara 1, 2, 4, 8, 16, 32 koneksi HTTP.",
   "Download completo": "Pengunduhan selesai",
   "Download completo — DEMONSTRAÇÃO": "Pengunduhan selesai — DEMO",
   "Endereço:": "Alamat:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Tidak dapat menemukan nama tujuan gratis.",
   "Confirmar exclusão — FlowDM": "Konfirmasi penghapusan — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Pembatalan diminta. Tunggu hingga berhenti sebelum melepasnya. Sebagian file akan disimpan.",
-  "Escolha de 1 a 20 conexões.": "Pilih dari 1 hingga 20 koneksi.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Pilih dari 1, 2, 4, 8, 16, 32 koneksi.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "File pengaturan rusak. Itu telah dilestarikan; perbaiki sebelum disimpan.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Pengaturan disimpan. Unduhan baru akan menggunakan jumlah koneksi yang dipilih.",
   "FlowDM — histórico inválido": "FlowDM — riwayat tidak valid",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - pengaturan"
 }

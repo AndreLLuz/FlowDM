@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Last ned senere",
   "Iniciar download": "Start nedlasting",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Fyll inn URL og absolutt destinasjon for å laste ned filen.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Velg mellom 1 og 20 HTTP tilkoblinger.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Velg mellom 1, 2, 4, 8, 16, 32 HTTP tilkoblinger.",
   "Download completo": "Nedlasting fullført",
   "Download completo — DEMONSTRAÇÃO": "Nedlasting fullført — DEMO",
   "Endereço:": "Adresse:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Kan ikke finne et ledig destinasjonsnavn.",
   "Confirmar exclusão — FlowDM": "Bekreft sletting — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Avbestilling forespurt. Vent til den stopper før du fjerner den. Delfilen vil bli bevart.",
-  "Escolha de 1 a 20 conexões.": "Velg mellom 1 til 20 tilkoblinger.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Velg mellom 1, 2, 4, 8, 16, 32 tilkoblinger.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Innstillingsfilen er skadet. Den er bevart; reparer den før du lagrer den.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Innstillinger lagret. Nye nedlastinger vil bruke det valgte antallet tilkoblinger.",
   "FlowDM — histórico inválido": "FlowDM — ugyldig historikk",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - innstillinger"
 }

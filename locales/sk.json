@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Stiahnuť neskôr",
   "Iniciar download": "Spustiť sťahovanie",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Ak chcete súbor stiahnuť, vyplňte URL a absolútny cieľ.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Vyberte si medzi 1 a 20 pripojeniami HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Vyberte si medzi 1, 2, 4, 8, 16, 32 pripojeniami HTTP.",
   "Download completo": "Sťahovanie dokončené",
   "Download completo — DEMONSTRAÇÃO": "Sťahovanie dokončené — DEMO",
   "Endereço:": "Adresa:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nepodarilo sa nájsť názov bezplatného cieľa.",
   "Confirmar exclusão — FlowDM": "Potvrďte odstránenie — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Požadované zrušenie. Pred odstránením počkajte, kým sa zastaví. Čiastočný súbor sa zachová.",
-  "Escolha de 1 a 20 conexões.": "Vyberte si z 1 až 20 pripojení.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Vyberte si z 1, 2, 4, 8, 16, 32 pripojení.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Súbor nastavení je poškodený. Zachoval sa; pred uložením ho opravte.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Nastavenia boli uložené. Nové sťahovanie použije zvolený počet pripojení.",
   "FlowDM — histórico inválido": "FlowDM – neplatná história",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM – nastavenia"
 }

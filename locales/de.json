@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Später herunterladen",
   "Iniciar download": "Download starten",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Geben Sie die URL und das absolute Ziel ein, um die Datei herunterzuladen.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Wählen Sie zwischen 1 und 20 HTTP-Verbindungen.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Wählen Sie zwischen 1, 2, 4, 8, 16, 32 HTTP-Verbindungen.",
   "Download completo": "Download abgeschlossen",
   "Download completo — DEMONSTRAÇÃO": "Download abgeschlossen – DEMO",
   "Endereço:": "Adresse:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Es konnte kein freier Zielname gefunden werden.",
   "Confirmar exclusão — FlowDM": "Löschen bestätigen – FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Stornierung beantragt. Warten Sie, bis es stoppt, bevor Sie es entfernen. Die Teildatei bleibt erhalten.",
-  "Escolha de 1 a 20 conexões.": "Wählen Sie zwischen 1 und 20 Verbindungen.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Wählen Sie zwischen 1, 2, 4, 8, 16, 32 Verbindungen.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Die Einstellungsdatei ist beschädigt. Es ist erhalten geblieben; Reparieren Sie es vor dem Speichern.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Einstellungen gespeichert. Für neue Downloads wird die gewählte Anzahl an Verbindungen verwendet.",
   "FlowDM — histórico inválido": "FlowDM – ungültiger Verlauf",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - Einstellungen"
 }

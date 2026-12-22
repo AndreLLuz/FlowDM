@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Tải xuống sau",
   "Iniciar download": "Bắt đầu tải xuống",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Điền vào URL và đích đến tuyệt đối để tải xuống tệp.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Chọn từ 1 đến 20 kết nối HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Chọn từ 1, 2, 4, 8, 16, 32 kết nối HTTP.",
   "Download completo": "Tải xuống hoàn tất",
   "Download completo — DEMONSTRAÇÃO": "Tải xuống hoàn tất - DEMO",
   "Endereço:": "Địa chỉ:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Không thể tìm thấy tên đích miễn phí.",
   "Confirmar exclusão — FlowDM": "Xác nhận xóa — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Yêu cầu hủy bỏ. Đợi nó dừng lại trước khi gỡ bỏ. Tệp một phần sẽ được giữ nguyên.",
-  "Escolha de 1 a 20 conexões.": "Chọn từ 1 đến 20 kết nối.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Chọn từ 1, 2, 4, 8, 16, 32 kết nối.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Tệp cài đặt bị hỏng. Nó đã được bảo tồn; sửa chữa nó trước khi lưu.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Đã lưu cài đặt. New downloads will use the chosen number of connections.",
   "FlowDM — histórico inválido": "FlowDM — lịch sử không hợp lệ",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - cài đặt"
 }

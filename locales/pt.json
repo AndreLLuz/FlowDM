@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Descarregar mais tarde",
   "Iniciar download": "Iniciar transferência",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Indique o URL e o destino absoluto para descarregar o ficheiro.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Escolha entre 1 e 20 ligações HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Escolha entre 1, 2, 4, 8, 16, 32 ligações HTTP.",
   "Download completo": "Transferência concluída",
   "Download completo — DEMONSTRAÇÃO": "Transferência concluída — DEMONSTRAÇÃO",
   "Endereço:": "Endereço:",
@@ -315,7 +315,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Não foi possível encontrar um nome de destino livre.",
   "Confirmar exclusão — FlowDM": "Confirmar eliminação — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Cancelamento pedido. Aguarde a interrupção antes de remover. O ficheiro parcial será preservado.",
-  "Escolha de 1 a 20 conexões.": "Escolha de 1 a 20 ligações.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Escolha de 1, 2, 4, 8, 16, 32 ligações.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "O ficheiro de definições está danificado. Foi preservado; corrija-o antes de guardar.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Definições guardadas. As novas transferências utilizarão o número de ligações escolhido.",
   "FlowDM — histórico inválido": "FlowDM — histórico inválido",
@@ -464,5 +464,6 @@
   "Suspender": "Sleep",
   "Hibernar": "Hibernate",
   "Forçar o término dos processos": "Force processes to terminate",
-  "Minimizar para a bandeja": "Minimize to tray"
+  "Minimizar para a bandeja": "Minimize to tray",
+  "Configuração do FlowDM": "FlowDM - definições"
 }

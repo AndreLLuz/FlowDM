@@ -14,7 +14,7 @@ const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
- if (1..=20).contains(&s.connections) && (s.language as usize) < LANGUAGES.len(){Ok(())}
+ if crate::transport::HTTP_CONNECTION_CHOICES.contains(&s.connections) && (s.language as usize) < LANGUAGES.len(){Ok(())}
  else{Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Preferencia de conexoes ou idioma invalida"))}
 }
 fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
@@ -47,7 +47,8 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
  if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
- let connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
+ let stored_connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
+ let connections=crate::transport::normalize_http_connection_choice(stored_connections).ok_or_else(invalid)?;
  // Version 1 settings predate localization; preserve all existing preferences.
  let stored_language=if version==1 {28} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
  // Version 2 used the original 39-language order. Restore Farsi/Hebrew at stable v3-compatible indices.
@@ -114,11 +115,26 @@ mod settings_tests {
  #[test]fn defaults_roundtrip_and_bounds(){
   let defaults=UserSettings::default();
   assert_eq!(decode_settings(&encode_settings(defaults).unwrap()).unwrap(),defaults);
-  for n in [1,2,3,4,6,8,10,12,16,20] {
+  for n in [1,2,4,8,16,32] {
    let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:28};
    assert_eq!(decode_settings(&encode_settings(set).unwrap()).unwrap(),set)
   }
-  for n in [0,21,22,255] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
+  for n in [0,3,6,20,21,22,24,31,33,255] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
+ }
+ #[test]fn legacy_connection_choices_migrate_down_without_increasing_the_saved_cap(){
+  for (old, expected) in [(3,2),(6,4),(20,16)] {
+   let body=serde_json::to_vec(&serde_json::json!({
+    "version":3,"connections":old,"show_complete":true,"dark":true,
+    "remember_path":true,"language":28
+   })).unwrap();
+   let digest=ring::digest::digest(&ring::digest::SHA256,&body);
+   let mut data=Vec::new();
+   data.extend_from_slice(SETTINGS_MAGIC);
+   data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+   data.extend_from_slice(digest.as_ref());
+   data.extend_from_slice(&body);
+   assert_eq!(decode_settings(&data).unwrap().connections,expected);
+  }
  }
  #[test]fn legacy_v1_settings_migrate_to_default_language(){
   let body=serde_json::to_vec(&serde_json::json!({

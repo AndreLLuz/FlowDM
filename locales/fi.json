@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Lataa myöhemmin",
   "Iniciar download": "Aloita lataus",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Lataa tiedosto täyttämällä URL ja absoluuttinen kohde.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Valitse 1–20 HTTP-liitäntää.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Valitse 1, 2, 4, 8, 16, 32 HTTP-liitäntää.",
   "Download completo": "Lataus valmis",
   "Download completo — DEMONSTRAÇÃO": "Lataus valmis — DEMO",
   "Endereço:": "Osoite:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Ilmaista kohteen nimeä ei löydy.",
   "Confirmar exclusão — FlowDM": "Vahvista poistaminen — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Peruutus pyydetty. Odota, että se pysähtyy ennen poistamista. Osittainen tiedosto säilytetään.",
-  "Escolha de 1 a 20 conexões.": "Valitse 1-20 liitäntää.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Valitse 1, 2, 4, 8, 16, 32 liitäntää.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Asetustiedosto on vioittunut. Se on säilynyt; korjaa se ennen tallentamista.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Asetukset tallennettu. Uudet lataukset käyttävät valittua määrää yhteyksiä.",
   "FlowDM — histórico inválido": "FlowDM – virheellinen historia",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - asetukset"
 }

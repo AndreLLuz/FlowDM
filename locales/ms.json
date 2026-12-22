@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Muat turun kemudian",
   "Iniciar download": "Mulakan Muat Turun",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Isikan URL dan destinasi mutlak untuk memuat turun fail.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Pilih antara 1 dan 20 sambungan HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Pilih antara 1, 2, 4, 8, 16, 32 sambungan HTTP.",
   "Download completo": "Muat turun selesai",
   "Download completo — DEMONSTRAÇÃO": "Muat turun selesai — DEMO",
   "Endereço:": "Alamat:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Tidak dapat mencari nama destinasi percuma.",
   "Confirmar exclusão — FlowDM": "Sahkan pemadaman — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Pembatalan diminta. Tunggu ia berhenti sebelum dialih keluar. Fail separa akan disimpan.",
-  "Escolha de 1 a 20 conexões.": "Pilih daripada 1 hingga 20 sambungan.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Pilih daripada 1, 2, 4, 8, 16, 32 sambungan.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Fail tetapan rosak. Ia telah dipelihara; baiki sebelum disimpan.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Tetapan disimpan. Muat turun baharu akan menggunakan bilangan sambungan yang dipilih.",
   "FlowDM — histórico inválido": "FlowDM — sejarah tidak sah",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - tetapan"
 }

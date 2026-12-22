@@ -154,4 +154,32 @@ mod persistence_transport_tests {
         drop(state);
         cleanup(&dest);
     }
+    #[test]
+    fn resume_descriptor_roundtrips_twenty_and_thirty_two_segments() {
+        let dest = destination("segment-counts");
+        for count in [20usize, 32] {
+            let total = count as u64 * 1024;
+            let segments = (0..count)
+                .map(|index| {
+                    let start = index as u64 * 1024;
+                    (start, start + 1023, 0)
+                })
+                .collect();
+            let descriptor = RecoveryDescriptor {
+                url: "https://example.org/file.bin".into(),
+                total: Some(total),
+                validator: Some("\"fixture-etag\"".into()),
+                segments,
+                bytes: 0,
+                part_size: total,
+                part_last_write: 0,
+                fingerprint: [0; 32],
+            };
+            let encoded = encode_descriptor(&descriptor, &dest).unwrap();
+            let decoded = decode_descriptor(&encoded, &dest).unwrap();
+            assert_eq!(decoded.segments.len(), count);
+            assert_eq!(decoded.segments.last().unwrap().1, total - 1);
+        }
+        fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
 }

@@ -277,7 +277,7 @@
   "Baixar mais tarde": "Baixar mais tarde",
   "Iniciar download": "Iniciar download",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Preencha URL e destino absoluto para baixar o arquivo.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Escolha entre 1 e 20 conexões HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.",
   "Download completo": "Download completo",
   "Download completo — DEMONSTRAÇÃO": "Download completo — DEMONSTRAÇÃO",
   "Endereço:": "Endereço:",
@@ -324,7 +324,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Não foi possível encontrar um nome de destino livre.",
   "Confirmar exclusão — FlowDM": "Confirmar exclusão — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.",
-  "Escolha de 1 a 20 conexões.": "Escolha de 1 a 20 conexões.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "O arquivo de configurações está danificado. Ele foi preservado; corrija-o antes de salvar.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Configurações salvas. Novos downloads usarão o número escolhido de conexões.",
   "FlowDM — histórico inválido": "FlowDM — histórico inválido",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "Referência HTTP e autenticação por arquivo ainda indisponíveis.",
   "Última tentativa:": "Última tentativa:",
   "Resultado:": "Resultado:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "Endereço ou destino inválido, ocupado ou protegido pelo download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "Endereço ou destino inválido, ocupado ou protegido pelo download.",
+  "Configuração do FlowDM": "Configuração do FlowDM"
 }

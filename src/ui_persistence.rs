@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
-const CATALOG_VERSION: u32 = 6;
+const CATALOG_VERSION: u32 = 7;
 const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
@@ -164,7 +164,7 @@ fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
         output.push(u8::from(item.total_known));
         output.push(u8::from(item.resumable));
         output.extend_from_slice(&item.total.to_le_bytes());
-        if !(1..=20).contains(&item.connections) {
+        if !crate::transport::HTTP_CONNECTION_CHOICES.contains(&item.connections) {
             return Err(invalid_catalog("Numero de conexoes invalido."));
         }
         output.push(item.connections);
@@ -285,8 +285,15 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let total_known = reader.u8()? != 0;
         let resumable = reader.u8()? != 0;
         let total = reader.u64()?;
-        let connections=if version>=2 {reader.u8()?} else {8};
-        if !(1..=20).contains(&connections) {return Err(invalid_catalog("Numero de conexoes invalido."));}
+        let stored_connections=if version>=2 {reader.u8()?} else {8};
+        let connections=if version < 7 {
+            crate::transport::normalize_http_connection_choice(stored_connections)
+                .ok_or_else(|| invalid_catalog("Numero de conexoes invalido."))?
+        } else if crate::transport::HTTP_CONNECTION_CHOICES.contains(&stored_connections) {
+            stored_connections
+        } else {
+            return Err(invalid_catalog("Numero de conexoes invalido."));
+        };
         let limit = match reader.u8()? {
             0 => {
                 reader.u64()?;
@@ -295,10 +302,10 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
             1 => Some(reader.u64()?),
             _ => return Err(invalid_catalog("Limitador inválido.")),
         };
-        let mut parts = [0u64; 20];
-        let mut segment_lengths = [0u64; 20];
-        // Catalog v1/v2 stored eight physical segment slots; v3 stores twenty.
-        let slots = if version >= 3 { 20 } else { 8 };
+        let mut parts = [0u64; 32];
+        let mut segment_lengths = [0u64; 32];
+        // Catalog v1/v2 stored eight slots, v3-v6 stored twenty, and v7 stores 32.
+        let slots = if version >= 7 { 32 } else if version >= 3 { 20 } else { 8 };
         for value in parts.iter_mut().take(slots) {
             *value = reader.u64()?;
         }
@@ -478,8 +485,8 @@ unsafe fn load_persisted_downloads() {
             }
         } else if d.status == Status::Cancelled {
             // Cancelled progress is historical; there is no resumable partial.
-            d.parts = [0; 20];
-            d.segment_lengths = [0; 20];
+            d.parts = [0; 32];
+            d.segment_lengths = [0; 32];
         } else if d.downloaded() > 0 {
             d.status = Status::Error;
             d.set_resume_capability(Some(false));
@@ -517,6 +524,38 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
 #[cfg(test)]
 mod persistence_catalog_tests {
     use super::*;
+    fn legacy_catalog(bytes: &[u8], version: u32, slots: usize, connections: u8) -> Vec<u8> {
+        let mut body = bytes[..bytes.len() - 32].to_vec();
+        const ARRAY_OFFSET: usize = 46;
+        body.drain(ARRAY_OFFSET + 32 * 8 + slots * 8..ARRAY_OFFSET + 32 * 8 * 2);
+        body.drain(ARRAY_OFFSET + slots * 8..ARRAY_OFFSET + 32 * 8);
+        body[8..12].copy_from_slice(&version.to_le_bytes());
+        if version >= 2 {
+            body[36] = connections;
+        } else {
+            body.remove(36);
+        }
+        let mut legacy = CatalogReader {
+            contents: &body,
+            offset: ARRAY_OFFSET + slots * 8 * 2 - usize::from(version == 1),
+        };
+        for _ in 0..5 { legacy.string().unwrap(); }
+        if version >= 4 {
+            legacy.string().unwrap();
+            legacy.string().unwrap();
+            legacy.u64().unwrap();
+            legacy.u64().unwrap();
+        }
+        if version >= 5 { legacy.u64().unwrap(); }
+        if version >= 6 {
+            legacy.string().unwrap();
+            legacy.string().unwrap();
+        }
+        body.truncate(legacy.offset);
+        let digest = ring::digest::digest(&ring::digest::SHA256, &body);
+        body.extend_from_slice(digest.as_ref());
+        body
+    }
     #[test]
     fn catalog_v1_migrates_to_default_eight_connections() {
         let mut d=Download::demo();
@@ -527,20 +566,7 @@ mod persistence_catalog_tests {
         d.url="https://example.org/arquivo.bin".into();
         d.connections=2;
         let bytes=write_catalog(&[d]).unwrap();
-        let mut body=bytes[..bytes.len()-32].to_vec();
-        // The legacy format ends after the original five strings.
-        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
-        for _ in 0..5 { legacy.string().unwrap(); }
-        body.truncate(legacy.offset);
-        body[8..12].copy_from_slice(&1u32.to_le_bytes());
-        // v1/v2 serialized 8 slots instead of the 20 slots in v3.
-        const SLOT_START_V3: usize = 46; // header, ID, flags, total, connections and limit
-        body.drain(SLOT_START_V3 + 20 * 8 + 8 * 8..SLOT_START_V3 + 20 * 8 * 2);
-        body.drain(SLOT_START_V3 + 8 * 8..SLOT_START_V3 + 20 * 8);
-        // Header (16), ID (8), 4 flags, total (8); catalog v1 had no connection-count byte.
-        body.remove(36);
-        let digest=ring::digest::digest(&ring::digest::SHA256,&body);
-        body.extend_from_slice(digest.as_ref());
+        let body = legacy_catalog(&bytes, 1, 8, 8);
         let original=read_catalog(&body).unwrap();
         assert_eq!(original.len(),1);
         assert_eq!(original[0].connections,8);
@@ -549,7 +575,7 @@ mod persistence_catalog_tests {
         assert_eq!(read_catalog(&new).unwrap()[0].connections,8);
     }
     #[test]
-    fn catalog_v2_migrates_eight_slots_into_twenty_without_losing_progress() {
+    fn catalog_v2_migrates_eight_slots_into_thirty_two_without_losing_progress() {
         let mut task = Download::demo();
         task.real = true;
         task.id = 301;
@@ -557,21 +583,12 @@ mod persistence_catalog_tests {
         task.destination = std::env::temp_dir().join("fluxodm-v2-migration-test.bin").to_string_lossy().into_owned();
         task.url = "https://example.org/legacy.bin".into();
         task.connections = 4;
-        task.parts = [0; 20];
-        task.segment_lengths = [0; 20];
+        task.parts = [0; 32];
+        task.segment_lengths = [0; 32];
         task.parts[7] = 123;
         task.segment_lengths[7] = 456;
         let bytes = write_catalog(&[task]).unwrap();
-        let mut body = bytes[..bytes.len()-32].to_vec();
-        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
-        for _ in 0..5 { legacy.string().unwrap(); }
-        body.truncate(legacy.offset);
-        body[8..12].copy_from_slice(&2u32.to_le_bytes());
-        const ARRAY_OFFSET: usize = 46;
-        body.drain(ARRAY_OFFSET + 20 * 8 + 8 * 8..ARRAY_OFFSET + 20 * 8 * 2);
-        body.drain(ARRAY_OFFSET + 8 * 8..ARRAY_OFFSET + 20 * 8);
-        let digest = ring::digest::digest(&ring::digest::SHA256, &body);
-        body.extend_from_slice(digest.as_ref());
+        let body = legacy_catalog(&bytes, 2, 8, 4);
         let recovered = read_catalog(&body).unwrap();
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].connections, 4);
@@ -582,28 +599,45 @@ mod persistence_catalog_tests {
         assert_eq!(read_catalog(&migrated).unwrap()[0].parts[7], 123);
     }
     #[test]
-    fn catalog_v3_roundtrips_twenty_physical_segments() {
+    fn catalog_v7_roundtrips_thirty_two_physical_segments() {
         let mut task = Download::demo();
         task.real = true;
         task.id = 302;
-        task.name = "twenty.bin".into();
-        task.destination = std::env::temp_dir().join("fluxodm-v3-twenty.bin").to_string_lossy().into_owned();
-        task.url = "https://example.org/twenty.bin".into();
-        task.connections = 20;
+        task.name = "thirty-two.bin".into();
+        task.destination = std::env::temp_dir().join("fluxodm-v7-thirty-two.bin").to_string_lossy().into_owned();
+        task.url = "https://example.org/thirty-two.bin".into();
+        task.connections = 32;
         task.parts = std::array::from_fn(|i| i as u64 * 1024);
-        task.segment_lengths = [131072; 20];
+        task.segment_lengths = [65536; 32];
         let bytes = write_catalog(&[task]).unwrap();
-        let mut body = bytes[..bytes.len() - 32].to_vec();
-        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
-        for _ in 0..5 { legacy.string().unwrap(); }
-        body.truncate(legacy.offset);
-        body[8..12].copy_from_slice(&3u32.to_le_bytes());
-        let digest = ring::digest::digest(&ring::digest::SHA256, &body);
-        body.extend_from_slice(digest.as_ref());
-        let recovered = read_catalog(&body).unwrap();
-        assert_eq!(recovered[0].connections, 20);
-        assert_eq!(recovered[0].parts[19], 19 * 1024);
-        assert_eq!(recovered[0].segment_lengths[19], 131072);
+        let recovered = read_catalog(&bytes).unwrap();
+        assert_eq!(recovered[0].connections, 32);
+        assert_eq!(recovered[0].parts[31], 31 * 1024);
+        assert_eq!(recovered[0].segment_lengths[31], 65536);
+    }
+    #[test]
+    fn catalogs_v1_through_v6_load_and_normalize_legacy_connection_counts() {
+        let mut task = Download::demo();
+        task.real = true;
+        task.id = 303;
+        task.name = "legacy-versions.bin".into();
+        task.destination = std::env::temp_dir().join("fluxodm-legacy-versions.bin").to_string_lossy().into_owned();
+        task.url = "https://example.org/legacy-versions.bin".into();
+        task.connections = 16;
+        task.parts = [0; 32];
+        task.segment_lengths = [0; 32];
+        task.parts[7] = 123;
+        task.segment_lengths[7] = 456;
+        let current = write_catalog(&[task]).unwrap();
+        for version in 1..=6 {
+            let slots = if version >= 3 { 20 } else { 8 };
+            let legacy = legacy_catalog(&current, version, slots, 20);
+            let loaded = read_catalog(&legacy).unwrap();
+            assert_eq!(loaded[0].connections, if version == 1 { 8 } else { 16 }, "catalog v{version}");
+            assert_eq!(loaded[0].parts[7], 123, "catalog v{version}");
+            assert_eq!(loaded[0].segment_lengths[7], 456, "catalog v{version}");
+            assert!(loaded[0].parts[slots..].iter().all(|&value| value == 0));
+        }
     }
     #[test]
     fn catalog_roundtrip_and_corruption_rejected() {
@@ -617,8 +651,8 @@ mod persistence_catalog_tests {
             .to_string_lossy()
             .into_owned();
         d.status = Status::Paused;
-        d.parts = { let mut slots = [0u64; 20]; slots[0] = 100; slots };
-        d.segment_lengths = { let mut slots = [0u64; 20]; slots[0] = 200; slots };
+        d.parts = { let mut slots = [0u64; 32]; slots[0] = 100; slots };
+        d.segment_lengths = { let mut slots = [0u64; 32]; slots[0] = 200; slots };
         let bytes = write_catalog(&[d]).unwrap();
         let decoded = read_catalog(&bytes).unwrap();
         assert_eq!(decoded.len(), 1);
@@ -650,7 +684,7 @@ mod persistence_catalog_tests {
         assert_eq!(first[0].status, Status::Queued);
         d.status = Status::Paused;
         d.total = 8;
-        d.parts = { let mut slots = [0u64; 20]; slots[0] = 4; slots };
+        d.parts = { let mut slots = [0u64; 32]; slots[0] = 4; slots };
         write_catalog_file(&dir, &[d]).unwrap();
         let second = read_catalog_file(&dir).unwrap();
         assert_eq!(second.len(), 1);

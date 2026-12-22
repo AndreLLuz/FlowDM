@@ -3,7 +3,7 @@
 O Flow Download Manager (FlowDM) é um gerenciador de downloads experimental, desenvolvido em Rust com interface nativa para Windows 10 e 11. Ele combina downloads HTTP/HTTPS, filas programadas, histórico local e suporte experimental a Torrent e Magnet.
 
 ## O que o programa oferece
-- Downloads HTTP e HTTPS, com 1 a 20 conexões reais por arquivo configuráveis (8 por padrão), quando servidor e tamanho do arquivo permitem.
+- Downloads HTTP e HTTPS, com opções de 1, 2, 4, 8, 16 ou 32 conexões por arquivo (8 por padrão), quando servidor e tamanho permitem.
 - Pausa e retomada segura de arquivos elegíveis, com verificação dos dados recebidos.
 - Categorias, pastas de destino, filas, prioridades e horários de início e parada.
 - Tarefas Torrent/Magnet independentes das filas HTTP.
@@ -76,10 +76,10 @@ HTTPS criptografa a transferência e usa a validação de certificados TLS do Wi
 Selecione uma fila e uma categoria. Baixar agora inicia a tarefa; Baixar mais tarde a coloca na fila escolhida. Se o servidor exigir autenticação, cookies ou redirecionamentos não suportados, a transferência poderá não ser aceita nesta versão experimental.
 
 @@6|2|Conexões e segmentos
-## Até 20 conexões
+## Até 32 conexões
 Quando o servidor anuncia tamanho conhecido, aceita requisições Range e fornece um ETag forte, o FlowDM pode dividir o arquivo em segmentos paralelos. O progresso de cada conexão aparece na janela de detalhes.
 
-Nas configurações avançadas é possível escolher qualquer número de 1 a 20 conexões para novos downloads (padrão: 8). A quantidade efetiva pode ser menor, inclusive 1, conforme tamanho do arquivo e suporte do servidor a Range, Content-Range e ETag forte. A janela de detalhes mostra somente as conexões realmente usadas.
+Nas configurações avançadas ou ao adicionar um download, escolha 1, 2, 4, 8, 16 ou 32 como máximo (padrão: 8). O FlowDM usa menos quando o arquivo é pequeno ou o servidor não confirma Range, Content-Range e ETag forte com segurança; pode usar uma conexão. As 32 linhas ficam visíveis e as não usadas permanecem vazias.
 
 ## Integridade dos dados
 Antes de publicar um download concluído, o mecanismo verifica as partes recebidas. Não modifique manualmente arquivos .part ou .fluxresume enquanto uma tarefa estiver ativa ou pausada.
@@ -105,6 +105,7 @@ O painel esquerdo permite filtrar a lista; os arquivos não são movidos fisicam
 @@9|-1|Configurações
 ## Opções
 O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrão de conexões, avisos de conclusão, tema e lembrança da pasta de destino.
+Em Opções → Conexão → Exceções, escolha o esquema HTTP ou HTTPS e um host exato (example.com), *.example.com para subdomínios sem incluir o domínio principal, ou * para qualquer host. A porta é opcional: sem porta, vale para todas as portas; com porta, somente para a porta efetiva indicada. Regras específicas prevalecem sobre padrões e empates usam o menor limite. A exceção vale apenas para downloads novos; tarefas existentes e redirecionamentos mantêm o limite escolhido na criação. FTP, RTMP e MMS ainda não afetam o motor HTTP/HTTPS.
 
 O menu Visualizar concentra escolhas de aparência, idioma, fonte, colunas e apresentação. Apenas Português (Brasil) e Inglês estão atualmente liberados integralmente para seleção no catálogo experimental.
 
@@ -201,8 +202,8 @@ Não. É um programa independente, experimental, inspirado em algumas conveniên
 ## Apagar da lista exclui o arquivo?
 Não. Os comandos de exclusão removem o registro da lista, mas preservam os arquivos no disco.
 
-## Posso escolher de 1 a 20 conexões?
-Sim. Em Opções avançadas defina o padrão ou, no novo download, escolha uma quantidade específica de 1 a 20. O valor padrão é 8. Servidores sem suporte seguro a Range/ETag e arquivos pequenos podem utilizar menos conexões, às vezes somente uma.
+## Posso escolher até 32 conexões?
+Sim. Em Opções avançadas defina o máximo padrão ou escolha um máximo para um novo download: 1, 2, 4, 8, 16 ou 32. O padrão é 8. Servidores sem suporte seguro a Range/ETag e arquivos pequenos podem utilizar menos conexões, às vezes somente uma.
 
 ## HTTP é tão seguro quanto HTTPS?
 Não. HTTP não criptografa o tráfego; prefira HTTPS. O FlowDM usa a validação TLS normal do Windows nos downloads HTTPS, sem desabilitar certificados. Isso não substitui a verificação de arquivos suspeitos.

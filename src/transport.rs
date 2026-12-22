@@ -14,6 +14,20 @@ use std::{
     time::{Duration, Instant},
 };
 type Handle = *mut c_void;
+pub const HTTP_CONNECTION_CHOICES: [u8; 6] = [1, 2, 4, 8, 16, 32];
+pub fn normalize_http_connection_choice(value: u8) -> Option<u8> {
+    if HTTP_CONNECTION_CHOICES.contains(&value) {
+        return Some(value);
+    }
+    if (1..=20).contains(&value) {
+        return HTTP_CONNECTION_CHOICES
+            .iter()
+            .copied()
+            .filter(|&choice| choice <= value)
+            .max();
+    }
+    None
+}
 #[repr(C)]
 struct UrlComponents {
     size: u32,
@@ -759,7 +773,7 @@ fn run_transfer_into_with_probe(
 /// Split a known-length download into balanced, disjoint inclusive byte ranges.
 /// Unknown-length downloads must use the original streaming transport.
 pub fn plan_segments(total: u64, requested: usize) -> io::Result<Vec<(u64, u64)>> {
-    if total == 0 || !(1..=20).contains(&requested) {
+    if total == 0 || !(1..=32).contains(&requested) {
         return Err(invalid("Quantidade de conexoes ou tamanho invalido."));
     }
     let count = requested.min(usize::try_from(total).unwrap_or(usize::MAX));
@@ -1111,7 +1125,7 @@ mod tests {
     #[test]
     fn segment_planner_covers_all_bytes_without_overlap() {
         for total in [1, 2, 3, 7, 20, 21, 1_048_577, u64::MAX] {
-            for count in 1..=20 {
+            for count in 1..=32 {
                 let ranges = plan_segments(total, count).unwrap();
                 assert_eq!(ranges.len(), (count as u64).min(total) as usize);
                 assert_eq!(ranges.first().unwrap().0, 0);
@@ -1126,7 +1140,7 @@ mod tests {
         }
         assert!(plan_segments(0, 8).is_err());
         assert!(plan_segments(42, 0).is_err());
-        assert!(plan_segments(42, 21).is_err());
+        assert!(plan_segments(42, 33).is_err());
     }
     #[test]
     fn saves_exact_body_and_reports_progress() {

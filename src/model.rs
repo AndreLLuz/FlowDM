@@ -31,11 +31,11 @@ pub struct Download {
     pub http_username: String,
     pub http_password: Option<String>,
     pub total: u64,
-    pub parts: [u64; 20],
-    pub segment_lengths: [u64; 20],
+    pub parts: [u64; 32],
+    pub segment_lengths: [u64; 32],
     pub status: Status,
     pub limit: Option<u64>,
-    /// Requested HTTP connections for a new transfer (1 to 20). Stored in catalog v2.
+    /// Requested HTTP connection cap for a new transfer (1, 2, 4, 8, 16 or 32).
     pub connections: u8,
 }
 impl Download {
@@ -74,7 +74,7 @@ impl Download {
                     0
                 }
             }),
-            segment_lengths: [0; 20],
+            segment_lengths: [0; 32],
             status: Status::Paused,
             limit: None,
             connections: 8,
@@ -91,6 +91,16 @@ impl Download {
     }
     pub fn downloaded(&self) -> u64 {
         self.parts.iter().sum()
+    }
+    pub fn connection_row_used(&self, index: usize) -> bool {
+        if index >= 32 {
+            return false;
+        }
+        if self.real {
+            index < self.segment_lengths.iter().filter(|&&length| length > 0).count().max(1)
+        } else {
+            index < 8
+        }
     }
     pub fn fraction(&self) -> f64 {
         if self.total == 0 {
@@ -169,6 +179,30 @@ impl Download {
             Status::Complete => Status::Complete,
             Status::Stopping | Status::Error => self.status,
         }
+    }
+}
+
+#[cfg(test)]
+mod connection_row_tests {
+    use super::*;
+
+    #[test]
+    fn all_thirty_two_active_segment_rows_are_used() {
+        let mut download = Download::demo();
+        download.real = true;
+        download.segment_lengths = [65_536; 32];
+        assert!((0..32).all(|index| download.connection_row_used(index)));
+        assert!(!download.connection_row_used(32));
+    }
+
+    #[test]
+    fn fallback_keeps_one_used_row_and_remaining_rows_blank() {
+        let mut download = Download::demo();
+        download.real = true;
+        download.segment_lengths = [0; 32];
+        download.parts = [0; 32];
+        assert!(download.connection_row_used(0));
+        assert!((1..32).all(|index| !download.connection_row_used(index)));
     }
 }
 pub fn decimal(v: f64, digits: usize) -> String {

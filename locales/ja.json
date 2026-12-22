@@ -268,7 +268,7 @@
   "Baixar mais tarde": "後でダウンロードする",
   "Iniciar download": "ダウンロードの開始",
   "Preencha URL e destino absoluto para baixar o arquivo.": "URL とファイルをダウンロードする絶対宛先を入力します。",
-  "Escolha entre 1 e 20 conexões HTTP.": "1 ～ 20 の HTTP 接続を選択します。",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "1, 2, 4, 8, 16, 32 の HTTP 接続を選択します。",
   "Download completo": "ダウンロード完了",
   "Download completo — DEMONSTRAÇÃO": "ダウンロード完了 — デモ",
   "Endereço:": "住所：",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "空いている宛先名が見つかりません。",
   "Confirmar exclusão — FlowDM": "削除の確認 — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "キャンセルが要求されました。停止するまで待ってから取り外してください。部分的なファイルは保存されます。",
-  "Escolha de 1 a 20 conexões.": "1 ～ 20 の接続を選択します。",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "1, 2, 4, 8, 16, 32 の接続を選択します。",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "設定ファイルが壊れています。それは保存されています。保存する前に修復してください。",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "設定が保存されました。新しいダウンロードでは、選択した接続数が使用されます。",
   "FlowDM — histórico inválido": "FlowDM — 無効な履歴",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - 設定"
 }

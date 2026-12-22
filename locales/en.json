@@ -276,7 +276,7 @@
   "Baixar mais tarde": "Download later",
   "Iniciar download": "Start Download",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Fill in URL and absolute destination to download the file.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Choose between 1 and 20 HTTP connections.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Choose between 1, 2, 4, 8, 16, 32 HTTP connections.",
   "Download completo": "Download complete",
   "Download completo — DEMONSTRAÇÃO": "Download complete — DEMO",
   "Endereço:": "Address:",
@@ -323,7 +323,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Unable to find a free destination name.",
   "Confirmar exclusão — FlowDM": "Confirm delete — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Cancellation requested. Wait for it to stop before removing. The partial file will be preserved.",
-  "Escolha de 1 a 20 conexões.": "Choose from 1 to 20 connections.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Choose from 1, 2, 4, 8, 16, 32 connections.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "The settings file is damaged. It has been preserved; repair it before saving.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Settings saved. New downloads will use the chosen number of connections.",
   "FlowDM — histórico inválido": "FlowDM — invalid history",
@@ -464,5 +464,6 @@
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
   "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
-  "Arquivo não encontrado ou excluído": "File not found or deleted"
+  "Arquivo não encontrado ou excluído": "File not found or deleted",
+  "Configuração do FlowDM": "FlowDM - settings"
 }

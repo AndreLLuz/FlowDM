@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Descărcați mai târziu",
   "Iniciar download": "Începeți descărcarea",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Completați URL și destinația absolută pentru a descărca fișierul.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Alegeți între 1 și 20 de conexiuni HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Alegeți între 1, 2, 4, 8, 16, 32 de conexiuni HTTP.",
   "Download completo": "Descărcare finalizată",
   "Download completo — DEMONSTRAÇÃO": "Descărcare finalizată — DEMO",
   "Endereço:": "Adresa:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nu se poate găsi un nume de destinație gratuit.",
   "Confirmar exclusão — FlowDM": "Confirmați ștergerea — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Anulare solicitată. Așteptați să se oprească înainte de a o scoate. Fișierul parțial va fi păstrat.",
-  "Escolha de 1 a 20 conexões.": "Alegeți de la 1 la 20 de conexiuni.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Alegeți de la 1, 2, 4, 8, 16, 32 de conexiuni.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Fișierul de setări este deteriorat. S-a păstrat; reparați-l înainte de a salva.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Setările au fost salvate. Descărcările noi vor folosi numărul ales de conexiuni.",
   "FlowDM — histórico inválido": "FlowDM — istoric nevalid",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - setări"
 }

@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Stáhnout později",
   "Iniciar download": "Spustit stahování",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Pro stažení souboru vyplňte URL a absolutní cíl.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Vyberte si mezi 1 a 20 připojeními HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Vyberte si mezi 1, 2, 4, 8, 16, 32 připojeními HTTP.",
   "Download completo": "Stahování dokončeno",
   "Download completo — DEMONSTRAÇÃO": "Stahování dokončeno — DEMO",
   "Endereço:": "Adresa:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nelze najít název bezplatné destinace.",
   "Confirmar exclusão — FlowDM": "Potvrďte odstranění — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Požadováno zrušení. Před odstraněním počkejte, až se zastaví. Částečný soubor bude zachován.",
-  "Escolha de 1 a 20 conexões.": "Vyberte si z 1 až 20 připojení.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Vyberte si z 1, 2, 4, 8, 16, 32 připojení.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Soubor nastavení je poškozen. Zachoval se; před uložením jej opravte.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Nastavení uloženo. Nová stahování použijí zvolený počet připojení.",
   "FlowDM — histórico inválido": "FlowDM – neplatná historie",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM – nastavení"
 }

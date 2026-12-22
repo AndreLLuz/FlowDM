@@ -13,6 +13,7 @@ mod http_metadata;
 mod metadata_service;
 mod model;
 mod queues;
+mod server_connections;
 #[cfg(windows)]
 mod server_location;
 mod torrent;

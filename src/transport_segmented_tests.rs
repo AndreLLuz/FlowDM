@@ -15,6 +15,8 @@ mod segmented_tests {
     enum Mode {
         Normal,
         InvalidEtag,
+        IgnoreRange,
+        RejectRange,
     }
     struct Fixture {
         url: String,
@@ -100,6 +102,14 @@ mod segmented_tests {
                 .strip_prefix("range: bytes=")
                 .map(str::to_owned)
         });
+        if matches!(mode, Mode::RejectRange) && range.is_some() {
+            log.lock().unwrap().push((0, body.len() as u64 - 1));
+            let _ = stream.write_all(
+                b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            return;
+        }
+        let range = if matches!(mode, Mode::IgnoreRange) { None } else { range };
         let Some(range) = range else {
             log.lock().unwrap().push((0,body.len() as u64-1));
             let response=format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"fixture-v1\"\r\nConnection: close\r\n\r\n",body.len());
@@ -200,7 +210,7 @@ mod segmented_tests {
     }
     #[test]
     fn configurable_http_connection_counts_download_exact_bytes() {
-        for desired in [1u8, 2, 3, 4, 6, 8, 10, 12, 16, 20] {
+        for desired in [1u8, 2, 4, 8, 16, 32] {
             let expected = body(2_097_152);
             let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
             let dest = destination();
@@ -222,10 +232,134 @@ mod segmented_tests {
         }
     }
     #[test]
+    fn downloads_thirty_two_http_ranges_contiguously_and_reassembles_exact_file() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut most_connections = 0usize;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            32,
+            |_, total, _, lengths| {
+                assert_eq!(total, Some(expected.len() as u64));
+                most_connections = most_connections.max(lengths.iter().filter(|&&n| n > 0).count());
+            },
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(most_connections, 32);
+        assert_eq!(fixture.request_count(), 33); // probe plus 32 data ranges
+        let mut ranges = fixture.requests.lock().unwrap().clone();
+        ranges.retain(|&(start, end)| start != 0 || end != 0);
+        ranges.sort_unstable_by_key(|&(start, _)| start);
+        assert_eq!(ranges.len(), 32);
+        let mut next = 0u64;
+        for (start, end) in ranges {
+            assert_eq!(start, next);
+            assert_eq!(end - start + 1, 65_536);
+            next = end + 1;
+        }
+        assert_eq!(next, expected.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn ignored_range_uses_probe_response_once_and_keeps_single_connection_shape() {
+        let expected = body(524_288);
+        let fixture = Fixture::start(expected.clone(), Mode::IgnoreRange, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut max_used = 0usize;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            32,
+            |_, _, _, lengths| max_used = max_used.max(lengths.iter().filter(|&&n| n > 0).count()),
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(max_used, 1);
+        assert_eq!(fixture.request_count(), 1);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn refused_range_retries_as_single_connection_without_corrupting_file() {
+        let expected = body(524_288);
+        let fixture = Fixture::start(expected.clone(), Mode::RejectRange, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut max_used = 0usize;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            32,
+            |_, _, _, lengths| max_used = max_used.max(lengths.iter().filter(|&&n| n > 0).count()),
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(max_used, 1);
+        assert_eq!(fixture.request_count(), 2); // rejected Range probe plus plain GET
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn thirty_two_connection_cap_reduces_to_file_size_without_tiny_ranges() {
+        let expected = body(10 * 65_536);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut most_connections = 0usize;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            32,
+            |_, total, _, lengths| {
+                assert_eq!(total, Some(expected.len() as u64));
+                most_connections = most_connections.max(lengths.iter().filter(|&&n| n > 0).count());
+            },
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(most_connections, 10);
+        assert_eq!(fixture.request_count(), 11);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn tiny_file_uses_one_connection_without_creating_tiny_segments() {
+        let expected = body(32_768);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let mut most_connections = 0usize;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            32,
+            |_, _, _, lengths| {
+                most_connections = most_connections.max(lengths.iter().filter(|&&n| n > 0).count());
+            },
+        )
+        .unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(most_connections, 1);
+        assert_eq!(fixture.request_count(), 2); // probe then one complete GET
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
     fn invalid_http_connection_count_never_creates_network_requests() {
         let dest = destination();
         let mut state = TransferState::new(&dest).unwrap();
-        for invalid in [0u8, 21, 22, 255] {
+        for invalid in [0u8, 3, 24, 31, 33, 255] {
             assert!(run_transfer_auto_into_with_connections(
                 "http://127.0.0.1:1/unused",&mut state,Arc::new(TransferControl::new()),
                 invalid,|_,_,_,_|{},
@@ -278,7 +412,7 @@ mod segmented_tests {
         cleanup(&dest);
     }
     #[test]
-    fn twenty_segment_transfer_survives_full_state_reopen() {
+    fn sixteen_segment_transfer_survives_full_state_reopen() {
         let expected = body(2_097_152);
         let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
         let dest = destination();
@@ -299,7 +433,7 @@ mod segmented_tests {
             })
         };
         let result =
-            run_transfer_auto_into_with_connections(&fixture.url, &mut original, control, 20, |bytes, _, _, _| {
+            run_transfer_auto_into_with_connections(&fixture.url, &mut original, control, 16, |bytes, _, _, _| {
                 received.store(bytes, Ordering::Release);
             })
             .unwrap();
@@ -311,7 +445,7 @@ mod segmented_tests {
             .snapshot_for_recovery(&fixture.url)
             .unwrap()
             .unwrap();
-        assert_eq!(info.segments.len(), 20);
+        assert_eq!(info.segments.len(), 16);
         save_recovery(&dest, &info).unwrap();
         drop(original);
         let saved = load_recovery(&dest).unwrap();
@@ -322,7 +456,7 @@ mod segmented_tests {
             &fixture.url,
             &mut restored,
             Arc::new(TransferControl::new()),
-            20,
+            16,
             |_, _, _, _| {},
         )
         .unwrap();

@@ -41,7 +41,7 @@ aside.collapsed{display:none}
 <button type="button" class="topic depth0" data-id="17" aria-label="Frequently asked questions">Frequently asked questions</button>
 <button type="button" class="topic depth0" data-id="18" aria-label="Shortcuts and safety">Shortcuts and safety</button></div></aside><main id="content"><article class="page" data-page="0"><h1><span class="marker">▶</span> About FlowDM</h1><p>Flow Download Manager (FlowDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.</p>
 <h2>Features</h2>
-<ul><li>Choose 1 to 20 real HTTP connections per file (8 by default), when allowed by the server and file size.</li><li>Safe pause/resume of eligible downloads with integrity checks.</li><li>Categories, destination folders, priorities, queues and start/stop schedules.</li><li>Experimental Magnet and Torrent tasks, independent of HTTP queues.</li><li>Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.</li></ul>
+<ul><li>Choose a maximum of 1, 2, 4, 8, 16 or 32 HTTP connections per file (8 by default), when allowed by the server and file size.</li><li>Safe pause/resume of eligible downloads with integrity checks.</li><li>Categories, destination folders, priorities, queues and start/stop schedules.</li><li>Experimental Magnet and Torrent tasks, independent of HTTP queues.</li><li>Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.</li></ul>
 <p>FlowDM is not affiliated with Internet Download Manager. The FlowDM 0.1.3 experimental preview is available on GitHub under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Version: 0.1.3.</p>
 <p>Use Help &gt; Check for updates to visit the GitHub releases page and compare versions manually.</p></article>
 <article class="page" data-page="1"><h1><span class="marker">▶</span> Getting started</h1><h2>First HTTP download</h2>
@@ -62,8 +62,9 @@ aside.collapsed{display:none}
 <p>HTTPS encrypts the transfer with TLS certificate validation performed by Windows. HTTP is unencrypted; parties on the network may view or alter the transfer. Prefer trusted HTTPS sources. Even HTTPS does not guarantee malware-free files: keep your antivirus protection enabled.</p>
 <p>Select a category and queue. Download now starts immediately; Download later keeps the task queued. Some authenticated URLs, cookies and redirects are not supported yet.</p></article>
 <article class="page" data-page="6"><h1><span class="marker">▶</span> Connections and segmentation</h1><h2>Parallel connections</h2>
-<p>When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 20 parallel connections. Select any number between 1 and 20 in advanced options or for an individual new download (default: 8).</p>
-<p>Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. The progress dialog displays actual connection activity; requesting 20 does not guarantee 20 connections.</p>
+<p>When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 32 parallel connections. Select a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individual new download (default: 8). The actual count can be lower when the file is too small to split safely.</p>
+<p>Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. All 32 rows remain visible in the progress dialog; unused rows stay blank. Requesting 32 does not guarantee 32 connections.</p>
+<p>In Options → Connection → Exceptions, choose HTTP or HTTPS and an exact host (example.com), *.example.com for subdomains excluding the base domain, or * for any host. The port is optional: without a port, all ports match; with a port, only the specified effective port matches. More specific rules take precedence and ties use the lower limit. Exceptions apply only to new downloads; existing tasks and redirects retain the limit selected at creation. FTP, RTMP and MMS do not yet affect the HTTP/HTTPS engine.</p>
 <p>Never modify .part or .fluxresume files by hand; they are checked for integrity before safe resume and publication.</p></article>
 <article class="page" data-page="7"><h1><span class="marker">▶</span> Pause and resume</h1><p>Select the transfer and press Stop to pause, then Start to resume. Network operations may need time to stop cleanly.</p>
 <p>Normal exit saves the download history. After reopening, select the task and manually resume it. Automatic resume is not the default.</p>
@@ -112,8 +113,8 @@ aside.collapsed{display:none}
 <p>No. It is an independent experimental download manager.</p>
 <h2>Does Delete remove the saved file?</h2>
 <p>No. Deleting a list entry preserves downloaded files on disk.</p>
-<h2>Can I select 1 to 20 connections?</h2>
-<p>Yes. Set your default in advanced options or choose 1 to 20 for an individual new file. Eight is the default. The server and file size may limit actual connections, possibly to just one.</p>
+<h2>Can I select up to 32 connections?</h2>
+<p>Yes. Set a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individual new file. Eight is the default. The server and file size may limit actual connections, possibly to just one.</p>
 <h2>Is HTTP as safe as HTTPS?</h2>
 <p>No. HTTP is unencrypted. Prefer HTTPS, whose TLS certificates are validated by Windows. Transport encryption does not replace scanning suspicious downloaded files.</p>
 <h2>Does Check for updates install software?</h2>

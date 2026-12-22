@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Töltse le később",
   "Iniciar download": "Indítsa el a Letöltést",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Töltse ki a URL mezőt és az abszolút célt a fájl letöltéséhez.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Válasszon 1 és 20 HTTP csatlakozás közül.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Válasszon 1, 2, 4, 8, 16, 32 HTTP csatlakozás közül.",
   "Download completo": "Letöltés kész",
   "Download completo — DEMONSTRAÇÃO": "Letöltés kész — DEMO",
   "Endereço:": "Cím:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Nem található ingyenes úti célnév.",
   "Confirmar exclusão — FlowDM": "Erősítse meg a törlést – FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Lemondás kérve. Az eltávolítás előtt várja meg, amíg leáll. A részleges fájl megmarad.",
-  "Escolha de 1 a 20 conexões.": "Válasszon 1-20 csatlakozási lehetőséget.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Válasszon 1, 2, 4, 8, 16, 32 csatlakozási lehetőséget.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "A beállításfájl sérült. Megőrizték; mentés előtt javítsa meg.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "A beállítások mentve. Az új letöltések a kiválasztott számú kapcsolatokat használják.",
   "FlowDM — histórico inválido": "FlowDM – érvénytelen előzmények",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM – beállítások"
 }

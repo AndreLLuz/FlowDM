@@ -3,7 +3,7 @@
 Flow Download Manager (FlowDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.
 
 ## Features
-- Choose 1 to 20 real HTTP connections per file (8 by default), when allowed by the server and file size.
+- Choose a maximum of 1, 2, 4, 8, 16 or 32 HTTP connections per file (8 by default), when allowed by the server and file size.
 - Safe pause/resume of eligible downloads with integrity checks.
 - Categories, destination folders, priorities, queues and start/stop schedules.
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
@@ -66,9 +66,10 @@ Select a category and queue. Download now starts immediately; Download later kee
 
 @@6|2|Connections and segmentation
 ## Parallel connections
-When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 20 parallel connections. Select any number between 1 and 20 in advanced options or for an individual new download (default: 8).
+When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 32 parallel connections. Select a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individual new download (default: 8). The actual count can be lower when the file is too small to split safely.
 
-Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. The progress dialog displays actual connection activity; requesting 20 does not guarantee 20 connections.
+Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. All 32 rows remain visible in the progress dialog; unused rows stay blank. Requesting 32 does not guarantee 32 connections.
+In Options → Connection → Exceptions, choose HTTP or HTTPS and an exact host (example.com), *.example.com for subdomains excluding the base domain, or * for any host. The port is optional: without a port, all ports match; with a port, only the specified effective port matches. More specific rules take precedence and ties use the lower limit. Exceptions apply only to new downloads; existing tasks and redirects retain the limit selected at creation. FTP, RTMP and MMS do not yet affect the HTTP/HTTPS engine.
 
 Never modify .part or .fluxresume files by hand; they are checked for integrity before safe resume and publication.
 
@@ -172,8 +173,8 @@ No. It is an independent experimental download manager.
 ## Does Delete remove the saved file?
 No. Deleting a list entry preserves downloaded files on disk.
 
-## Can I select 1 to 20 connections?
-Yes. Set your default in advanced options or choose 1 to 20 for an individual new file. Eight is the default. The server and file size may limit actual connections, possibly to just one.
+## Can I select up to 32 connections?
+Yes. Set a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individual new file. Eight is the default. The server and file size may limit actual connections, possibly to just one.
 
 ## Is HTTP as safe as HTTPS?
 No. HTTP is unencrypted. Prefer HTTPS, whose TLS certificates are validated by Windows. Transport encryption does not replace scanning suspicious downloaded files.

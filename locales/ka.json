@@ -268,7 +268,7 @@
   "Baixar mais tarde": "ჩამოტვირთეთ მოგვიანებით",
   "Iniciar download": "დაიწყე ჩამოტვირთვა",
   "Preencha URL e destino absoluto para baixar o arquivo.": "ფაილის ჩამოსატვირთად შეავსეთ URL და აბსოლუტური დანიშნულება.",
-  "Escolha entre 1 e 20 conexões HTTP.": "აირჩიეთ 1 და 20 HTTP კავშირი.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "აირჩიეთ 1, 2, 4, 8, 16, 32 HTTP კავშირი.",
   "Download completo": "ჩამოტვირთვა დასრულდა",
   "Download completo — DEMONSTRAÇÃO": "ჩამოტვირთვა დასრულდა - დემო",
   "Endereço:": "მისამართი:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "უფასო დანიშნულების სახელის პოვნა შეუძლებელია.",
   "Confirmar exclusão — FlowDM": "დაადასტურეთ წაშლა — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "მოითხოვა გაუქმება. დაელოდეთ მის გაჩერებას ამოღებამდე. ნაწილობრივი ფაილი შენახული იქნება.",
-  "Escolha de 1 a 20 conexões.": "აირჩიეთ 1-დან 20-მდე კავშირი.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "აირჩიეთ 1, 2, 4, 8, 16, 32-მდე კავშირი.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "პარამეტრების ფაილი დაზიანებულია. შემონახულია; შეაკეთეთ შენახვამდე.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "პარამეტრები შენახულია. ახალი ჩამოტვირთვები გამოიყენებს კავშირების არჩეულ რაოდენობას.",
   "FlowDM — histórico inválido": "FlowDM — არასწორი ისტორია",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - პარამეტრები"
 }

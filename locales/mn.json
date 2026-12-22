@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Дараа татаж авна уу",
   "Iniciar download": "Татаж эхлэх",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Файлыг татаж авахын тулд URL болон үнэмлэхүй очих газрыг бөглөнө үү.",
-  "Escolha entre 1 e 20 conexões HTTP.": "1-ээс 20 HTTP холболтыг сонгоно уу.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "1, 2, 4, 8, 16, 32 HTTP холболтыг сонгоно уу.",
   "Download completo": "Татаж дууссан",
   "Download completo — DEMONSTRAÇÃO": "Татаж дууссан - DEMO",
   "Endereço:": "Хаяг:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Үнэгүй очих газрын нэрийг олж чадсангүй.",
   "Confirmar exclusão — FlowDM": "Устгахыг баталгаажуулна уу — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Цуцлах хүсэлт гаргасан. Үүнийг арилгахын өмнө зогсохыг хүлээнэ үү. Хэсэгчилсэн файл хадгалагдах болно.",
-  "Escolha de 1 a 20 conexões.": "1-ээс 20 хүртэлх холболтыг сонгоно уу.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "1, 2, 4, 8, 16, 32 хүртэлх холболтыг сонгоно уу.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Тохиргооны файл гэмтсэн байна. Энэ нь хадгалагдан үлдсэн; хадгалахаасаа өмнө засаарай.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Тохиргоог хадгалсан. Шинэ таталтууд нь сонгосон холболтын тоог ашиглана.",
   "FlowDM — histórico inválido": "FlowDM — хүчингүй түүх",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - тохиргоо"
 }

@@ -268,7 +268,7 @@
   "Baixar mais tarde": "Λήψη αργότερα",
   "Iniciar download": "Ξεκινήστε τη λήψη",
   "Preencha URL e destino absoluto para baixar o arquivo.": "Συμπληρώστε URL και απόλυτο προορισμό για να κατεβάσετε το αρχείο.",
-  "Escolha entre 1 e 20 conexões HTTP.": "Επιλέξτε μεταξύ 1 και 20 συνδέσεων HTTP.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões HTTP.": "Επιλέξτε μεταξύ 1, 2, 4, 8, 16, 32 συνδέσεων HTTP.",
   "Download completo": "Η λήψη ολοκληρώθηκε",
   "Download completo — DEMONSTRAÇÃO": "Η λήψη ολοκληρώθηκε — DEMO",
   "Endereço:": "Διεύθυνση:",
@@ -311,7 +311,7 @@
   "Não foi possível encontrar um nome de destino livre.": "Δεν είναι δυνατή η εύρεση ενός δωρεάν ονόματος προορισμού.",
   "Confirmar exclusão — FlowDM": "Επιβεβαίωση διαγραφής — FlowDM",
   "Cancelamento solicitado. Aguarde a parada antes de remover. O arquivo parcial será preservado.": "Ζητήθηκε ακύρωση. Περιμένετε να σταματήσει πριν την αφαιρέσετε. Το μερικό αρχείο θα διατηρηθεί.",
-  "Escolha de 1 a 20 conexões.": "Επιλέξτε από 1 έως 20 συνδέσεις.",
+  "Escolha entre 1, 2, 4, 8, 16 e 32 conexões.": "Επιλέξτε από 1, 2, 4, 8, 16, 32 συνδέσεις.",
   "O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.": "Το αρχείο ρυθμίσεων είναι κατεστραμμένο. Έχει διατηρηθεί. επισκευάστε το πριν το αποθηκεύσετε.",
   "Configuracoes salvas. Novos downloads usarao o numero escolhido de conexoes.": "Οι ρυθμίσεις αποθηκεύτηκαν. Οι νέες λήψεις θα χρησιμοποιούν τον επιλεγμένο αριθμό συνδέσεων.",
   "FlowDM — histórico inválido": "FlowDM — μη έγκυρο ιστορικό",
@@ -464,5 +464,6 @@
   "Referência HTTP e autenticação por arquivo ainda indisponíveis.": "HTTP referrer and per-file authentication are not available yet.",
   "Última tentativa:": "Last attempt:",
   "Resultado:": "Result:",
-  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download."
+  "Endereço ou destino inválido, ocupado ou protegido pelo download.": "The address or destination is invalid, in use, or protected by the download.",
+  "Configuração do FlowDM": "FlowDM - ρυθμίσεις"
 }
