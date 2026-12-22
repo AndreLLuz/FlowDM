@@ -237,7 +237,7 @@ fn decode_descriptor(data: &[u8], destination: &Path) -> io::Result<RecoveryDesc
 impl TransferState {
     pub fn snapshot_for_recovery(&mut self, url: &str) -> io::Result<Option<RecoveryDescriptor>> {
         if self.file.is_none()
-            || self.bytes == 0
+            || (self.bytes == 0 && self.segments.is_none())
             || self.validator.is_none()
             || self.total.is_none()
         {

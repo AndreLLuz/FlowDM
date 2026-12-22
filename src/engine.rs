@@ -1,6 +1,6 @@
 //! UI independent worker wrapper for a single transport transfer.
 use crate::transport::{
-    run_transfer_auto_into_with_connections, HttpRequestOptions, TransferControl, TransferOutcome, TransferState,
+    run_transfer_attempt, transient_network_error, HttpRequestOptions, TransferControl, TransferOutcome, TransferState,
 };
 use std::{
     io,
@@ -10,7 +10,9 @@ use std::{
         Arc,
     },
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
+const RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
 
 #[derive(Debug)]
 pub enum Event {
@@ -63,11 +65,14 @@ impl Worker {
         Self::from_state(url, state, connections, options, rate)
     }
     fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
+        Self::from_state_with_delays(url, state, connections, options, rate, RETRY_DELAYS)
+    }
+    fn from_state_with_delays(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), delays: [Duration; 3]) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = Arc::new(TransferControl::with_request_options(options));
         control.set_rate_limit_ratio(rate.0, rate.1);
         let worker_control = Arc::clone(&control);
-        let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections));
+        let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections, delays));
         Self {
             events: rx,
             control,
@@ -88,25 +93,53 @@ fn run_worker(
     control: Arc<TransferControl>,
     tx: Sender<Event>,
     connections: u8,
+    delays: [Duration; 3],
 ) {
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-    let mut result = run_transfer_auto_into_with_connections(
-        &url,
-        &mut state,
-        control,
-        connections,
-        |bytes, total, segments, segment_lengths| {
-            if last.elapsed() >= std::time::Duration::from_millis(100) {
-                let _ = tx.send(Event::Snapshot {
-                    bytes,
-                    total,
-                    segments,
-                    segment_lengths,
-                });
-                last = std::time::Instant::now();
-            }
-        },
-    );
+    let mut retries = 0;
+    let mut result = loop {
+        let result = run_transfer_attempt(
+            &url,
+            &mut state,
+            control.clone(),
+            connections,
+            retries > 0,
+            |bytes, total, segments, segment_lengths| {
+                if last.elapsed() >= std::time::Duration::from_millis(100) {
+                    let _ = tx.send(Event::Snapshot {
+                        bytes,
+                        total,
+                        segments,
+                        segment_lengths,
+                    });
+                    last = std::time::Instant::now();
+                }
+            },
+        );
+        let Err(error) = result else { break result; };
+        if !transient_network_error(&error) { break Err(error); }
+        if let Some(outcome) = control.stopped() {
+            break state.sync_partial().map(|_| outcome);
+        }
+        if !state.can_retry_network() { break Err(error); }
+        if retries == delays.len() {
+            break Err(io::Error::other(format!("Tentativas automáticas esgotadas; é possível iniciar novamente. {error}")));
+        }
+        if let Err(error) = state.sync_partial() { break Err(error); }
+        let deadline = Instant::now() + delays[retries];
+        #[cfg(test)]
+        control.retry_waiting.store(true, std::sync::atomic::Ordering::Release);
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            if control.stopped().is_some() { break; }
+            thread::sleep(remaining.min(Duration::from_millis(20)));
+        }
+        #[cfg(test)]
+        control.retry_waiting.store(false, std::sync::atomic::Ordering::Release);
+        if let Some(outcome) = control.stopped() {
+            break Ok(outcome);
+        }
+        retries += 1;
+    };
     if matches!(result, Ok(TransferOutcome::Cancelled)) {
         let (segments, segment_lengths) = state.segment_snapshot();
         let _ = tx.send(Event::Snapshot {
@@ -131,6 +164,7 @@ mod tests {
         net::TcpListener,
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
+    include!("engine_network_tests.rs");
 
     fn finish(worker: &mut Worker) -> (io::Result<TransferOutcome>, TransferState) {
         loop {

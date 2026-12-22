@@ -261,13 +261,23 @@ pub fn run_transfer_auto_into_with_connections(
     state: &mut TransferState,
     control: Arc<TransferControl>,
     requested: u8,
+    progress: impl FnMut(u64, Option<u64>, [u64; 32], [u64; 32]),
+) -> io::Result<TransferOutcome> {
+    run_transfer_attempt(url, state, control, requested, false, progress)
+}
+pub(crate) fn run_transfer_attempt(
+    url: &str,
+    state: &mut TransferState,
+    control: Arc<TransferControl>,
+    requested: u8,
+    retry: bool,
     mut progress: impl FnMut(u64, Option<u64>, [u64; 32], [u64; 32]),
 ) -> io::Result<TransferOutcome> {
     if !HTTP_CONNECTION_CHOICES.contains(&requested) {
         return Err(invalid("Número de conexões deve ser 1, 2, 4, 8, 16 ou 32."));
     }
     let mut verified_range = None;
-    if state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
+    if !retry && state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
         let probe = match probe_segments(url, &control.request_options) {
             Ok(result) => result,
             Err(_) if requested == 1 => ProbeResult::RetryUnsegmented(None),
@@ -311,7 +321,7 @@ pub fn run_transfer_auto_into_with_connections(
         }
     }
     if state.segments.is_none() {
-        return run_transfer_into_with_probe(url, state, control, verified_range, |bytes, total| {
+        return run_transfer_into_with_probe(url, state, control, verified_range, retry, |bytes, total| {
             let mut amounts = [0u64; 32];
             let mut lengths = [0u64; 32];
             amounts[0] = bytes;
@@ -380,7 +390,9 @@ pub fn run_transfer_auto_into_with_connections(
                     finished += 1;
                     if let Err(e) = result {
                         range_validation_failed |= e.kind() == io::ErrorKind::InvalidInput;
-                        if error.is_none() {
+                        // A fatal response or disk error must not be hidden by a concurrent
+                        // transient failure, otherwise the whole session could be retried.
+                        if error.as_ref().is_none_or(|previous| transient_network_error(previous) && !transient_network_error(&e)) {
                             error = Some(e);
                         }
                     }

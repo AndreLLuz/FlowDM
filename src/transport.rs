@@ -125,6 +125,11 @@ fn check(ok: i32) -> io::Result<()> {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
+// Only transport failures are retryable; HTTP/validator and filesystem errors are not.
+pub(crate) fn transient_network_error(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::UnexpectedEof
+        || matches!(error.raw_os_error(), Some(12002 | 12029 | 12030))
+}
 unsafe fn component(p: *mut u16, n: u32) -> String {
     if n == 0 {
         String::new()
@@ -448,6 +453,16 @@ pub struct TransferState {
     file: Option<File>,
 }
 impl TransferState {
+    pub(crate) fn can_retry_network(&self) -> bool {
+        self.file.is_some()
+            && self.total.is_some_and(|total| total > 0 && self.bytes <= total)
+            && strong_etag(self.validator.clone()).is_some()
+    }
+
+    pub(crate) fn sync_partial(&self) -> io::Result<()> {
+        if let Some(file) = &self.file { file.sync_all()?; }
+        Ok(())
+    }
     pub fn discard_partial(&mut self) -> io::Result<()> {
         // Never delete the final destination. A completed transfer has no owned partial.
         if self.file.is_none() {
@@ -614,6 +629,8 @@ mod speed_pacing_tests {
 
 #[derive(Default)]
 pub struct TransferControl {
+    #[cfg(test)]
+    pub(crate) retry_waiting: AtomicBool,
     request_options: HttpRequestOptions,
     resume_capability: AtomicU8,
     paused: AtomicBool,
@@ -675,7 +692,7 @@ impl TransferControl {
             std::thread::sleep(wait.min(Duration::from_millis(20)));
         }
     }
-    fn stopped(&self) -> Option<TransferOutcome> {
+    pub(crate) fn stopped(&self) -> Option<TransferOutcome> {
         if self.cancelled.load(Ordering::Acquire) {
             Some(TransferOutcome::Cancelled)
         } else if self.paused.load(Ordering::Acquire) {
@@ -709,13 +726,14 @@ pub fn run_transfer_into(
     control: Arc<TransferControl>,
     progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<TransferOutcome> {
-    run_transfer_into_with_probe(url, state, control, None, progress)
+    run_transfer_into_with_probe(url, state, control, None, false, progress)
 }
 fn run_transfer_into_with_probe(
     url: &str,
     state: &mut TransferState,
     control: Arc<TransferControl>,
     verified_range: Option<(u64, String)>,
+    retry: bool,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<TransferOutcome> {
     if let Some(outcome) = control.stopped() {
@@ -738,11 +756,12 @@ fn run_transfer_into_with_probe(
         let _ = fs::remove_file(&state.part);
         return Ok(TransferOutcome::Completed);
     }
-    if state.bytes > 0 && (state.validator.is_none() || state.total.is_none_or(|n| state.bytes > n))
+    let resuming = retry || state.bytes > 0;
+    if resuming && (state.validator.is_none() || state.total.is_none_or(|n| state.bytes > n))
     {
         return Err(invalid("Estado não retomável."));
     }
-    let headers = if state.bytes > 0 {
+    let headers = if resuming {
         format!(
             "Accept-Encoding: identity\r\nRange: bytes={}-\r\nIf-Range: {}\r\n",
             state.bytes,
@@ -751,7 +770,7 @@ fn run_transfer_into_with_probe(
     } else {
         "Accept-Encoding: identity\r\n".to_owned()
     };
-    let response = match open_get(url, &headers, state.bytes == 0, &control.request_options, || {
+    let response = match open_get(url, &headers, !resuming, &control.request_options, || {
         control.stopped().is_some()
     }) {
         Ok(response) => response,
@@ -767,7 +786,7 @@ fn run_transfer_into_with_probe(
     unsafe {
         let raw_etag = header(request.0, "ETag")?;
         let response_etag = strong_etag(raw_etag.clone());
-        if state.bytes > 0 {
+        if resuming {
             if status != 206 {
                 control.set_resume_capability(Some(false));
                 return Err(io::Error::other(
@@ -801,7 +820,7 @@ fn run_transfer_into_with_probe(
                 "Resposta HTTP {status}; arquivo não salvo."
             )));
         }
-        if state.bytes == 0 {
+        if !resuming {
             state.total = content_length(request.0)?;
             state.validator = if response.redirected {
                 None
@@ -810,11 +829,11 @@ fn run_transfer_into_with_probe(
             };
         }
         let response_len = content_length(request.0)?;
-        if state.bytes > 0 && !identity_encoding(request.0)? {
+        if resuming && !identity_encoding(request.0)? {
             control.set_resume_capability(Some(false));
             return Err(invalid("Codificação incompatível com a retomada."));
         }
-        if state.bytes > 0 && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
+        if resuming && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
         {
             control.set_resume_capability(Some(false));
             return Err(invalid("Content-Length incompatível com a retomada."));

@@ -10,7 +10,7 @@
 | 04 | Verificar se pausa e retomada preservam corretamente os dados recebidos | ✅ Concluído |
 | 05 | Verificar a retomada depois de fechar e reabrir o FlowDM | ✅ Concluído |
 | 06 | Tratar respostas do servidor que mudam ou invalidam uma retomada | ✅ Concluído |
-| 07 | Revisar a estabilidade diante de interrupções de rede e falhas durante a transferência | 🔴 Pendente |
+| 07 | Revisar a estabilidade diante de interrupções de rede e falhas durante a transferência | ✅ Concluído |
 | 08 | Conferir se velocidade, progresso e tempo restante refletem corretamente o estado do download | 🔴 Pendente |
 | 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | 🔴 Pendente |
 | 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | 🔴 Pendente |
@@ -24,6 +24,7 @@
 
 **Evidências e limitações do item 05:** testes automatizados passaram para reabertura de fluxo único, 32 segmentos, catálogo legado com 20 segmentos, estados, corrupção/ausência de arquivos, divergências de tamanho, conteúdo e mtime, além das regressões de catálogo, fila e configurações. O `.part` vazio sem `.fluxresume` agora reabre preservado como tarefa pausada retomável; um parcial não vazio sem descritor continua recusado e preservado. Teste manual aprovado: fechar pela bandeja durante o download da ISO, reabrir com a tarefa preservada em 1,92% e retomar do ponto salvo até 2,27%. Limitações: sem automação da janela Win32, sem simulação de encerramento forçado no meio da gravação e senha HTTP não salva no catálogo.
 **Evidências e limitações do item 06:** matriz determinística com servidor HTTP local cobriu respostas 200/416, Content-Range ausente/malformado/divergente, ETag ausente/fraco/diferente, Content-Length ausente/incompatível, codificações, corpos curtos/longos, erros HTTP 401/403/404/410/429/500 e HTML com 200. A retomada única aceitando 206 sem ETag foi reproduzida e corrigida: agora ETag ausente, fraco ou diferente é recusado antes da gravação, preservando `.part` e `.fluxresume`, sem publicar destino nem reiniciar automaticamente. Testes focados de retomada, segmentação, persistência e publicação aprovados (57 testes). Limites: `Content-Type` não é validado sozinho, então 206 com os demais campos exatos pode ser aceito apesar do tipo rotulado incorretamente; erros HTTP preservam o parcial sem retry ou reinício automático; recuperação de rede fica para o item 07.
+**Evidências e limitações do item 07:** retry limitado para falha transitória de rede, pausa e cancelamento vencendo erro de rede, descritor segmentado de zero bytes preservado, 92 testes aprovados. Teste manual de rede real fica para a regressão do item 10.
 
 ## Sequência de trabalho e publicação
 
