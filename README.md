@@ -1,16 +1,19 @@
 <div align="center">
 
-# Flow Download Manager (FlowDM)
-**Gerenciador de downloads experimental para Windows 10 e 11 (x64), feito em Rust + Win32.**
+# FlowDM — gerenciador de downloads
 
-Downloads HTTP/HTTPS, Magnet/Torrent e gerenciamento de filas com agendamento.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão 0.1.3 usa a marca FlowDM e está disponível como prévia experimental. A migração por cima da 0.1.2 ainda não foi validada.
+
+**Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
+
+O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agendamento e Torrent/Magnet.
 
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/vers%C3%A3o%200.1.2-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.3-39%20idiomas-7556D8)
 
-[Baixar FluxoDM 0.1.2](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.2) · [Código-fonte](https://github.com/AndreLLuz/FlowDM) · [Relatar um problema](https://github.com/AndreLLuz/FlowDM/issues)
+[Baixar FlowDM 0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3) · [Código da 0.1.3](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.3) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
 
 </div>
 
@@ -41,36 +44,29 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## FluxoDM 0.1.2 — versão experimental disponível
+## Versão 0.1.2 — disponível para download (experimental)
 
-A versão **0.1.2** foi publicada como lançamento experimental (pre-release) no GitHub. Ela traz integração com **Brave** via extensão Manifest V3 e Native Messaging, captura de downloads com confirmação no FlowDM e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam fora da validação ponta a ponta desta versão.
+A versão pública atual é o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
-O Release v0.1.2 disponibiliza o instalador Windows x64, o ZIP portátil e o arquivo SHA256SUMS.txt. Acesse [Downloads da versão 0.1.2](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.2). A validação desta rodada foi realizada em Windows 11; Windows 10, outros computadores e múltiplos monitores não foram testados. A versão permanece experimental e sem assinatura digital. Não desative o Microsoft Defender ou o SmartScreen para executá-la. O suporte oficial segue limitado ao escopo efetivamente verificado.
+A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
 
-**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote quando ele estiver disponível. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
+**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
 
-## Planejamento da versão 0.1.3
+## Versão 0.1.3 — prévia experimental
 
-A **0.1.3 ainda não foi implementada**. O cronograma abaixo reúne ajustes planejados, sujeitos a testes e revisão antes de qualquer lançamento.
+A prévia experimental FlowDM 0.1.3 traz marca atualizada na interface, instalador, atalhos, extensão e ajuda; novas opções de fila e contexto; controles de pausa/cancelamento; recuperação de downloads; informações de servidor; e melhorias na janela de progresso. O instalador mantém o caminho por usuário em `%LOCALAPPDATA%\Programs\FluxoDM` e inclui o runtime oficial do Visual C++ quando necessário.
 
-| Área | Ajustes planejados |
-|---|---|
-| Informações do servidor | Identificar a localização do servidor; mostrar bandeira e nome do país. |
-| Janela principal e bandeja | Remover texto técnico do rodapé sem perder a faixa cinza inferior; criar botão para minimizar à bandeja, ícone indicativo de downloads ativos e restauração de janelas minimizadas. |
-| Categorias e nomes | Adicionar categoria/pasta **Geral**; revisar a classificação de arquivos **ISO**; corrigir nomes provisórios terminados em `.bin`. |
-| Interface | Revisar alinhamentos e dimensões; comparar individualmente as telas com o IDM como referência funcional e visual, mantendo identidade própria. |
-| Continuação e cancelamento | Detectar a capacidade de retomada durante o download; simplificar essa informação; diferenciar **Pausar** de **Cancelar** e adicionar confirmação de cancelamento. |
-| Qualidade da distribuição | Testar novamente a instalação e a desinstalação dos pacotes da próxima versão. |
+Instalação limpa e desinstalação foram verificadas em uma máquina virtual. A atualização por cima da versão 0.1.2 **não foi testada**; faça backup dos dados antes de experimentar. Os testes automatizados locais passaram (217 aprovados, 2 ignorados). Alguns textos novos usam fallback em inglês e ainda precisam de revisão linguística. Consulte as [notas da versão](docs/release-v0.1.3.md) e o [cronograma 0.1.3](docs/CRONOGRAMA-0.1.3.md).
 
-**Estado dos 17 itens:** planejamento da 0.1.3; os ajustes em desenvolvimento ainda não fazem parte de um lançamento publicado.
+O suporte é Windows 10 e 11 (x64). Linux e macOS são planos futuros, sem prazo anunciado. Esta é uma versão experimental, não a versão estável 1.0.
 
 ## Recursos
 
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; de 1 a 20 conexões por arquivo, conforme o servidor permitir.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** na candidata **0.1.2**, o fluxo de instalação e os testes ponta a ponta têm escopo **Brave**. Chrome e Edge não foram validados integralmente nesta versão; as referências às versões anteriores abaixo são históricas.
-- **Idiomas:** o código da 0.1.2 inclui 39 catálogos de interface, com 424 textos verificados automaticamente por catálogo. A revisão linguística humana ainda está pendente.
+- **Extensão para navegador:** na 0.1.3, o instalador pode preparar a integração com o Brave. O carregamento da extensão continua manual; Chrome e Edge não foram validados integralmente nesta versão.
+- **Idiomas:** 39 catálogos têm 465 chaves estruturais; alguns textos novos usam fallback em inglês e a revisão linguística humana continua pendente.
 
 ## Prévia visual da versão 0.1.1
 
@@ -84,7 +80,7 @@ A **0.1.3 ainda não foi implementada**. O cronograma abaixo reúne ajustes plan
 
 ## Código e compilação
 
-A tag v0.1.2 contém o código publicado e o Release experimental inclui o instalador, a versão portátil e os hashes. Consulte [Releases](https://github.com/AndreLLuz/FlowDM/releases) para baixar os pacotes. As notas desta versão estão em docs/release-v0.1.2.md; o HANDOFF.md registra o estado atual do desenvolvimento.
+O código da prévia experimental **0.1.3** está na tag `v0.1.3`. Para baixar o instalador ou a versão portátil prontos, consulte a [release v0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3). As notas da versão estão em `docs/release-v0.1.3.md`; o release anterior está em `docs/release-v0.1.2.md`.
 
 ## Executar
 
@@ -393,7 +389,3 @@ Na **cópia local de desenvolvimento**, o menu Visualizar > Idioma apresenta os 
 - Regenerar: cargo fmt --check; node scripts/check-locales.cjs; cargo test --locked --offline --target-dir target/i18n-work-v011; cargo build --release --locked --offline --target-dir target/i18n-unmirrored-v011; node scripts/build-help-v011.cjs --release-dir target/i18n-unmirrored-v011/release; powershell -NoProfile -File scripts/package-v011.ps1. Pacotes e SHA256SUMS em dist/.
 - Testes finais: 107 aprovados, 2 ignorados, 0 falhas; 39 catálogos e 546 rótulos reais; geometria, menus, sem espelhamento. Instalação/desinstalação isolada: 22 arquivos idênticos ao ZIP; desinstalação limpa. Instalação silenciosa testada, assistente interativo não percorrido nesta rodada.
 - Limitações: versão experimental, sem assinatura digital, loja de extensões ainda pendente, ajuda PT-BR/EN; revisão linguística por falantes nativos e teste em Windows 10 ainda pendentes. Branch de trabalho e tag 0.1.1, mantendo tag 0.1.0 e código main. Publicação autorizada pelo usuário.
-
-## Licença
-
-Este projeto é distribuído sob a [licença MIT](LICENSE).

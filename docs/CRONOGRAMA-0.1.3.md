@@ -29,6 +29,6 @@
 - O item 12 é uma comparação visual e funcional com o IDM, tela por tela. Ele não deve travar as correções funcionais anteriores.
 - O item 18 inclui aplicar a marca FlowDM na interface, instalador, atalhos, extensão, ajuda, idiomas e pacotes da 0.1.3, preservando identificadores internos necessários para compatibilidade e os dados de quem já usa a 0.1.2.
 - O item 17 foi validado por André na VM, com instalação e desinstalação concluídas. O item 18 ainda inclui testar a atualização real sobre uma instalação 0.1.2 e conferir histórico, filas, configurações, torrents e navegador.
-- A versão pública continua sendo FluxoDM 0.1.2. FlowDM só será anunciado como versão disponível quando a 0.1.3 estiver pronta, testada e publicada.
+- A 0.1.3 será publicada como prévia experimental a pedido do mantenedor. A 0.1.2 continua identificada como a versão anterior; a versão estável 1.0 ainda não está disponível.
 
-- Item 18: revisão de marca e compatibilidade automatizada concluídas (217 testes aprovados, 2 ignorados, nenhuma falha). Os catálogos têm 465 chaves compatíveis; textos novos de alguns idiomas usam inglês como fallback e ainda precisam de revisão linguística.
+- Item 18: marca FlowDM aplicada, revisão automatizada concluída (217 testes aprovados, 2 ignorados, nenhuma falha) e prévia experimental preparada para publicação. A atualização real por cima da 0.1.2 não foi testada porque a VM foi removida; por isso o item permanece em andamento. Os catálogos têm 465 chaves compatíveis; alguns textos novos usam inglês como fallback e precisam de revisão linguística.
