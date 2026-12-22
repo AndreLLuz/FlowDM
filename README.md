@@ -44,9 +44,9 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.2 — disponível para download (experimental)
+## Versão 0.1.2 — histórico (experimental)
 
-A versão pública atual é o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+A versão anterior foi o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 ainda disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). A prévia experimental atual é o **FlowDM 0.1.3**. O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
 A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
 
