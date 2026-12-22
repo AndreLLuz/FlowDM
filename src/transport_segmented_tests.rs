@@ -11,13 +11,17 @@ mod segmented_tests {
         thread::{self, JoinHandle},
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     enum Mode {
         Normal,
         StreamThenRange,
         InvalidEtag,
         IgnoreRange,
         RejectRange,
+        ResumeMissingEtag,
+        ResumeInvalidEtag,
+        ResumeBadRange,
+        ResumeStatusError,
     }
     struct Fixture {
         url: String,
@@ -140,15 +144,32 @@ mod segmented_tests {
             return;
         }
         log.lock().unwrap().push((start, end));
+        let is_targeted_resume = matches!(mode, Mode::ResumeMissingEtag | Mode::ResumeInvalidEtag | Mode::ResumeBadRange | Mode::ResumeStatusError)
+            && start == 1024;
+        if is_targeted_resume && matches!(mode, Mode::ResumeStatusError) {
+            let _ = stream.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        }
         let etag = if matches!(mode, Mode::InvalidEtag) && (start, end) != (0, 0) {
+            "\"changed\""
+        } else if is_targeted_resume && matches!(mode, Mode::ResumeInvalidEtag) {
             "\"changed\""
         } else {
             "\"fixture-v1\""
         };
         let len = end - start + 1;
+        let content_range = if is_targeted_resume && matches!(mode, Mode::ResumeBadRange) {
+            format!("bytes {}-{end}/{}", start + 1, body.len())
+        } else {
+            format!("bytes {start}-{end}/{}", body.len())
+        };
+        let etag_header = if is_targeted_resume && matches!(mode, Mode::ResumeMissingEtag) {
+            String::new()
+        } else {
+            format!("ETag: {etag}\r\n")
+        };
         let response = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {len}\r\nETag: {etag}\r\nConnection: close\r\n\r\n",
-            body.len()
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: {content_range}\r\nContent-Length: {len}\r\n{etag_header}Connection: close\r\n\r\n",
         );
         if stream.write_all(response.as_bytes()).is_err() {
             return;
@@ -896,5 +917,68 @@ mod segmented_tests {
         assert!(part_path(&dest).exists());
         drop(state); // release the exclusive .part handle before cleanup
         cleanup(&dest);
+    }
+    #[test]
+    fn divergent_single_segment_resume_aborts_without_writing_bad_range() {
+        for mode in [Mode::ResumeMissingEtag, Mode::ResumeInvalidEtag, Mode::ResumeBadRange, Mode::ResumeStatusError] {
+            let expected = body(524_288);
+            let fixture = Fixture::start(expected.clone(), mode, false);
+            let dest = destination();
+            let mut state = TransferState::new(&dest).unwrap();
+            let ranges = plan_segments(expected.len() as u64, 4).unwrap();
+            let mut segments = Vec::new();
+            let mut bytes = 0;
+            {
+                let file = state.file.as_mut().unwrap();
+                file.set_len(expected.len() as u64).unwrap();
+                for (start, end) in ranges {
+                    let received = 1024;
+                    file.seek(SeekFrom::Start(start)).unwrap();
+                    file.write_all(&expected[start as usize..(start + received) as usize]).unwrap();
+                    segments.push(SegmentProgress { start, end, received });
+                    bytes += received;
+                }
+            }
+            state.bytes = bytes;
+            state.total = Some(expected.len() as u64);
+            state.validator = Some("\"fixture-v1\"".into());
+            state.segments = Some(segments);
+            let initial = state.snapshot_for_recovery(&fixture.url).unwrap().unwrap();
+            save_recovery(&dest, &initial).unwrap();
+            let result = run_transfer_auto_into_with_connections(
+                &fixture.url,
+                &mut state,
+                Arc::new(TransferControl::new()),
+                4,
+                |_, _, _, _| {},
+            );
+            assert!(result.is_err(), "{mode:?} must fail");
+            assert_eq!(fixture.request_count(), 4, "all segment workers ended");
+            let (received, _) = state.segment_snapshot();
+            assert_eq!(received[0], 1024, "divergent segment made no progress");
+            assert_eq!(state.bytes, received.iter().sum::<u64>());
+            let refreshed = state.snapshot_for_recovery(&fixture.url).unwrap().unwrap();
+            save_recovery(&dest, &refreshed).unwrap();
+            assert!(!dest.exists());
+            drop(state);
+            let part = fs::read(part_path(&dest)).unwrap();
+            for (index, (start, end)) in plan_segments(expected.len() as u64, 4).unwrap().into_iter().enumerate() {
+                let received_end = start + received[index];
+                assert_eq!(
+                    &part[start as usize..received_end as usize],
+                    &expected[start as usize..received_end as usize],
+                    "segment {index} recorded bytes match .part"
+                );
+                if received_end <= end {
+                    assert_eq!(
+                        &part[received_end as usize..=end as usize],
+                        vec![0; (end + 1 - received_end) as usize],
+                        "segment {index} unrecorded/divergent bytes were not written"
+                    );
+                }
+            }
+            assert_eq!(load_recovery(&dest).unwrap().bytes, received.iter().sum::<u64>());
+            fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+        }
     }
 }

@@ -791,10 +791,10 @@ fn run_transfer_into_with_probe(
             }
             if raw_etag
                 .as_ref()
-                .is_some_and(|v| Some(v) != state.validator.as_ref())
+                .is_none_or(|v| Some(v) != state.validator.as_ref())
             {
                 control.set_resume_capability(Some(false));
-                return Err(invalid("ETag mudou durante a retomada."));
+                return Err(invalid("ETag ausente ou divergente durante a retomada."));
             }
         } else if status != 200 {
             return Err(io::Error::other(format!(
@@ -1346,6 +1346,103 @@ mod tests {
         assert_eq!(fs::read(&part).unwrap(), b"hello");
         fs::remove_file(part).unwrap();
         fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn missing_validator_does_not_change_prefix_or_publish() {
+        let (url, thread) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nConnection: close\r\n\r\nworld");
+        let dest = output();
+        let mut state = resumable(&dest);
+        let part = part_path(&dest);
+        let recovery = state.snapshot_for_recovery(&url).unwrap().unwrap();
+        save_recovery(&dest, &recovery).unwrap();
+        let error = run_transfer_into(
+            &url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            |_, _| {},
+        )
+        .unwrap_err();
+        thread.join().unwrap();
+        assert!(error.to_string().contains("ETag ausente"));
+        assert_eq!(state.bytes, 5);
+        drop(state);
+        assert_eq!(fs::read(&part).unwrap(), b"hello");
+        assert!(resume_path(&dest).exists());
+        assert_eq!(load_recovery(&dest).unwrap().bytes, 5);
+        assert!(!dest.exists());
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn divergent_resume_response_matrix_preserves_partial_and_recovery() {
+        let cases: &[(&str, &'static [u8])] = &[
+            ("status-200", b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nother"),
+            ("status-416", b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("missing-content-range", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("malformed-content-range", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes x-y/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("range-start", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 4-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("range-end", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 5-8/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("range-total-larger", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 6\r\nContent-Range: bytes 5-10/11\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld!"),
+            ("range-total-smaller", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 5-8/9\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("etag-weak", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: W/\"v1\"\r\nConnection: close\r\n\r\nworld"),
+            ("etag-different", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v2\"\r\nConnection: close\r\n\r\nworld"),
+            ("content-length-mismatch", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 6\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld!"),
+            ("gzip", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nContent-Encoding: gzip\r\nConnection: close\r\n\r\nworld"),
+            ("unknown-encoding", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nContent-Encoding: br\r\nConnection: close\r\n\r\nworld"),
+            ("short-body", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nwo"),
+            ("body-longer-than-range", b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld!"),
+            ("status-401", b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("status-403", b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("status-404", b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("status-410", b"HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("status-429", b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("status-500", b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            ("html-200", b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 23\r\nConnection: close\r\n\r\n<html>captcha denied</html>"),
+        ];
+        for (name, response) in cases {
+            let (url, server) = serve_checked(response);
+            let dest = output();
+            let mut state = resumable(&dest);
+            let part = part_path(&dest);
+            let recovery = state.snapshot_for_recovery(&url).unwrap().unwrap();
+            save_recovery(&dest, &recovery).unwrap();
+            let result = run_transfer_into(&url, &mut state, Arc::new(TransferControl::new()), |_, _| {});
+            server.join().unwrap();
+            assert!(result.is_err(), "{name} should be rejected");
+            if *name == "short-body" {
+                let refreshed = state.snapshot_for_recovery(&url).unwrap().unwrap();
+                save_recovery(&dest, &refreshed).unwrap();
+                assert_eq!(state.bytes, 7, "{name}: received prefix count");
+            } else {
+                assert_eq!(state.bytes, 5, "{name}: in-memory byte count");
+            }
+            assert!(!dest.exists(), "{name}: destination published");
+            drop(state);
+            let actual = fs::read(&part).unwrap();
+            let expected_part: &[u8] = if *name == "short-body" { b"hellowo" } else { b"hello" };
+            assert_eq!(actual, expected_part, "{name}: .part bytes");
+            assert_eq!(load_recovery(&dest).unwrap().bytes, actual.len() as u64, "{name}: descriptor");
+            fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+        }
+    }
+    #[test]
+    fn missing_content_length_is_allowed_when_range_body_is_exact() {
+        let (url, server) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
+        let dest = output();
+        let state = resumable(&dest);
+        assert_eq!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap().0, TransferOutcome::Completed);
+        server.join().unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn exact_resume_with_mislabeled_content_type_is_accepted() {
+        let (url, server) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Type: text/html\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
+        let dest = output();
+        let state = resumable(&dest);
+        assert_eq!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap().0, TransferOutcome::Completed);
+        server.join().unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
     #[test]
     fn cancellation_retains_part() {
