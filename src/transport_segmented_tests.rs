@@ -14,6 +14,7 @@ mod segmented_tests {
     #[derive(Clone, Copy)]
     enum Mode {
         Normal,
+        StreamThenRange,
         InvalidEtag,
         IgnoreRange,
         RejectRange,
@@ -109,7 +110,9 @@ mod segmented_tests {
             );
             return;
         }
-        let range = if matches!(mode, Mode::IgnoreRange) { None } else { range };
+        let range = if matches!(mode, Mode::IgnoreRange)
+            || (matches!(mode, Mode::StreamThenRange) && range.as_deref() == Some("0-0"))
+        { None } else { range };
         let Some(range) = range else {
             log.lock().unwrap().push((0,body.len() as u64-1));
             let response=format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"fixture-v1\"\r\nConnection: close\r\n\r\n",body.len());
@@ -127,7 +130,12 @@ mod segmented_tests {
         let Ok(start) = start.parse::<u64>() else {
             return;
         };
-        let Ok(end) = end.parse::<u64>() else { return };
+        let end = if end.is_empty() {
+            body.len() as u64 - 1
+        } else {
+            let Ok(end) = end.parse::<u64>() else { return };
+            end
+        };
         if end >= body.len() as u64 || end < start {
             return;
         }
@@ -512,6 +520,233 @@ mod segmented_tests {
         assert_eq!(outcome, TransferOutcome::Completed);
         assert_eq!(fs::read(&dest).unwrap(), expected);
         assert!(fixture.request_count() > 9);
+        cleanup(&dest);
+    }
+    #[test]
+    fn pauses_before_first_byte_then_resumes_exact_single_stream() {
+        let expected = body(262_144);
+        let fixture = Fixture::start(expected.clone(), Mode::StreamThenRange, true);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        let mut paused_at_zero = false;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, control.clone(), 1,
+            |bytes, _, _, _| {
+                if bytes == 0 && !paused_at_zero {
+                    paused_at_zero = true;
+                    control.pause();
+                }
+            },
+        ).unwrap();
+        assert_eq!(result, TransferOutcome::Paused);
+        assert!(paused_at_zero);
+        assert_eq!(state.bytes, 0);
+        assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), 0);
+        assert!(!dest.exists());
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 1,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn segmented_pause_before_first_byte_then_resumes_exact_32_ranges() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        let mut paused_at_zero = false;
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, control.clone(), 32,
+            |bytes, _, _, lengths| {
+                if bytes == 0 && lengths.iter().filter(|&&n| n > 0).count() == 32 && !paused_at_zero {
+                    paused_at_zero = true;
+                    control.pause();
+                }
+            },
+        ).unwrap();
+        assert_eq!(result, TransferOutcome::Paused);
+        assert!(paused_at_zero);
+        assert_eq!(state.bytes, 0);
+        assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), expected.len() as u64);
+        assert!(!dest.exists());
+        let result = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 32,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(result, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn single_stream_survives_three_callback_gated_pause_resume_cycles() {
+        let expected = body(524_288);
+        let fixture = Fixture::start(expected.clone(), Mode::StreamThenRange, true);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        for _ in 0..3 {
+            let before = state.bytes;
+            let control = Arc::new(TransferControl::new());
+            let mut requested_pause = false;
+            let outcome = run_transfer_auto_into_with_connections(
+                &fixture.url, &mut state, control.clone(), 1,
+                |bytes, _, _, _| {
+                    if bytes > before && !requested_pause {
+                        requested_pause = true;
+                        control.pause();
+                    }
+                },
+            ).unwrap();
+            assert_eq!(outcome, TransferOutcome::Paused);
+            assert!(requested_pause);
+            assert!(state.bytes > before && state.bytes < expected.len() as u64);
+            assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), state.bytes);
+        }
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 1,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(state.bytes, expected.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn thirty_two_segments_survive_three_callback_gated_pause_resume_cycles() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        for _ in 0..3 {
+            let before = state.bytes;
+            let before_segments = state.segment_snapshot().0;
+            let control = Arc::new(TransferControl::new());
+            control.set_rate_limit(Some(8 * 1024));
+            let mut requested_pause = false;
+            let mut selected_segment = None;
+            let outcome = run_transfer_auto_into_with_connections(
+                &fixture.url, &mut state, control.clone(), 32,
+                |bytes, _, amounts, lengths| {
+                    if !requested_pause && bytes > before
+                        && lengths.iter().filter(|&&n| n > 0).count() == 32
+                    {
+                        if let Some(index) = amounts.iter().enumerate()
+                            .position(|(index, received)| *received > before_segments[index])
+                        {
+                            requested_pause = true;
+                            selected_segment = Some(index);
+                            control.pause();
+                        }
+                    }
+                },
+            ).unwrap();
+            assert_eq!(outcome, TransferOutcome::Paused);
+            assert!(requested_pause && selected_segment.is_some());
+            assert!(state.bytes > before && state.bytes < expected.len() as u64);
+            assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), expected.len() as u64);
+            assert_eq!(state.segments.as_ref().unwrap().len(), 32);
+        }
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 32,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(state.bytes, expected.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn thirty_two_segment_resume_near_end_preserves_completed_and_active_ranges() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let ranges = plan_segments(expected.len() as u64, 32).unwrap();
+        let mut segments = Vec::new();
+        let mut bytes = 0u64;
+        {
+            let file = state.file.as_mut().unwrap();
+            file.set_len(expected.len() as u64).unwrap();
+            for (index, (start, end)) in ranges.into_iter().enumerate() {
+                let length = end - start + 1;
+                let received = if index < 30 { length } else { length - 32_768 };
+                file.seek(SeekFrom::Start(start)).unwrap();
+                file.write_all(&expected[start as usize..(start + received) as usize]).unwrap();
+                segments.push(SegmentProgress { start, end, received });
+                bytes += received;
+            }
+        }
+        state.bytes = bytes;
+        state.total = Some(expected.len() as u64);
+        state.validator = Some("\"fixture-v1\"".into());
+        state.segments = Some(segments);
+        let before = state.bytes;
+        let control = Arc::new(TransferControl::new());
+        control.set_rate_limit(Some(16 * 1024));
+        let mut paused = false;
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, control.clone(), 32,
+            |bytes, _, _, _| {
+                if bytes > before && !paused {
+                    paused = true;
+                    control.pause();
+                }
+            },
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Paused);
+        assert!(paused && state.bytes > before && state.bytes < expected.len() as u64);
+        assert!(state.segments.as_ref().unwrap()[..30].iter().all(|s| s.received == s.length()));
+        assert!(state.segments.as_ref().unwrap()[30..].iter().all(|s| s.received < s.length()));
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 32,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+    }
+    #[test]
+    fn pause_during_single_stream_rate_wait_keeps_file_count_exact() {
+        let expected = body(262_144);
+        let fixture = Fixture::start(expected.clone(), Mode::StreamThenRange, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        control.set_rate_limit(Some(1));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stopper_control = Arc::clone(&control);
+        let stopper = thread::spawn(move || {
+            rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            thread::sleep(Duration::from_millis(30));
+            let start = Instant::now();
+            stopper_control.pause();
+            start.elapsed()
+        });
+        let mut notified = false;
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, control.clone(), 1,
+            |bytes, _, _, _| {
+                if bytes > 0 && !notified {
+                    notified = true;
+                    tx.send(()).unwrap();
+                }
+            },
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Paused);
+        assert!(notified);
+        assert!(stopper.join().unwrap() < Duration::from_millis(500));
+        assert_eq!(state.bytes, 1);
+        assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), state.bytes);
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut state, Arc::new(TransferControl::new()), 1,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
         cleanup(&dest);
     }
     #[test]

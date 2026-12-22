@@ -2346,12 +2346,21 @@ fn record_transfer_start(d: &mut Download) {
     d.last_attempt_at = now;
 }
 
+fn cancelled_row_cells(d: &Download, language: u8) -> (String, String, String) {
+    debug_assert_eq!(d.status, Status::Cancelled);
+    (tr(language, "cancelled").into(), String::new(), String::new())
+}
+
 unsafe fn update_list() {
     for (row, idx) in (*APP).visible.clone().iter().enumerate() {
         let d = (&(*APP).downloads)[*idx].clone();
         let stopped = matches!(d.status, Status::Paused | Status::Cancelled);
+        let cancelled_cells = (d.status == Status::Cancelled)
+            .then(|| cancelled_row_cells(&d, (*APP).language));
         let display_rate = d.list_rate();
-        let rate = if display_rate > 0 {
+        let rate = if let Some((_, _, rate)) = &cancelled_cells {
+            rate.clone()
+        } else if display_rate > 0 {
             format!(
                 "{}/{}",
                 size(display_rate),
@@ -2364,12 +2373,14 @@ unsafe fn update_list() {
         } else {
             String::new()
         };
-        let remaining = match d.list_remaining() {
+        let remaining = if let Some((_, remaining, _)) = &cancelled_cells {
+            remaining.clone()
+        } else { match d.list_remaining() {
             Some(seconds) if seconds >= 3600 => format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60),
             Some(seconds) if seconds >= 60 => format!("{} min {} s", seconds / 60, seconds % 60),
             Some(seconds) => format!("{} s", seconds),
             None => String::new(),
-        };
+        }};
         let queue_name = (*APP).queue_plan.queue_name(d.id);
         let queue_name = localized_queue_name((*APP).language, queue_name);
         let vals = [
@@ -2384,7 +2395,9 @@ unsafe fn update_list() {
             } else {
                 tr((*APP).language, "unknown").into()
             },
-            if stopped && d.total_known && d.total > 0 {
+            if let Some((progress, _, _)) = &cancelled_cells {
+                progress.clone()
+            } else if stopped && d.total_known && d.total > 0 {
                 format!("{}%", decimal(d.list_fraction() * 100.0, 2))
             } else { status(&d) },
             remaining,
@@ -8903,6 +8916,24 @@ fn numbered_destination(folder: &Path, name: &str, reserved: &[PathBuf]) -> Opti
 #[cfg(test)]
 mod filename_tests {
     use super::*;
+    #[test]
+    fn cancelled_main_row_shows_status_and_clears_transfer_cells() {
+        let mut download = Download::demo();
+        download.status = Status::Cancelled;
+        download.total_known = true;
+        download.total = 10_000;
+        download.cancelled_bytes = 447;
+        download.actual_rate = 8_192;
+        download.last_rate = 8_192;
+        download.last_remaining = 7_860;
+
+        let (progress, remaining, rate) = cancelled_row_cells(&download, 0);
+
+        assert_eq!(progress, tr(0, "cancelled"));
+        assert_eq!(remaining, "");
+        assert_eq!(rate, "");
+    }
+
     #[test]
     fn metadata_reply_requires_current_job_url_and_deadline() {
         use crate::metadata_service::{MetadataOutcome, MetadataResult};

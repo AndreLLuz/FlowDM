@@ -65,6 +65,55 @@ mod persistence_transport_tests {
         cleanup(&dest);
     }
     #[test]
+    fn rejects_truncated_or_expanded_part_for_stream_and_segmented_state() {
+        for actual_len in [4u64, 6] {
+            let dest = destination("stream-size-mismatch");
+            let mut state = single_stream(&dest);
+            state.file.as_mut().unwrap().set_len(actual_len).unwrap();
+            assert!(run_transfer_into(
+                "http://127.0.0.1:1/not-contacted",
+                &mut state,
+                Arc::new(TransferControl::new()),
+                |_, _| {},
+            ).is_err());
+            assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), actual_len);
+            assert!(part_path(&dest).exists());
+            assert!(!dest.exists());
+            drop(state);
+            cleanup(&dest);
+        }
+        let total = 65_536u64;
+        for actual_len in [total - 1, total + 1] {
+            let dest = destination("segmented-size-mismatch");
+            let mut state = TransferState::new(&dest).unwrap();
+            let ranges = plan_segments(total, 2).unwrap();
+            {
+                let file = state.file.as_mut().unwrap();
+                file.set_len(total).unwrap();
+            }
+            state.total = Some(total);
+            state.validator = Some("\"fixture-etag\"".into());
+            state.segments = Some(ranges.into_iter().map(|(start, end)| SegmentProgress {
+                start,
+                end,
+                received: 0,
+            }).collect());
+            state.file.as_mut().unwrap().set_len(actual_len).unwrap();
+            assert!(run_transfer_auto_into_with_connections(
+                "http://127.0.0.1:1/not-contacted",
+                &mut state,
+                Arc::new(TransferControl::new()),
+                2,
+                |_, _, _, _| {},
+            ).is_err());
+            assert_eq!(state.file.as_ref().unwrap().metadata().unwrap().len(), actual_len);
+            assert!(part_path(&dest).exists());
+            assert!(!dest.exists());
+            drop(state);
+            cleanup(&dest);
+        }
+    }
+    #[test]
     fn reopened_single_stream_continues_over_real_http_range() {
         use std::net::TcpListener;
         use std::thread;

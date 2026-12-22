@@ -156,6 +156,114 @@ mod tests {
                 .as_nanos()
         ))
     }
+    fn serve_one_transfer(listener: TcpListener, body: Vec<u8>) -> JoinHandle<()> {
+        thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                socket.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            let request = String::from_utf8(request).unwrap();
+            let start = request.lines().find_map(|line| {
+                line.strip_prefix("Range: bytes=")
+                    .and_then(|range| range.split('-').next())
+                    .and_then(|value| value.parse::<usize>().ok())
+            }).unwrap_or(0);
+            let status = if start > 0 { 206 } else { 200 };
+            let range = if start > 0 {
+                format!("Content-Range: bytes {start}-{}/{}\r\n", body.len() - 1, body.len())
+            } else {
+                String::new()
+            };
+            write!(socket,
+                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nETag: \"worker-v1\"\r\n{range}Connection: close\r\n\r\n",
+                body.len() - start,
+            ).unwrap();
+            for chunk in body[start..].chunks(1024) {
+                if socket.write_all(chunk).is_err() { break; }
+                thread::sleep(Duration::from_millis(2));
+            }
+        })
+    }
+    #[test]
+    fn cancel_while_pause_is_pending_removes_owned_partial_and_preserves_final_file() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/cancel-pause", listener.local_addr().unwrap());
+        let expected: Vec<u8> = (0..1_048_576).map(|n| (n % 251) as u8).collect();
+        let server = serve_one_transfer(listener, expected);
+        let dest = destination("cancel-pause");
+        let mut worker = Worker::start_with_connections(url, &dest, 1).unwrap();
+        loop {
+            match worker.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Snapshot { bytes, .. } if bytes > 0 => {
+                    worker.control.pause();
+                    // The final path appears after startup validation, while the pause is pending.
+                    fs::write(&dest, b"preserve existing destination").unwrap();
+                    worker.control.cancel();
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let (result, state) = finish(&mut worker);
+        assert_eq!(result.unwrap(), TransferOutcome::Cancelled);
+        assert_eq!(state.bytes, 0);
+        assert!(!crate::transport::part_path_public(&dest).exists());
+        assert!(!crate::transport::resume_path(&dest).exists());
+        assert_eq!(fs::read(&dest).unwrap(), b"preserve existing destination");
+        server.join().unwrap();
+        fs::remove_file(dest).unwrap();
+    }
+    #[test]
+    fn cancel_during_resumed_transfer_removes_part_and_recovery_descriptor() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let first_url = format!("http://{}/cancel-resume-first", listener.local_addr().unwrap());
+        let expected: Vec<u8> = (0..1_048_576).map(|n| (n % 251) as u8).collect();
+        let dest = destination("cancel-resume");
+        let first_server = serve_one_transfer(listener, expected.clone());
+        let control = Arc::new(TransferControl::new());
+        let mut pause_requested = false;
+        let (outcome, mut state) = crate::transport::run_transfer(
+            &first_url,
+            TransferState::new(&dest).unwrap(),
+            control.clone(),
+            |bytes, _| {
+                if bytes > 0 && !pause_requested {
+                    pause_requested = true;
+                    control.pause();
+                }
+            },
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Paused);
+        assert!(pause_requested && state.bytes > 0);
+        first_server.join().unwrap();
+        let prefix = state.bytes;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/cancel-resume-second", listener.local_addr().unwrap());
+        let server = serve_one_transfer(listener, expected);
+        let descriptor = state.snapshot_for_recovery(&url).unwrap().unwrap();
+        crate::transport::save_recovery(&dest, &descriptor).unwrap();
+        let mut worker = Worker::resume_with_connections(url, state, 1);
+        loop {
+            match worker.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Snapshot { bytes, .. } if bytes > prefix => {
+                    worker.control.cancel();
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let (result, state) = finish(&mut worker);
+        assert_eq!(result.unwrap(), TransferOutcome::Cancelled);
+        assert_eq!(state.bytes, 0);
+        assert!(!crate::transport::part_path_public(&dest).exists());
+        assert!(!crate::transport::resume_path(&dest).exists());
+        assert!(!dest.exists());
+        server.join().unwrap();
+    }
     #[test]
     fn worker_pauses_then_resumes_exact_bytes() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
