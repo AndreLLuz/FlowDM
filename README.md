@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão 0.1.3 usa a marca FlowDM e está disponível como prévia experimental. A migração por cima da 0.1.2 ainda não foi validada.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão 0.1.3 usa a marca FlowDM e está disponível como prévia experimental. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -56,7 +56,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 A prévia experimental FlowDM 0.1.3 traz marca atualizada na interface, instalador, atalhos, extensão e ajuda; novas opções de fila e contexto; controles de pausa/cancelamento; recuperação de downloads; informações de servidor; e melhorias na janela de progresso. O instalador mantém o caminho por usuário em `%LOCALAPPDATA%\Programs\FluxoDM` e inclui o runtime oficial do Visual C++ quando necessário.
 
-Instalação limpa e desinstalação foram verificadas em uma máquina virtual. A atualização por cima da versão 0.1.2 **não foi testada**; faça backup dos dados antes de experimentar. Os testes automatizados locais passaram (217 aprovados, 2 ignorados). Alguns textos novos usam fallback em inglês e ainda precisam de revisão linguística. Consulte as [notas da versão](docs/release-v0.1.3.md) e o [cronograma 0.1.3](docs/CRONOGRAMA-0.1.3.md).
+Instalação limpa e desinstalação foram verificadas em uma máquina virtual. O teste de atualização do instalador sobre a 0.1.2 foi adiado para mais perto da versão estável 1.0 e não bloqueia esta prévia. Os testes automatizados locais passaram (217 aprovados, 2 ignorados). Alguns textos novos usam fallback em inglês e ainda precisam de revisão linguística. Consulte as [notas da versão](docs/release-v0.1.3.md) e o [cronograma 0.1.3](docs/CRONOGRAMA-0.1.3.md).
 
 O suporte é Windows 10 e 11 (x64). Linux e macOS são planos futuros, sem prazo anunciado. Esta é uma versão experimental, não a versão estável 1.0.
 

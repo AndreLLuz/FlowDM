@@ -10,7 +10,7 @@ Este documento consolida o planejamento de evolução até a primeira versão es
 | **0.1.5** | Aperfeiçoamento das extensões | Brave, Chrome e Edge, captura automática, Native Messaging e compatibilidade entre navegadores. |
 | **0.1.6** | Aperfeiçoamento de Torrent/Magnet | Gerenciamento de torrents, filas, prioridades, retomada, controle e estabilidade. |
 | **0.1.7** | Compatibilidade, desempenho e segurança | Windows 10/11, diferentes monitores, consumo de recursos, segurança e tratamento de erros. |
-| **0.1.8** | Preparação para distribuição pública | Instalador definitivo, portátil, documentação, assinatura digital, atualização e preparação para usuários externos. |
+| **0.1.8** | Preparação para distribuição pública | Instalador definitivo, portátil, documentação, assinatura digital, avaliação de atualização sobre versões anteriores e preparação para usuários externos. |
 | **0.1.9** | Versão candidata ao lançamento (RC) | Testes abrangentes, correções finais, estabilidade e validação com usuários. |
 | **1.0.0** | Primeira versão estável | Lançamento oficial do FluxoDM. |
 
