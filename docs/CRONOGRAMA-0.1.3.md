@@ -19,7 +19,7 @@
 | 15 | Diferenciar Pausar de Cancelar | 🟢 Concluído |
 | 16 | Adicionar confirmação de cancelamento | 🟢 Concluído |
 | 17 | Testar instalação e desinstalação | 🟢 Concluído |
-| 18 | Aplicar marca FlowDM e preservar compatibilidade | 🟢 Concluído |
+| 18 | Aplicar marca FlowDM e testar compatibilidade | 🟢 Concluído |
 
 ## Observações importantes
 
