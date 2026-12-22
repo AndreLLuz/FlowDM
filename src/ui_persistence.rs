@@ -678,10 +678,12 @@ mod persistence_catalog_tests {
         d.url = "https://example.net/persistido.bin".into();
         d.destination = dir.join("persistido.bin").to_string_lossy().into_owned();
         d.status = Status::Queued;
+        d.limit = Some(48 * 1024);
         write_catalog_file(&dir, &[d.clone()]).unwrap();
         let first = read_catalog_file(&dir).unwrap();
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].status, Status::Queued);
+        assert_eq!(first[0].limit, Some(48 * 1024));
         d.status = Status::Paused;
         d.total = 8;
         d.parts = { let mut slots = [0u64; 32]; slots[0] = 4; slots };
@@ -690,6 +692,7 @@ mod persistence_catalog_tests {
         assert_eq!(second.len(), 1);
         assert_eq!(second[0].parts[0], 4);
         assert_eq!(second[0].status, Status::Paused);
+        assert_eq!(second[0].limit, Some(48 * 1024));
         assert!(!dir.join("downloads-v1.dat.new").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

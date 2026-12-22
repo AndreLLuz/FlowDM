@@ -43,9 +43,12 @@ impl Worker {
         Self::start_with_options(url, destination, connections, HttpRequestOptions::default())
     }
     pub fn start_with_options(url: String, destination: &Path, connections: u8, options: HttpRequestOptions) -> io::Result<Self> {
+        Self::start_with_options_and_rate(url, destination, connections, options, (0, 1))
+    }
+    pub fn start_with_options_and_rate(url: String, destination: &Path, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> io::Result<Self> {
         options.validate(&url)?;
         let state = TransferState::new(destination)?;
-        Ok(Self::from_state(url, state, connections, options))
+        Ok(Self::from_state(url, state, connections, options, rate))
     }
     pub fn resume(url: String, state: TransferState) -> Self {
         Self::resume_with_connections(url, state, 8)
@@ -54,11 +57,15 @@ impl Worker {
         Self::resume_with_options(url, state, connections, HttpRequestOptions::default())
     }
     pub fn resume_with_options(url: String, state: TransferState, connections: u8, options: HttpRequestOptions) -> Self {
-        Self::from_state(url, state, connections, options)
+        Self::resume_with_options_and_rate(url, state, connections, options, (0, 1))
     }
-    fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions) -> Self {
+    pub fn resume_with_options_and_rate(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
+        Self::from_state(url, state, connections, options, rate)
+    }
+    fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = Arc::new(TransferControl::with_request_options(options));
+        control.set_rate_limit_ratio(rate.0, rate.1);
         let worker_control = Arc::clone(&control);
         let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections));
         Self {

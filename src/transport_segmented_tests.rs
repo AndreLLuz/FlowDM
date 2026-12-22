@@ -182,6 +182,109 @@ mod segmented_tests {
         (0..n).map(|i| ((i * 71 + 13) % 251) as u8).collect()
     }
     #[test]
+    fn speed_single_and_32_ranges_share_fractional_global_cap() {
+        let cap = 384 * 1024u64;
+        let expected = body(2_097_152);
+        let started = Instant::now();
+        let traces = std::thread::scope(|scope| {
+            let handles: Vec<_> = [1u8, 32].into_iter().map(|connections| {
+                let expected = expected.clone();
+                scope.spawn(move || {
+                    let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+                    let dest = destination();
+                    let mut state = TransferState::new(&dest).unwrap();
+                    let control = Arc::new(TransferControl::new());
+                    control.set_rate_limit_ratio(cap * 2, 2);
+                    let mut trace = Vec::new();
+                    let mut previous = 0;
+                    let result = run_transfer_auto_into_with_connections(&fixture.url, &mut state, control, connections, |bytes,_,_,_| {
+                        if bytes > previous { trace.push((started.elapsed(), bytes - previous)); previous = bytes; }
+                    }).unwrap();
+                    assert_eq!(result, TransferOutcome::Completed);
+                    assert_eq!(fs::read(&dest).unwrap(), expected);
+                    assert!(started.elapsed().as_secs_f64() >= expected.len() as f64 / cap as f64 - 0.11);
+                    cleanup(&dest);
+                    trace
+                })
+            }).collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>()
+        });
+        for seconds in [1,5] {
+            let window = Duration::from_secs(seconds);
+            for trace in &traces {
+                for (start, _) in trace {
+                    let bytes: u64 = trace.iter().filter(|(at,_)| *at >= *start && *at < *start + window).map(|(_,n)| *n).sum();
+                    assert!(bytes <= cap * seconds + cap / 10, "{seconds}s: {bytes}");
+                }
+            }
+            for (start, _) in traces.iter().flatten() {
+                let bytes: u64 = traces.iter().flatten().filter(|(at,_)| *at >= *start && *at < *start + window).map(|(_,n)| *n).sum();
+                assert!(bytes <= 2 * (cap * seconds + cap / 10), "aggregate {seconds}s: {bytes}");
+            }
+        }
+    }
+    #[test]
+    fn speed_limit_applies_when_range_is_ignored() {
+        let expected = body(262_144);
+        let fixture = Fixture::start(expected.clone(), Mode::IgnoreRange, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        control.set_rate_limit(Some(256 * 1024));
+        let started = Instant::now();
+        assert_eq!(run_transfer_auto_into_with_connections(&fixture.url, &mut state, control, 32, |_,_,_,lengths| {
+            assert!(lengths.iter().filter(|&&length| length > 0).count() <= 1);
+        }).unwrap(), TransferOutcome::Completed);
+        assert!(started.elapsed() >= Duration::from_millis(900));
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        assert_eq!(fixture.request_count(),1);
+        cleanup(&dest);
+    }
+    #[test]
+    fn speed_changes_live_and_stop_during_pacing_preserves_bytes() {
+        let expected = body(262_144);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        let control = Arc::new(TransferControl::new());
+        control.set_rate_limit(Some(1));
+        let mut changed = false;
+        let mut disabled = false;
+        assert_eq!(run_transfer_auto_into_with_connections(&fixture.url, &mut state, control.clone(), 1, |bytes,_,_,_| {
+            if bytes > 0 && !changed { control.set_rate_limit(Some(1_048_576)); changed = true; }
+            else if bytes > 1 && !disabled { control.set_rate_limit(None); disabled = true; }
+        }).unwrap(), TransferOutcome::Completed);
+        assert!(changed && disabled);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        cleanup(&dest);
+        for cancel in [false, true] {
+            let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+            let dest = destination();
+            let mut state = TransferState::new(&dest).unwrap();
+            let control = Arc::new(TransferControl::new());
+            control.set_rate_limit(Some(1));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let other = control.clone();
+            let stopper = std::thread::spawn(move || {
+                rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+                if cancel { other.cancel(); } else { other.pause(); }
+                Instant::now()
+            });
+            let mut notified = false;
+            let outcome = run_transfer_auto_into_with_connections(&fixture.url, &mut state, control, 1, |bytes,_,_,_| {
+                if bytes > 0 && !notified { tx.send(()).unwrap(); notified = true; }
+            }).unwrap();
+            assert!(stopper.join().unwrap().elapsed() < Duration::from_millis(500));
+            assert_eq!(outcome, if cancel { TransferOutcome::Cancelled } else { TransferOutcome::Paused });
+            assert_eq!(state.bytes, 1);
+            drop(state);
+            assert_eq!(fs::read(part_path(&dest)).unwrap(), expected[..1]);
+            assert!(!dest.exists());
+            cleanup(&dest);
+        }
+    }
+    #[test]
     fn downloads_eight_http_ranges_and_reassembles_exact_file() {
         let expected = body(1_048_576);
         let fixture = Fixture::start(expected.clone(), Mode::Normal, false);

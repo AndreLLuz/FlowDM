@@ -29,33 +29,6 @@ impl TransferState {
         (received, lengths)
     }
 }
-impl TransferControl {
-    /// Shared pacing budget: all range workers consume the same transfer limit.
-    fn pace_ranges(&self, len: u64) -> Option<TransferOutcome> {
-        if let Some(stopped) = self.stopped() {
-            return Some(stopped);
-        }
-        let rate = self.rate_limit.load(Ordering::Acquire);
-        if rate == 0 {
-            return None;
-        }
-        let release = {
-            let mut schedule = self.rate_schedule.lock().unwrap();
-            let now = Instant::now();
-            let release = schedule.unwrap_or(now).max(now);
-            let delay = Duration::from_secs_f64(len as f64 / rate as f64);
-            *schedule = release.checked_add(delay).or(Some(release));
-            release
-        };
-        while Instant::now() < release {
-            if let Some(stopped) = self.stopped() {
-                return Some(stopped);
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        self.stopped()
-    }
-}
 type RangeRequest = GetResponse;
 fn range_request(
     original_url: &str,
@@ -156,17 +129,14 @@ fn stream_probe_response(
             file.sync_all()?;
             return Ok(outcome);
         }
-        let chunk_start = Instant::now();
-        let limit = control.rate_limit.load(Ordering::Acquire);
-        let amount = if limit == 0 {
-            buffer.len()
-        } else {
-            (limit / 10).max(1).min(buffer.len() as u64) as usize
+        let Some(permit) = control.paced_read_len(buffer.len(), || false) else {
+            file.sync_all()?;
+            return Ok(control.stopped().unwrap());
         };
         let mut read = 0u32;
         unsafe {
             check(WinHttpReadData(
-                request.request.0, buffer.as_mut_ptr().cast(), amount as u32, &mut read,
+                request.request.0, buffer.as_mut_ptr().cast(), permit.amount as u32, &mut read,
             ))?;
         }
         if let Some(outcome) = control.stopped() {
@@ -184,17 +154,6 @@ fn stream_probe_response(
         file.write_all(&buffer[..read as usize])?;
         state.bytes = new_bytes;
         progress(state.bytes, state.total);
-        loop {
-            if let Some(outcome) = control.stopped() {
-                file.sync_all()?;
-                return Ok(outcome);
-            }
-            let rate = control.rate_limit.load(Ordering::Acquire);
-            if rate == 0 || chunk_start.elapsed() >= Duration::from_secs_f64(read as f64 / rate as f64) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
     }
     if state.total.is_some_and(|total| total != state.bytes) {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Transferencia incompleta."));
@@ -253,17 +212,14 @@ fn get_range(
         if control.stopped().is_some() || abort.load(Ordering::Acquire) {
             return Ok(());
         }
-        let limit = control.rate_limit.load(Ordering::Acquire);
-        let available = (segment.end - position + 1).min(buffer.len() as u64);
-        let amount = if limit == 0 {
-            available
-        } else {
-            available.min((limit / 10).max(1))
-        } as u32;
+        let available = (segment.end - position + 1).min(buffer.len() as u64) as usize;
+        let Some(permit) = control.paced_read_len(available, || abort.load(Ordering::Acquire)) else {
+            return Ok(());
+        };
         let mut read = 0u32;
         unsafe {
             check(WinHttpReadData(
-                request.request.0, buffer.as_mut_ptr().cast(), amount, &mut read,
+                request.request.0, buffer.as_mut_ptr().cast(), permit.amount as u32, &mut read,
             ))?;
         }
         if control.stopped().is_some() || abort.load(Ordering::Acquire) {
@@ -287,9 +243,6 @@ fn get_range(
         position += read as u64;
         let received = position - segment.start;
         let _ = tx.send((index, RangeEvent::Progress(received)));
-        if control.pace_ranges(read as u64).is_some() {
-            return Ok(());
-        }
         if position > segment.end {
             return Ok(());
         }

@@ -2883,9 +2883,8 @@ unsafe fn open_progress() {
     label(h, "", 235, [20, 663, 780, 22]);
     if let Some(d) = selected() {
         set_check(h, 242, d.limit.is_some());
-        if let Some(l) = d.limit {
-            set_text(item(h, 244), &(l / 1024).to_string());
-        }
+        if let Some(l) = d.limit { set_text(item(h, 244), &(l / 1024).to_string()); }
+        else if (*APP).remember_limit { if let Some(l) = (*APP).remembered_limit { set_text(item(h,244), &(l/1024).to_string()); } }
     }
     set_check(h, 246, (*APP).remember_limit);
     tab_visibility();
@@ -3501,9 +3500,7 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
         (*APP).queue_dirty = true;
     }
     d.status = Status::Queued;
-    if (*APP).remember_limit {
-        d.limit = (*APP).remembered_limit;
-    }
+    d.limit = active_user_settings().new_task_limit();
     close_window((*APP).progress);
     (*APP).downloads.push(d);
     (*APP).queue_plan.assign(download_id, queue_id);
@@ -6701,8 +6698,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             let value = get_text(item(h, 811)).trim().parse::<u64>();
             match value {
                 Ok(kib) if (1..=102_400).contains(&kib) => {
-                    (*APP).speed_limit_kib = kib;
-                    (*APP).speed_limiter_enabled = true;
+                    if !save_global_speed(h, true, kib) { return; }
                     close_window(h);
                     sync_all_real_limits();
                     set_text(
@@ -6932,7 +6928,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         172 => open_find_dialog(),
         173 => find_next(),
         180 => {
-            (*APP).speed_limiter_enabled = true;
+            if !save_global_speed(h, true, (*APP).speed_limit_kib) { return; }
             sync_all_real_limits();
             set_text(
                 item((*APP).main, 13),
@@ -6943,7 +6939,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             );
         }
         181 => {
-            (*APP).speed_limiter_enabled = false;
+            if !save_global_speed(h, false, (*APP).speed_limit_kib) { return; }
             sync_all_real_limits();
             set_text(
                 item((*APP).main, 13),
@@ -7102,30 +7098,37 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             update_progress();
             update_list();
         }
-        242 | 244 => {
-            if id == 242 || code == 0x300 {
+        242 | 244 if h == (*APP).progress => {
+            if id == 242 || (id == 244 && check(h, 242) && ((code == 0x300 && GetFocus() == item(h, 244)) || code == 0x200)) {
                 let on = check(h, 242);
-                let v = get_text(item(h, 244)).parse::<u64>().unwrap_or(0);
-                if let Some(d) = (&mut (*APP).downloads).get_mut((*APP).active) {
-                    d.limit = if on {
-                        Some(v.clamp(1, 10_000_000) * 1024)
-                    } else {
-                        None
+                let value = if on {
+                    let Some(value) = parse_task_speed(&get_text(item(h, 244))) else {
+                        let message = format!("{} 1–10000000 KiB/s", ui_text("Velocidade máxima do download:"));
+                        if id == 242 { set_check(h, 242, progress_selected().is_some_and(|d| d.limit.is_some())); }
+                        if id == 242 || code == 0x200 { MessageBoxW(h, wide(&message).as_ptr(), wide("FlowDM").as_ptr(), 0x30); }
+                        else { set_text(item((*APP).main, 13), &message); }
+                        return;
                     };
+                    Some(value)
+                } else { None };
+                if let Some(d) = (&mut (*APP).downloads).get_mut((*APP).active) {
+                    d.limit = value;
+                    (*APP).persistence_dirty = true;
                 }
                 for id in [243, 244, 245] {
                     enable(h, id, on);
                 }
                 sync_real_limit((*APP).active);
                 if (*APP).remember_limit {
-                    (*APP).remembered_limit = progress_selected().and_then(|d| d.limit);
+                    save_remembered_speed(h, true, value);
                 }
                 update_progress();
             }
         }
-        246 => {
-            (*APP).remember_limit = check(h, 246);
-            (*APP).remembered_limit = progress_selected().and_then(|d| d.limit);
+        246 if h == (*APP).progress => {
+            let enabled = check(h, 246);
+            let value = if enabled { progress_selected().and_then(|d| d.limit) } else { (*APP).remembered_limit };
+            if !save_remembered_speed(h, enabled, value) { set_check(h, 246, (*APP).remember_limit); }
         }
         247 | 266 => {
             (*APP).tab = 0;
@@ -7395,6 +7398,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 dark: check(h, 533),
                 remember_path: check(h, 534),
                 language: (*APP).language,
+                ..active_user_settings()
             };
             if (*APP).settings_blocked {
                 MessageBoxW(h,wide(ui_text("O arquivo de configuracoes esta danificado. Ele foi preservado; corrija-o antes de salvar.")).as_ptr(),
@@ -9086,6 +9090,8 @@ unsafe fn start_real(idx: usize) {
         (*APP).persistence_dirty = true;
         return;
     }
+    let prospective_count = active_http_count() + 1;
+    let initial_rate = effective_rate_ratio(d.limit, global_rate(), prospective_count);
     let job = (*APP).jobs.entry(d.id).or_insert_with(|| RealJob {
         worker: None,
         state: None,
@@ -9095,12 +9101,13 @@ unsafe fn start_real(idx: usize) {
     if job.worker.is_some() {
         return;
     }
-    let worker = if let Some(state) = job.state.take() {
+    let saved_state = job.state.take();
+    let worker = if let Some(state) = saved_state {
         if state.bytes > 0
             && state.total != Some(state.bytes)
             && (state.validator.is_none() || state.total.is_none())
         {
-            job.state = Some(state);
+            (*APP).jobs.get_mut(&d.id).unwrap().state = Some(state);
             let error=ui_text("O servidor não forneceu ETag forte e tamanho para retomada segura. Parcial preservado; crie outro download com novo destino.");
             let item = &mut (&mut (*APP).downloads)[idx];
             item.status = Status::Error;
@@ -9113,11 +9120,13 @@ unsafe fn start_real(idx: usize) {
             );
             return;
         }
-        Ok(Worker::resume_with_options(
+        sync_all_real_limits_for_count(prospective_count);
+        Ok(Worker::resume_with_options_and_rate(
             d.url.clone(),
             state,
             d.connections,
             options,
+            initial_rate,
         ))
     } else if crate::transport::part_path_public(&PathBuf::from(&d.destination)).exists() {
         Err(std::io::Error::new(
@@ -9125,11 +9134,12 @@ unsafe fn start_real(idx: usize) {
             ui_text("Existe parcial sem metadados válidos. Escolha outro destino para não sobrescrevê-lo."),
         ))
     } else {
-        Worker::start_with_options(d.url.clone(), &PathBuf::from(&d.destination), d.connections, options)
+        sync_all_real_limits_for_count(prospective_count);
+        Worker::start_with_options_and_rate(d.url.clone(), &PathBuf::from(&d.destination), d.connections, options, initial_rate)
     };
     match worker {
         Ok(worker) => {
-            worker.control.set_rate_limit(d.limit);
+            let job = (*APP).jobs.get_mut(&d.id).unwrap();
             job.last_time = Instant::now();
             job.last_bytes = d.downloaded();
             job.worker = Some(worker);
@@ -9165,6 +9175,7 @@ unsafe fn start_real(idx: usize) {
             );
         }
     }
+    sync_all_real_limits();
 }
 unsafe fn stop_real(idx: usize, cancel: bool) {
     let Some(d) = (&mut (*APP).downloads).get_mut(idx) else {
@@ -9220,45 +9231,41 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         };
         (*APP).persistence_dirty = true;
     }
+    sync_all_real_limits();
 }
-unsafe fn effective_rate_limit(download_id: u64) -> Option<u64> {
-    let d = (*APP).downloads.iter().find(|d| d.id == download_id)?;
-    let mut limit = d.limit;
-    if (*APP).speed_limiter_enabled
-        && d.status == Status::Running
-        && d.real
-        && !torrent_source(&d.url)
-    {
-        let active = (*APP)
-            .downloads
-            .iter()
-            .filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running)
-            .count()
-            .max(1) as u64;
-        let global = ((*APP).speed_limit_kib.saturating_mul(1024) / active).max(1);
-        limit = Some(limit.map_or(global, |own| own.min(global)));
+fn effective_rate_ratio(own: Option<u64>, global: Option<u64>, active: u64) -> (u64, u64) {
+    let active = active.max(1);
+    match (own.filter(|&n| n > 0), global.filter(|&n| n > 0)) {
+        (Some(own), Some(global)) if u128::from(own) * u128::from(active) <= u128::from(global) => (own, 1),
+        (_, Some(global)) => (global, active),
+        (Some(own), None) => (own, 1),
+        (None, None) => (0, 1),
     }
-    limit
+}
+unsafe fn global_rate() -> Option<u64> {
+    (*APP).speed_limiter_enabled.then_some((*APP).speed_limit_kib * 1024)
+}
+unsafe fn active_http_count() -> u64 {
+    (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running).count() as u64
 }
 unsafe fn sync_real_limit(idx: usize) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
         if let Some(w) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
-            w.control.set_rate_limit(effective_rate_limit(d.id));
+            let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), active_http_count());
+            w.control.set_rate_limit_ratio(n, denominator);
+        }
+    }
+}
+unsafe fn sync_all_real_limits_for_count(count: u64) {
+    for d in (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running) {
+        if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|job| job.worker.as_ref()) {
+            let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), count);
+            worker.control.set_rate_limit_ratio(n, denominator);
         }
     }
 }
 unsafe fn sync_all_real_limits() {
-    let ids: Vec<u64> = (*APP)
-        .downloads
-        .iter()
-        .filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running)
-        .map(|d| d.id)
-        .collect();
-    for id in ids {
-        if let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) {
-            sync_real_limit(idx);
-        }
-    }
+    sync_all_real_limits_for_count(active_http_count());
 }
 unsafe fn poll_real() {
     let ids: Vec<u64> = (*APP).jobs.keys().copied().collect();
@@ -9389,6 +9396,7 @@ unsafe fn poll_real() {
             }
         }
     }
+    sync_all_real_limits();
     let replacements: Vec<(u64, String, String, Status)> = (*APP)
         .replacement_targets
         .iter()

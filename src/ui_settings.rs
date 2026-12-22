@@ -6,26 +6,41 @@ struct UserSettings {
     dark:bool,
     remember_path:bool,
     language:u8,
+    speed_limiter_enabled:bool,
+    speed_limit_kib:u64,
+    remember_limit:bool,
+    remembered_limit:Option<u64>,
 }
 impl Default for UserSettings {
- fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28}}
+ fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28,speed_limiter_enabled:false,speed_limit_kib:512,remember_limit:false,remembered_limit:None}}
+}
+impl UserSettings {
+    fn new_task_limit(&self) -> Option<u64> {
+        if self.remember_limit { self.remembered_limit } else { None }
+    }
 }
 const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
- if crate::transport::HTTP_CONNECTION_CHOICES.contains(&s.connections) && (s.language as usize) < LANGUAGES.len(){Ok(())}
+ if crate::transport::HTTP_CONNECTION_CHOICES.contains(&s.connections) && (s.language as usize) < LANGUAGES.len()
+    && (1..=102_400).contains(&s.speed_limit_kib)
+    && s.remembered_limit.is_none_or(|v| (1024..=10_000_000*1024).contains(&v)){Ok(())}
  else{Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Preferencia de conexoes ou idioma invalida"))}
 }
 fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
  settings_check(&s)?;
  let json=serde_json::to_vec(&serde_json::json!({
-  "version":3,
+  "version":4,
   "connections":s.connections,
   "show_complete":s.show_complete,
   "dark":s.dark,
   "remember_path":s.remember_path,
-  "language":s.language
+  "language":s.language,
+  "speed_limiter_enabled":s.speed_limiter_enabled,
+  "speed_limit_kib":s.speed_limit_kib,
+  "remember_limit":s.remember_limit,
+  "remembered_limit":s.remembered_limit
  })).map_err(std::io::Error::other)?;
  let digest=ring::digest::digest(&ring::digest::SHA256,&json);
  let mut result=Vec::with_capacity(44+json.len());
@@ -45,7 +60,7 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let fields:serde_json::Value=serde_json::from_slice(body).map_err(|_|invalid())?;
  let map=fields.as_object().ok_or_else(invalid)?;
  let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
- if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)){return Err(invalid())}
+ if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)||(version==4 && map.len()==10)){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
  let stored_connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
  let connections=crate::transport::normalize_http_connection_choice(stored_connections).ok_or_else(invalid)?;
@@ -53,7 +68,12 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let stored_language=if version==1 {28} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
  // Version 2 used the original 39-language order. Restore Farsi/Hebrew at stable v3-compatible indices.
  let language=if version==2 { match stored_language { 12 => 37, 21 => 38, 13..=20 => stored_language-1, 22..=38 => stored_language-2, _ => stored_language } } else if version==1 {28} else {stored_language};
- let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language};
+ let (speed_limiter_enabled,speed_limit_kib,remember_limit,remembered_limit)=if version<4 {(false,512,false,None)} else {
+  let global=map.get("speed_limit_kib").and_then(|v|v.as_u64()).filter(|v|(1..=102_400).contains(v));
+  let remembered=map.get("remembered_limit").and_then(|v|if v.is_null(){None}else{v.as_u64()}).filter(|v|(1024..=10_000_000*1024).contains(v));
+  (global.is_some() && map.get("speed_limiter_enabled").and_then(|v|v.as_bool()).unwrap_or(false),global.unwrap_or(512),map.get("remember_limit").and_then(|v|v.as_bool()).unwrap_or(false),remembered)
+ };
+ let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language,speed_limiter_enabled,speed_limit_kib,remember_limit,remembered_limit};
  settings_check(&s)?;
  Ok(s)
 }
@@ -88,13 +108,38 @@ fn write_user_settings(dir:&Path,s:UserSettings)->std::io::Result<()>{
 }
 unsafe fn active_user_settings()->UserSettings{
  UserSettings{connections:(*APP).default_connections,show_complete:(*APP).show_complete,
-  dark:(*APP).dark,remember_path:(*APP).remember_path,language:(*APP).language}
+  dark:(*APP).dark,remember_path:(*APP).remember_path,language:(*APP).language,
+  speed_limiter_enabled:(*APP).speed_limiter_enabled,speed_limit_kib:(*APP).speed_limit_kib,
+  remember_limit:(*APP).remember_limit,remembered_limit:(*APP).remembered_limit}
 }
 unsafe fn save_current_settings()->std::io::Result<()>{
  if (*APP).settings_blocked {
   return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Configuracoes originais danificadas; arquivo preservado"))
  }
  write_user_settings(&(*APP).persistence_dir,active_user_settings())
+}
+fn parse_task_speed(text: &str) -> Option<u64> {
+    text.trim().parse::<u64>().ok().filter(|n| (1..=10_000_000).contains(n)).map(|n| n * 1024)
+}
+unsafe fn save_speed_preferences(h: Hwnd, settings: UserSettings) -> bool {
+    let result = if (*APP).settings_blocked {
+        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Settings file preserved"))
+    } else { write_user_settings(&(*APP).persistence_dir, settings) };
+    if let Err(error) = result {
+        MessageBoxW(h, wide(&ui_format("Erro ao salvar configuracoes: {e}", &[error.to_string()])).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        return false;
+    }
+    (*APP).speed_limiter_enabled = settings.speed_limiter_enabled;
+    (*APP).speed_limit_kib = settings.speed_limit_kib;
+    (*APP).remember_limit = settings.remember_limit;
+    (*APP).remembered_limit = settings.remembered_limit;
+    true
+}
+unsafe fn save_global_speed(h: Hwnd, enabled: bool, kib: u64) -> bool {
+    save_speed_preferences(h, UserSettings { speed_limiter_enabled: enabled, speed_limit_kib: kib, ..active_user_settings() })
+}
+unsafe fn save_remembered_speed(h: Hwnd, enabled: bool, limit: Option<u64>) -> bool {
+    save_speed_preferences(h, UserSettings { remember_limit: enabled, remembered_limit: limit, ..active_user_settings() })
 }
 unsafe fn restore_user_settings(){
  match read_user_settings(&(*APP).persistence_dir){
@@ -105,6 +150,10 @@ unsafe fn restore_user_settings(){
    (*APP).dark=s.dark;
    (*APP).remember_path=s.remember_path;
    (*APP).language=s.language;
+   (*APP).speed_limiter_enabled=s.speed_limiter_enabled;
+   (*APP).speed_limit_kib=s.speed_limit_kib;
+   (*APP).remember_limit=s.remember_limit;
+   (*APP).remembered_limit=s.remembered_limit;
   },
   Err(e)=>{(*APP).settings_error=Some(e.to_string());(*APP).settings_blocked=true;}
  }
@@ -112,11 +161,37 @@ unsafe fn restore_user_settings(){
 #[cfg(test)]
 mod settings_tests {
  use super::*;
+ #[test]fn speed_settings_and_task_input(){
+  let old=UserSettings::default();
+  assert_eq!((old.speed_limiter_enabled,old.speed_limit_kib,old.remember_limit,old.remembered_limit),(false,512,false,None));
+  for text in ["", "0", "abc", "-1", "10000001"] { assert_eq!(parse_task_speed(text),None); }
+  assert_eq!(parse_task_speed("1"),Some(1024));
+  assert_eq!(parse_task_speed("10000000"),Some(10_240_000_000));
+  let enabled=UserSettings{speed_limiter_enabled:true,speed_limit_kib:123,remember_limit:true,remembered_limit:Some(4096),..old};
+  assert_eq!(decode_settings(&encode_settings(enabled).unwrap()).unwrap(),enabled);
+  assert_eq!(enabled.new_task_limit(),Some(4096));
+  let disabled=UserSettings{speed_limiter_enabled:false,remember_limit:false,..enabled};
+  assert_eq!(decode_settings(&encode_settings(disabled).unwrap()).unwrap(),disabled);
+  assert_eq!(disabled.new_task_limit(),None);
+  assert!(encode_settings(UserSettings{speed_limit_kib:0,..old}).is_err());
+  let body=serde_json::to_vec(&serde_json::json!({"version":4,"connections":8,"show_complete":true,"dark":true,"remember_path":true,"language":28,"speed_limiter_enabled":true,"speed_limit_kib":0,"remember_limit":true,"remembered_limit":0})).unwrap();
+  let mut bytes=SETTINGS_MAGIC.to_vec(); bytes.extend_from_slice(&(body.len() as u32).to_le_bytes()); bytes.extend_from_slice(ring::digest::digest(&ring::digest::SHA256,&body).as_ref()); bytes.extend_from_slice(&body);
+  let repaired=decode_settings(&bytes).unwrap(); assert_eq!(repaired.speed_limit_kib,512); assert_eq!(repaired.remembered_limit,None);
+ }
+ #[test]fn fractional_global_limits_and_lifecycle(){
+  assert_eq!(effective_rate_ratio(None,None,3),(0,1));
+  assert_eq!(effective_rate_ratio(Some(10),None,3),(10,1));
+  assert_eq!(effective_rate_ratio(None,Some(1024),3),(1024,3));
+  assert_eq!(effective_rate_ratio(Some(100),Some(1024),3),(100,1));
+  assert_eq!(effective_rate_ratio(Some(1000),Some(1024),3),(1024,3));
+  assert_eq!(effective_rate_ratio(None,Some(1),3),(1,3));
+  for active in [1,2,3,2,1,0] { assert_eq!(effective_rate_ratio(None,Some(1024),active),(1024,active.max(1))); }
+ }
  #[test]fn defaults_roundtrip_and_bounds(){
   let defaults=UserSettings::default();
   assert_eq!(decode_settings(&encode_settings(defaults).unwrap()).unwrap(),defaults);
   for n in [1,2,4,8,16,32] {
-   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:28};
+   let set=UserSettings{connections:n,show_complete:false,dark:false,remember_path:false,language:28,..defaults};
    assert_eq!(decode_settings(&encode_settings(set).unwrap()).unwrap(),set)
   }
   for n in [0,3,6,20,21,22,24,31,33,255] {assert!(encode_settings(UserSettings{connections:n,..defaults}).is_err())}
@@ -147,7 +222,7 @@ mod settings_tests {
   data.extend_from_slice(digest.as_ref());
   data.extend_from_slice(&body);
   let decoded=decode_settings(&data).unwrap();
-  assert_eq!(decoded,UserSettings{connections:4,show_complete:false,dark:false,remember_path:true,language:28});
+  assert_eq!(decoded,UserSettings{connections:4,show_complete:false,dark:false,remember_path:true,language:28,..UserSettings::default()});
  }
  #[test]fn legacy_v2_language_indices_migrate_without_shifting_preferences(){
   for (old_language,new_language) in [(0,0),(1,1),(11,11),(12,37),(13,12),(20,19),(21,38),(22,20),(30,28),(38,36)] {
@@ -176,10 +251,10 @@ mod settings_tests {
  #[test]fn file_roundtrip(){
   let dir=std::env::temp_dir().join(format!("fluxodm-options-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   assert_eq!(read_user_settings(&dir).unwrap(),None);
-  let a=UserSettings{connections:2,..UserSettings::default()};
+  let a=UserSettings{connections:2,speed_limiter_enabled:true,speed_limit_kib:321,remember_limit:true,remembered_limit:Some(2048),..UserSettings::default()};
   write_user_settings(&dir,a).unwrap();
   assert_eq!(read_user_settings(&dir).unwrap(),Some(a));
-  let b=UserSettings{connections:4,show_complete:false,..a};
+  let b=UserSettings{connections:4,show_complete:false,speed_limiter_enabled:false,remember_limit:false,..a};
   write_user_settings(&dir,b).unwrap();
   assert_eq!(read_user_settings(&dir).unwrap(),Some(b));
   std::fs::remove_dir_all(dir).unwrap();

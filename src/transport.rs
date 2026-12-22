@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -499,13 +499,104 @@ fn validate_destination(destination: &Path) -> io::Result<()> {
     Ok(())
 }
 #[derive(Default)]
+struct RateSchedule {
+    numerator: u64,
+    denominator: u64,
+    last_grant: Option<(Instant, usize)>,
+    in_flight: usize,
+}
+impl RateSchedule {
+    fn duration(&self, bytes: usize) -> Duration {
+        let nanos = (bytes as u128 * self.denominator.max(1) as u128 * 1_000_000_000)
+            .div_ceil(self.numerator.max(1) as u128);
+        Duration::from_nanos(nanos.min(u64::MAX as u128) as u64)
+    }
+    fn grant(&mut self, now: Instant, capacity: usize) -> Result<usize, Duration> {
+        if self.numerator == 0 { return Ok(capacity); }
+        if let Some((last, bytes)) = self.last_grant {
+            let elapsed = now.saturating_duration_since(last);
+            let delay = self.duration(bytes);
+            if elapsed < delay { return Err(delay - elapsed); }
+        }
+        let amount = (self.numerator as u128 / self.denominator.max(1) as u128 / 10)
+            .max(1).min(65536).min(capacity as u128) as usize;
+        self.last_grant = Some((now, amount));
+        Ok(amount)
+    }
+}
+
+// No rate mutex is held across network I/O or while waiting. With a limit,
+// admit one outstanding block for the entire task, including all ranges.
+struct ReadPermit<'a> {
+    schedule: &'a Mutex<RateSchedule>,
+    amount: usize,
+    limited: bool,
+}
+impl Drop for ReadPermit<'_> {
+    fn drop(&mut self) {
+        let mut schedule = self.schedule.lock().unwrap();
+        schedule.in_flight -= 1;
+        if self.limited && schedule.numerator != 0 {
+            schedule.last_grant = Some((Instant::now(), self.amount));
+        }
+    }
+}
+
+#[cfg(test)]
+mod speed_pacing_tests {
+    use super::*;
+    #[test]
+    fn fractional_schedule_and_window_bound() {
+        let start = Instant::now();
+        let mut schedules: Vec<_> = (0..3).map(|_| RateSchedule { numerator: 1024, denominator: 3, ..RateSchedule::default() }).collect();
+        let mut grants = Vec::new();
+        for tick in 0..=5000 {
+            for schedule in &mut schedules {
+                if let Ok(bytes) = schedule.grant(start + Duration::from_millis(tick), 65536) { grants.push((tick, bytes)); }
+            }
+        }
+        for window in [1000,5000] {
+            for start in 0..=5000-window {
+                let bytes: usize = grants.iter().filter(|(at,_)| *at >= start && *at < start+window).map(|(_,n)|*n).sum();
+                assert!(bytes <= 1024 * window as usize / 1000 + 3 * 34);
+            }
+        }
+        let mut tiny = RateSchedule{numerator:1,denominator:3,..RateSchedule::default()};
+        assert_eq!(tiny.grant(start,65536),Ok(1));
+        assert_eq!(tiny.grant(start+Duration::from_secs(1),65536),Err(Duration::from_secs(2)));
+        assert_eq!(tiny.grant(start+Duration::from_secs(3),65536),Ok(1));
+    }
+    #[test]
+    fn active_changes_and_interruptible_wait() {
+        let control = Arc::new(TransferControl::new());
+        control.set_rate_limit_ratio(1, 100);
+        assert_eq!(control.paced_read_len(65536, || false).map(|p| p.amount), Some(1));
+        control.set_rate_limit_ratio(1_000_000, 1);
+        assert!(control.paced_read_len(65536, || false).is_some());
+        control.set_rate_limit(None);
+        assert_eq!(control.paced_read_len(65536, || false).map(|p| p.amount), Some(65536));
+        for cancel in [false,true] {
+            let control=Arc::new(TransferControl::new());
+            control.set_rate_limit_ratio(1,100);
+            assert_eq!(control.paced_read_len(65536,||false).map(|p| p.amount),Some(1));
+            let other=control.clone();
+            let worker=std::thread::spawn(move||other.paced_read_len(65536,||false).map(|p| p.amount));
+            std::thread::sleep(Duration::from_millis(30));
+            let start=Instant::now();
+            if cancel { control.cancel(); } else { control.pause(); }
+            assert_eq!(worker.join().unwrap(),None);
+            assert!(start.elapsed()<Duration::from_millis(250));
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct TransferControl {
     request_options: HttpRequestOptions,
     resume_capability: AtomicU8,
     paused: AtomicBool,
     cancelled: AtomicBool,
-    rate_limit: AtomicU64,
-    rate_schedule: Mutex<Option<Instant>>,
+    rate_schedule: Mutex<RateSchedule>,
 }
 impl TransferControl {
     pub fn new() -> Self {
@@ -536,9 +627,31 @@ impl TransferControl {
         self.cancelled.store(true, Ordering::Release);
     }
     pub fn set_rate_limit(&self, bytes_per_second: Option<u64>) {
-        self.rate_limit
-            .store(bytes_per_second.unwrap_or(0), Ordering::Release);
-        *self.rate_schedule.lock().unwrap() = None;
+        self.set_rate_limit_ratio(bytes_per_second.unwrap_or(0), 1);
+    }
+    pub fn set_rate_limit_ratio(&self, numerator: u64, denominator: u64) {
+        let mut schedule = self.rate_schedule.lock().unwrap();
+        schedule.numerator = numerator;
+        schedule.denominator = denominator.max(1);
+        if numerator == 0 { schedule.last_grant = None; }
+    }
+    fn paced_read_len(&self, capacity: usize, interrupted: impl Fn() -> bool) -> Option<ReadPermit<'_>> {
+        loop {
+            if self.stopped().is_some() || interrupted() { return None; }
+            let wait = {
+                let mut schedule = self.rate_schedule.lock().unwrap();
+                let limited = schedule.numerator != 0;
+                if limited && schedule.in_flight > 0 { Duration::from_millis(2) }
+                else { match schedule.grant(Instant::now(), capacity) {
+                    Ok(amount) => {
+                        schedule.in_flight += 1;
+                        return Some(ReadPermit { schedule: &self.rate_schedule, amount, limited });
+                    }
+                    Err(wait) => wait,
+                }}
+            };
+            std::thread::sleep(wait.min(Duration::from_millis(20)));
+        }
     }
     fn stopped(&self) -> Option<TransferOutcome> {
         if self.cancelled.load(Ordering::Acquire) {
@@ -707,18 +820,15 @@ fn run_transfer_into_with_probe(
                 file.sync_all()?;
                 return Ok(outcome);
             }
-            let chunk_start = Instant::now();
-            let limit = control.rate_limit.load(Ordering::Acquire);
-            let read_len = if limit == 0 {
-                buffer.len()
-            } else {
-                (limit / 10).max(1).min(buffer.len() as u64) as usize
+            let Some(permit) = control.paced_read_len(buffer.len(), || false) else {
+                file.sync_all()?;
+                return Ok(control.stopped().unwrap());
             };
             let mut read = 0u32;
             check(WinHttpReadData(
                 request.0,
                 buffer.as_mut_ptr().cast(),
-                read_len as u32,
+                permit.amount as u32,
                 &mut read,
             ))?;
             if let Some(outcome) = control.stopped() {
@@ -738,19 +848,6 @@ fn run_transfer_into_with_probe(
             file.write_all(&buffer[..read as usize])?;
             state.bytes = new_bytes;
             progress(state.bytes, state.total);
-            loop {
-                if let Some(outcome) = control.stopped() {
-                    file.sync_all()?;
-                    return Ok(outcome);
-                }
-                let rate = control.rate_limit.load(Ordering::Acquire);
-                if rate == 0
-                    || chunk_start.elapsed() >= Duration::from_secs_f64(read as f64 / rate as f64)
-                {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
         }
         if state.total.is_some_and(|n| n != state.bytes) {
             return Err(io::Error::new(
