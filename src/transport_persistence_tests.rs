@@ -64,6 +64,23 @@ mod persistence_transport_tests {
         assert_eq!(fs::read(part_path(&dest)).unwrap(), b"jello");
         cleanup(&dest);
     }
+
+    #[test]
+    fn fails_closed_when_partial_mtime_changes() {
+        let dest = destination("mtime-changed");
+        let mut state = single_stream(&dest);
+        let saved = state.snapshot_for_recovery("http://127.0.0.1/test").unwrap().unwrap();
+        save_recovery(&dest, &saved).unwrap();
+        drop(state);
+        let part = part_path(&dest);
+        let file = fs::OpenOptions::new().write(true).open(&part).unwrap();
+        file.set_times(fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1))).unwrap();
+        drop(file);
+        let disk = load_recovery(&dest).unwrap();
+        assert!(TransferState::open_recovery(&dest, &disk).is_err());
+        assert_eq!(fs::read(&part).unwrap(), b"hello");
+        cleanup(&dest);
+    }
     #[test]
     fn rejects_truncated_or_expanded_part_for_stream_and_segmented_state() {
         for actual_len in [4u64, 6] {

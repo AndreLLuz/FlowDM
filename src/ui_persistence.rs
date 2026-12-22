@@ -432,6 +432,59 @@ unsafe fn save_persisted_downloads() -> io::Result<()> {
     (*APP).persistence_dirty = false;
     Ok(())
 }
+fn restore_download_record(mut d: Download, language: u8) -> (Download, Option<crate::transport::TransferState>) {
+    let dest = PathBuf::from(&d.destination);
+    let part = crate::transport::part_path_public(&dest);
+    let mut recovered_state = None;
+    if d.status == Status::Complete {
+        if !dest.is_file() {
+            d.status = Status::Error;
+            d.error = tr(language, "O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.").into();
+        }
+    } else if part.exists() {
+        let recovery = crate::transport::load_recovery(&dest).and_then(|meta| {
+            if meta.url != d.url {
+                return Err(invalid_catalog("URL da recuperação não corresponde."));
+            }
+            crate::transport::TransferState::open_recovery(&dest, &meta)
+        });
+        let recovery = match recovery {
+            Err(error) if error.kind() == io::ErrorKind::NotFound && d.downloaded() == 0 => {
+                crate::transport::TransferState::open_empty_partial(&dest)
+            }
+            result => result,
+        };
+        match recovery {
+            Ok(state) => {
+                (d.parts, d.segment_lengths) = state.segment_snapshot();
+                d.total = state.total.unwrap_or(0);
+                d.total_known = state.total.is_some();
+                d.set_resume_capability(None);
+                d.status = Status::Paused;
+                d.error.clear();
+                recovered_state = Some(state);
+            }
+            Err(e) => {
+                d.status = Status::Error;
+                d.set_resume_capability(Some(false));
+                d.error = format!("Recuperação segura indisponível: {e}. Parcial preservado.");
+            }
+        }
+    } else if d.status == Status::Cancelled {
+        // Cancelled progress is historical; there is no resumable partial.
+        d.parts = [0; 32];
+        d.segment_lengths = [0; 32];
+    } else if d.downloaded() > 0 {
+        d.status = Status::Error;
+        d.set_resume_capability(Some(false));
+        d.error = "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
+    } else {
+        d.status = Status::Queued;
+        d.error.clear();
+    }
+    (d, recovered_state)
+}
+
 unsafe fn load_persisted_downloads() {
     let records = match read_catalog_file(&(*APP).persistence_dir) {
         Ok(items) => items,
@@ -444,57 +497,18 @@ unsafe fn load_persisted_downloads() {
             return;
         }
     };
-    for mut d in records {
-        let dest = PathBuf::from(&d.destination);
-        let part = crate::transport::part_path_public(&dest);
-        if d.status == Status::Complete {
-            if !dest.is_file() {
-                d.status = Status::Error;
-                d.error = ui_text("O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.").into();
-            }
-        } else if part.exists() {
-            match crate::transport::load_recovery(&dest).and_then(|meta| {
-                if meta.url != d.url {
-                    return Err(invalid_catalog("URL da recuperação não corresponde."));
-                }
-                let state = crate::transport::TransferState::open_recovery(&dest, &meta)?;
-                Ok(state)
-            }) {
-                Ok(state) => {
-                    (d.parts, d.segment_lengths) = state.segment_snapshot();
-                    d.total = state.total.unwrap_or(0);
-                    d.total_known = state.total.is_some();
-                    d.set_resume_capability(None);
-                    d.status = Status::Paused;
-                    d.error.clear();
-                    (*APP).jobs.insert(
-                        d.id,
-                        RealJob {
-                            worker: None,
-                            state: Some(state),
-                            last_time: Instant::now(),
-                            last_bytes: d.downloaded(),
-                        },
-                    );
-                }
-                Err(e) => {
-                    d.status = Status::Error;
-                    d.set_resume_capability(Some(false));
-                    d.error = format!("Recuperação segura indisponível: {e}. Parcial preservado.");
-                }
-            }
-        } else if d.status == Status::Cancelled {
-            // Cancelled progress is historical; there is no resumable partial.
-            d.parts = [0; 32];
-            d.segment_lengths = [0; 32];
-        } else if d.downloaded() > 0 {
-            d.status = Status::Error;
-            d.set_resume_capability(Some(false));
-            d.error =
-                "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
-        } else {
-            d.status = Status::Queued;
-            d.error.clear();
+    for d in records {
+        let (d, state) = restore_download_record(d, (*APP).language);
+        if let Some(state) = state {
+            (*APP).jobs.insert(
+                d.id,
+                RealJob {
+                    worker: None,
+                    state: Some(state),
+                    last_time: Instant::now(),
+                    last_bytes: d.downloaded(),
+                },
+            );
         }
         (*APP).next_id = (*APP).next_id.max(d.id + 1);
         (*APP).downloads.push(d);
@@ -524,6 +538,394 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
 #[cfg(test)]
 mod persistence_catalog_tests {
     use super::*;
+    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    fn test_dir(label: &str) -> PathBuf {
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowdm-item05-{label}-{}-{id}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+    fn http_record(destination: &Path, status: Status) -> Download {
+        let mut d = Download::demo();
+        d.id = 7001;
+        d.real = true;
+        d.status = status;
+        d.name = "resume.bin".into();
+        d.url = "http://127.0.0.1/resume.bin".into();
+        d.destination = destination.to_string_lossy().into_owned();
+        d.parts = [0; 32];
+        d.segment_lengths = [0; 32];
+        d
+    }
+
+    fn make_recovery(
+        destination: &Path,
+        url: &str,
+        body: &[u8],
+        segments: &[(u64, u64, u64)],
+    ) {
+        let part = crate::transport::part_path_public(destination);
+        let mut file = std::fs::File::create(&part).unwrap();
+        if segments.len() == 1 {
+            file.write_all(&body[..segments[0].2 as usize]).unwrap();
+        } else {
+            file.set_len(body.len() as u64).unwrap();
+            for &(start, _, received) in segments {
+                if received > 0 {
+                    file.seek(SeekFrom::Start(start)).unwrap();
+                    file.write_all(&body[start as usize..(start + received) as usize]).unwrap();
+                }
+            }
+        }
+        file.sync_all().unwrap();
+        let part_size = file.metadata().unwrap().len();
+        let part_last_write = file.metadata().unwrap().modified().unwrap()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().min(u64::MAX as u128) as u64;
+        let mut fingerprint = ring::digest::Context::new(&ring::digest::SHA256);
+        for &(start, _, received) in segments {
+            if received > 0 {
+                fingerprint.update(&start.to_le_bytes());
+                fingerprint.update(&received.to_le_bytes());
+                fingerprint.update(&body[start as usize..(start + received) as usize]);
+            }
+        }
+        let bytes = segments.iter().map(|segment| segment.2).sum();
+        let descriptor = crate::transport::RecoveryDescriptor {
+            url: url.into(),
+            total: Some(body.len() as u64),
+            validator: Some("\"item05-v1\"".into()),
+            segments: segments.to_vec(),
+            bytes,
+            part_size,
+            part_last_write,
+            fingerprint: fingerprint.finish().as_ref().try_into().unwrap(),
+        };
+        crate::transport::save_recovery(destination, &descriptor).unwrap();
+    }
+
+    fn serve_resume_ranges(body: Vec<u8>, requests: usize) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/resume.bin", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut workers = Vec::new();
+            for _ in 0..requests {
+                let (mut stream, _) = listener.accept().unwrap();
+                let body = body.clone();
+                workers.push(thread::spawn(move || {
+                    stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+                    let mut request = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !request.ends_with(b"\r\n\r\n") {
+                        stream.read_exact(&mut byte).unwrap();
+                        request.push(byte[0]);
+                    }
+                    let request = String::from_utf8(request).unwrap();
+                    assert!(request.contains("If-Range: \"item05-v1\""));
+                    let range = request.lines().find_map(|line| {
+                        line.to_ascii_lowercase().strip_prefix("range: bytes=").map(str::to_owned)
+                    }).unwrap();
+                    let (start, end) = range.split_once('-').unwrap();
+                    let start = start.parse::<usize>().unwrap();
+                    let end = if end.is_empty() { body.len() - 1 } else { end.parse::<usize>().unwrap() };
+                    let length = end - start + 1;
+                    let headers = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {length}\r\nETag: \"item05-v1\"\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(headers.as_bytes()).unwrap();
+                    stream.write_all(&body[start..=end]).unwrap();
+                }));
+            }
+            for worker in workers { worker.join().unwrap(); }
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn empty_partial_without_descriptor_restores_as_paused() {
+        let dir = test_dir("empty-part");
+        let destination = dir.join("resume.bin");
+        let record = http_record(&destination, Status::Paused);
+        drop(crate::transport::TransferState::new(&destination).unwrap());
+        write_catalog_file(&dir, &[record]).unwrap();
+
+        let mut records = read_catalog_file(&dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+
+        assert_eq!(restored.status, Status::Paused, "{}", restored.error);
+        assert_eq!(state.as_ref().unwrap().bytes, 0);
+        assert!(crate::transport::part_path_public(&destination).is_file());
+        assert!(!destination.exists());
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn catalog_stream_restore_resumes_to_exact_bytes() {
+        let dir = test_dir("stream-reopen");
+        let destination = dir.join("resume.bin");
+        let body: Vec<u8> = (0u64..131_071).map(|n| (n.wrapping_mul(37) % 251) as u8).collect();
+        let (resume_url, server) = serve_resume_ranges(body.clone(), 1);
+        let url = resume_url.as_str();
+        let received = 12_345u64;
+        make_recovery(&destination, url, &body, &[(0, body.len() as u64 - 1, received)]);
+        let mut record = http_record(&destination, Status::Running);
+        record.url = url.into();
+        record.total = body.len() as u64;
+        record.total_known = true;
+        record.connections = 1;
+        record.category = 3;
+        record.limit = Some(64 * 1024);
+        record.parts[0] = received;
+        record.segment_lengths[0] = body.len() as u64;
+        write_catalog_file(&dir, &[record]).unwrap();
+
+        let mut records = read_catalog_file(&dir).unwrap();
+        assert_eq!(records[0].status, Status::Paused);
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        let mut state = state.unwrap_or_else(|| panic!("persisted partial should reopen: {}", restored.error));
+        assert_eq!(restored.status, Status::Paused);
+        assert_eq!(restored.downloaded(), received);
+        assert_eq!(restored.connections, 1);
+        assert_eq!(restored.category, 3);
+        assert_eq!(restored.limit, Some(64 * 1024));
+        assert_eq!(state.bytes, received);
+
+        let outcome = crate::transport::run_transfer_auto_into_with_connections(
+            &resume_url, &mut state, std::sync::Arc::new(crate::transport::TransferControl::new()), 1,
+            |_, _, _, _| {},
+        ).unwrap();
+        server.join().unwrap();
+        assert_eq!(outcome, crate::transport::TransferOutcome::Completed);
+        assert_eq!(std::fs::read(&destination).unwrap(), body);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn catalog_32_segment_restore_resumes_complete_and_partial_ranges_exactly() {
+        let dir = test_dir("segments32-reopen");
+        let destination = dir.join("resume.bin");
+        let segment_size = 4096u64;
+        let body: Vec<u8> = (0u64..(segment_size * 32)).map(|n| (n.wrapping_mul(53) % 251) as u8).collect();
+        let (resume_url, server) = serve_resume_ranges(body.clone(), 31);
+        let url = resume_url.as_str();
+        let segments: Vec<_> = (0..32u64).map(|index| {
+            let start = index * segment_size;
+            let received = match index { 0 => segment_size, 1 => 1024, _ => 0 };
+            (start, start + segment_size - 1, received)
+        }).collect();
+        make_recovery(&destination, url, &body, &segments);
+        let mut record = http_record(&destination, Status::Running);
+        record.url = url.into();
+        record.total = body.len() as u64;
+        record.total_known = true;
+        record.connections = 32;
+        record.category = 4;
+        record.limit = Some(96 * 1024);
+        for (index, (_, _, received)) in segments.iter().enumerate() {
+            record.parts[index] = *received;
+            record.segment_lengths[index] = segment_size;
+        }
+        write_catalog_file(&dir, &[record]).unwrap();
+
+        let mut records = read_catalog_file(&dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        let mut state = state.expect("32-range partial should reopen");
+        let (received, lengths) = state.segment_snapshot();
+        assert_eq!(restored.status, Status::Paused);
+        assert_eq!(restored.connections, 32);
+        assert_eq!(restored.category, 4);
+        assert_eq!(restored.limit, Some(96 * 1024));
+        assert_eq!(received[0], segment_size);
+        assert_eq!(received[1], 1024);
+        assert!(received[2..].iter().all(|&n| n == 0));
+        assert!(lengths[..32].iter().all(|&n| n == segment_size));
+
+        let outcome = crate::transport::run_transfer_auto_into_with_connections(
+            &resume_url, &mut state, std::sync::Arc::new(crate::transport::TransferControl::new()), 32,
+            |_, _, _, _| {},
+        ).unwrap();
+        server.join().unwrap();
+        assert_eq!(outcome, crate::transport::TransferOutcome::Completed);
+        assert_eq!(std::fs::read(&destination).unwrap(), body);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_catalog_with_twenty_segments_and_descriptor_resumes_exactly() {
+        let dir = test_dir("legacy20-reopen");
+        let destination = dir.join("resume.bin");
+        let segment_size = 4096u64;
+        let body: Vec<u8> = (0u64..(segment_size * 20)).map(|n| (n.wrapping_mul(71) % 251) as u8).collect();
+        let (resume_url, server) = serve_resume_ranges(body.clone(), 19);
+        let url = resume_url.as_str();
+        let segments: Vec<_> = (0..20u64).map(|index| {
+            let start = index * segment_size;
+            let received = match index { 0 => segment_size, 1 => 777, _ => 0 };
+            (start, start + segment_size - 1, received)
+        }).collect();
+        make_recovery(&destination, url, &body, &segments);
+        let mut record = http_record(&destination, Status::Running);
+        record.url = url.into();
+        record.total = body.len() as u64;
+        record.total_known = true;
+        record.connections = 16;
+        record.category = 2;
+        record.limit = Some(32 * 1024);
+        for (index, (_, _, received)) in segments.iter().enumerate() {
+            record.parts[index] = *received;
+            record.segment_lengths[index] = segment_size;
+        }
+        let legacy = legacy_catalog(&write_catalog(&[record]).unwrap(), 6, 20, 20);
+        std::fs::write(catalog_path(&dir), legacy).unwrap();
+
+        let mut records = read_catalog_file(&dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        let mut state = state.unwrap_or_else(|| panic!("legacy record did not reopen: {}", restored.error));
+        assert_eq!(restored.status, Status::Paused);
+        assert_eq!(restored.connections, 16);
+        assert_eq!(restored.category, 2);
+        assert_eq!(restored.limit, Some(32 * 1024));
+        let (received, _) = state.segment_snapshot();
+        assert_eq!(received[0], segment_size);
+        assert_eq!(received[1], 777);
+        assert!(received[2..].iter().all(|&value| value == 0));
+        let outcome = crate::transport::run_transfer_auto_into_with_connections(
+            &resume_url, &mut state, std::sync::Arc::new(crate::transport::TransferControl::new()), 16,
+            |_, _, _, _| {},
+        ).unwrap();
+        server.join().unwrap();
+        assert_eq!(outcome, crate::transport::TransferOutcome::Completed);
+        assert_eq!(std::fs::read(&destination).unwrap(), body);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_or_corrupt_recovery_files_preserve_partial_and_catalog() {
+        // Catalog says bytes were received but the .part is absent.
+        let missing_part_dir = test_dir("missing-part");
+        let missing_part_dest = missing_part_dir.join("resume.bin");
+        let mut missing_part = http_record(&missing_part_dest, Status::Paused);
+        missing_part.parts[0] = 5;
+        missing_part.segment_lengths[0] = 10;
+        write_catalog_file(&missing_part_dir, &[missing_part]).unwrap();
+        let mut records = read_catalog_file(&missing_part_dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        assert_eq!(restored.status, Status::Error);
+        assert!(state.is_none());
+        assert!(!missing_part_dest.exists());
+
+        // The zero-byte fallback must not adopt a non-empty unverified .part.
+        let unexpected_part_dir = test_dir("unexpected-nonempty-part");
+        let unexpected_part_dest = unexpected_part_dir.join("resume.bin");
+        let unexpected_part_path = crate::transport::part_path_public(&unexpected_part_dest);
+        std::fs::write(&unexpected_part_path, b"unverified").unwrap();
+        write_catalog_file(&unexpected_part_dir, &[http_record(&unexpected_part_dest, Status::Paused)]).unwrap();
+        let mut records = read_catalog_file(&unexpected_part_dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        assert_eq!(restored.status, Status::Error);
+        assert!(state.is_none());
+        assert_eq!(std::fs::read(&unexpected_part_path).unwrap(), b"unverified");
+
+        // A non-empty partial without a descriptor is kept and refused.
+        let missing_descriptor_dir = test_dir("missing-descriptor");
+        let missing_descriptor_dest = missing_descriptor_dir.join("resume.bin");
+        let missing_descriptor_part = crate::transport::part_path_public(&missing_descriptor_dest);
+        std::fs::write(&missing_descriptor_part, b"hello").unwrap();
+        let mut missing_descriptor = http_record(&missing_descriptor_dest, Status::Paused);
+        missing_descriptor.parts[0] = 5;
+        missing_descriptor.segment_lengths[0] = 10;
+        write_catalog_file(&missing_descriptor_dir, &[missing_descriptor]).unwrap();
+        let mut records = read_catalog_file(&missing_descriptor_dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        assert_eq!(restored.status, Status::Error);
+        assert!(state.is_none());
+        assert_eq!(std::fs::read(&missing_descriptor_part).unwrap(), b"hello");
+
+        // A corrupt descriptor and an existing final file are not overwritten.
+        let corrupt_descriptor_dir = test_dir("corrupt-descriptor");
+        let corrupt_descriptor_dest = corrupt_descriptor_dir.join("resume.bin");
+        let body = b"hello world";
+        make_recovery(&corrupt_descriptor_dest, "http://127.0.0.1/resume.bin", body,
+            &[(0, body.len() as u64 - 1, 5)]);
+        let corrupt_part = crate::transport::part_path_public(&corrupt_descriptor_dest);
+        let corrupt_descriptor = crate::transport::resume_path(&corrupt_descriptor_dest);
+        std::fs::write(&corrupt_descriptor, b"damaged").unwrap();
+        std::fs::write(&corrupt_descriptor_dest, b"existing final").unwrap();
+        let mut corrupt_record = http_record(&corrupt_descriptor_dest, Status::Paused);
+        corrupt_record.parts[0] = 5;
+        corrupt_record.segment_lengths[0] = body.len() as u64;
+        write_catalog_file(&corrupt_descriptor_dir, &[corrupt_record]).unwrap();
+        let mut records = read_catalog_file(&corrupt_descriptor_dir).unwrap();
+        let (restored, state) = restore_download_record(records.remove(0), 0);
+        assert_eq!(restored.status, Status::Error);
+        assert!(state.is_none());
+        assert!(corrupt_part.is_file());
+        assert_eq!(std::fs::read(&corrupt_descriptor_dest).unwrap(), b"existing final");
+
+        // Missing catalog leaves an orphan partial untouched; corrupt catalog is not rewritten.
+        let orphan_dir = test_dir("orphan");
+        let orphan_dest = orphan_dir.join("resume.bin");
+        let orphan_part = crate::transport::part_path_public(&orphan_dest);
+        std::fs::write(&orphan_part, b"orphan").unwrap();
+        assert_eq!(read_catalog_file(&orphan_dir).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(std::fs::read(&orphan_part).unwrap(), b"orphan");
+        let catalog_dir = test_dir("corrupt-catalog");
+        let catalog_dest = catalog_dir.join("resume.bin");
+        let record = http_record(&catalog_dest, Status::Queued);
+        write_catalog_file(&catalog_dir, &[record]).unwrap();
+        let catalog = catalog_path(&catalog_dir);
+        let mut damaged = std::fs::read(&catalog).unwrap();
+        damaged[20] ^= 1;
+        std::fs::write(&catalog, &damaged).unwrap();
+        assert!(read_catalog_file(&catalog_dir).is_err());
+        assert_eq!(std::fs::read(catalog).unwrap(), damaged);
+
+        for dir in [missing_part_dir, unexpected_part_dir, missing_descriptor_dir, corrupt_descriptor_dir, orphan_dir, catalog_dir] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn completed_cancelled_and_error_records_restore_safely() {
+        let dir = test_dir("states");
+        let queued_dest = dir.join("queued.bin");
+        let (queued, state) = restore_download_record(http_record(&queued_dest, Status::Queued), 0);
+        assert_eq!(queued.status, Status::Queued);
+        assert!(state.is_none());
+        let complete_dest = dir.join("complete.bin");
+        std::fs::write(&complete_dest, b"done").unwrap();
+        let (complete, state) = restore_download_record(http_record(&complete_dest, Status::Complete), 0);
+        assert_eq!(complete.status, Status::Complete);
+        assert!(state.is_none());
+        let missing_complete_dest = dir.join("missing-complete.bin");
+        let (missing_complete, _) = restore_download_record(http_record(&missing_complete_dest, Status::Complete), 0);
+        assert_eq!(missing_complete.status, Status::Error);
+        let cancelled_dest = dir.join("cancelled.bin");
+        let (cancelled, state) = restore_download_record(http_record(&cancelled_dest, Status::Cancelled), 0);
+        assert_eq!(cancelled.status, Status::Cancelled);
+        assert!(state.is_none());
+        assert!(!crate::transport::part_path_public(&cancelled_dest).exists());
+
+        let error_dest = dir.join("error.bin");
+        let body = b"error with recoverable partial";
+        let error_url = "http://127.0.0.1/error.bin";
+        make_recovery(&error_dest, error_url, body, &[(0, body.len() as u64 - 1, 9)]);
+        let mut error_record = http_record(&error_dest, Status::Error);
+        error_record.url = error_url.into();
+        error_record.parts[0] = 9;
+        error_record.segment_lengths[0] = body.len() as u64;
+        let (restored_error, state) = restore_download_record(error_record, 0);
+        assert_eq!(restored_error.status, Status::Paused);
+        assert_eq!(state.unwrap().bytes, 9);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn legacy_catalog(bytes: &[u8], version: u32, slots: usize, connections: u8) -> Vec<u8> {
         let mut body = bytes[..bytes.len() - 32].to_vec();
         const ARRAY_OFFSET: usize = 46;

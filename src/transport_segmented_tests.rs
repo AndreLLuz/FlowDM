@@ -804,6 +804,57 @@ mod segmented_tests {
         remove_recovery(&dest).unwrap();
         cleanup(&dest);
     }
+
+    #[test]
+    fn twenty_segment_descriptor_reopen_resumes_exact_bytes() {
+        let expected = body(2_097_152);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
+        let dest = destination();
+        let ranges = plan_segments(expected.len() as u64, 20).unwrap();
+        let segments: Vec<_> = ranges.into_iter().enumerate().map(|(index, (start, end))| {
+            let received = if index == 0 { end - start + 1 } else if index == 1 { 7777 } else { 0 };
+            (start, end, received)
+        }).collect();
+        let part = part_path(&dest);
+        let mut file = OpenOptions::new().read(true).write(true).create_new(true).open(&part).unwrap();
+        file.set_len(expected.len() as u64).unwrap();
+        for &(start, _, received) in &segments {
+            if received > 0 {
+                file.seek(SeekFrom::Start(start)).unwrap();
+                file.write_all(&expected[start as usize..(start + received) as usize]).unwrap();
+            }
+        }
+        file.sync_all().unwrap();
+        let part_last_write = file_time(&file).unwrap();
+        let bytes: u64 = segments.iter().map(|segment| segment.2).sum();
+        let fingerprint = fingerprint_file(&mut file, &fingerprint_spans(expected.len() as u64, &segments).unwrap()).unwrap();
+        drop(file);
+        let saved = RecoveryDescriptor {
+            url: fixture.url.clone(),
+            total: Some(expected.len() as u64),
+            validator: Some("\"fixture-v1\"".into()),
+            segments,
+            bytes,
+            part_size: expected.len() as u64,
+            part_last_write,
+            fingerprint,
+        };
+        save_recovery(&dest, &saved).unwrap();
+        let descriptor = load_recovery(&dest).unwrap();
+        let mut restored = TransferState::open_recovery(&dest, &descriptor).unwrap();
+        assert_eq!(restored.bytes, saved.bytes);
+        let (received, _) = restored.segment_snapshot();
+        assert_eq!(received[0], saved.segments[0].1 - saved.segments[0].0 + 1);
+        assert_eq!(received[1], 7777);
+        let outcome = run_transfer_auto_into_with_connections(
+            &fixture.url, &mut restored, Arc::new(TransferControl::new()), 16,
+            |_, _, _, _| {},
+        ).unwrap();
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        remove_recovery(&dest).unwrap();
+        cleanup(&dest);
+    }
     #[test]
     fn segmented_publish_never_replaces_existing_destination() {
         let fixture = Fixture::start(body(524_288), Mode::Normal, false);

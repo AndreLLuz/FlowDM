@@ -485,6 +485,28 @@ impl TransferState {
             file: Some(file),
         })
     }
+
+    pub fn open_empty_partial(destination: &Path) -> io::Result<Self> {
+        validate_destination(destination)?;
+        let part = part_path(destination);
+        let file = OpenOptions::new()
+            .write(true)
+            .read(true)
+            .share_mode(0)
+            .open(&part)?;
+        if file.metadata()?.len() != 0 {
+            return Err(invalid("Parcial sem descritor não está vazio."));
+        }
+        Ok(Self {
+            bytes: 0,
+            total: None,
+            validator: None,
+            segments: None,
+            destination: destination.to_owned(),
+            part,
+            file: Some(file),
+        })
+    }
 }
 fn validate_destination(destination: &Path) -> io::Result<()> {
     if !destination.is_absolute() || destination.file_name().is_none() {
