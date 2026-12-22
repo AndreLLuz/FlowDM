@@ -317,10 +317,14 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let destination = reader.string()?;
         let description = reader.string()?;
         let error = reader.string()?;
-        let (started_at, last_attempt_at, last_rate, last_remaining) = if version >= 4 {
-            (reader.string()?, reader.string()?, reader.u64()?, reader.u64()?)
+        let (started_at, last_attempt_at) = if version >= 4 {
+            let started_at = reader.string()?;
+            let last_attempt_at = reader.string()?;
+            let _ = reader.u64()?;
+            let _ = reader.u64()?;
+            (started_at, last_attempt_at)
         } else {
-            (String::new(), String::new(), 0, 0)
+            (String::new(), String::new())
         };
         let cancelled_bytes = if version >= 5 { reader.u64()? } else { 0 };
         let (reference, http_username) = if version >= 6 {
@@ -356,8 +360,8 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         item.actual_rate = 0;
         item.started_at = started_at;
         item.last_attempt_at = last_attempt_at;
-        item.last_rate = last_rate;
-        item.last_remaining = last_remaining;
+        item.last_rate = 0;
+        item.last_remaining = 0;
         item.cancelled_bytes = cancelled_bytes;
         item.reference = reference;
         item.http_username = http_username;
@@ -505,8 +509,8 @@ unsafe fn load_persisted_downloads() {
                 RealJob {
                     worker: None,
                     state: Some(state),
-                    last_time: Instant::now(),
-                    last_bytes: d.downloaded(),
+                    rate_epoch: Instant::now(),
+                    rate_window: RateWindow::default(),
                 },
             );
         }
@@ -1055,12 +1059,16 @@ mod persistence_catalog_tests {
         d.status = Status::Paused;
         d.parts = { let mut slots = [0u64; 32]; slots[0] = 100; slots };
         d.segment_lengths = { let mut slots = [0u64; 32]; slots[0] = 200; slots };
+        d.last_rate = 12_345;
+        d.last_remaining = 67;
         let bytes = write_catalog(&[d]).unwrap();
         let decoded = read_catalog(&bytes).unwrap();
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].id, 7);
         assert_eq!(decoded[0].parts[0], 100);
         assert_eq!(decoded[0].status, Status::Paused);
+        assert_eq!(decoded[0].last_rate, 0);
+        assert_eq!(decoded[0].last_remaining, 0);
         let mut tampered = bytes;
         tampered[35] ^= 1;
         assert!(read_catalog(&tampered).is_err());

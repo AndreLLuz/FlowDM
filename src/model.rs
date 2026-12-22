@@ -1,3 +1,5 @@
+use std::{collections::VecDeque, time::Duration};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
     Running,
@@ -106,7 +108,7 @@ impl Download {
         if self.total == 0 {
             0.0
         } else {
-            self.downloaded() as f64 / self.total as f64
+            (self.downloaded() as f64 / self.total as f64).clamp(0.0, 1.0)
         }
     }
     pub fn rate(&self) -> u64 {
@@ -144,8 +146,8 @@ impl Download {
         }
     }
     pub fn list_remaining(&self) -> Option<u64> {
-        if matches!(self.status, Status::Paused | Status::Cancelled | Status::Stopping) {
-            return (self.last_remaining > 0).then_some(self.last_remaining);
+        if self.status != Status::Running {
+            return None;
         }
         let rate = self.rate();
         (rate > 0 && self.total_known)
@@ -178,6 +180,82 @@ impl Download {
             Status::Paused | Status::Queued | Status::Cancelled => Status::Running,
             Status::Complete => Status::Complete,
             Status::Stopping | Status::Error => self.status,
+        }
+    }
+}
+
+/// Rolling transfer rate over at most the previous two seconds.
+/// Before the window fills, the average starts at the first sample.
+#[derive(Default)]
+pub struct RateWindow {
+    samples: VecDeque<(Duration, u64)>,
+}
+impl RateWindow {
+    pub const WINDOW: Duration = Duration::from_secs(2);
+
+    pub fn reset(&mut self) {
+        self.samples.clear();
+    }
+
+    pub fn sample(&mut self, elapsed: Duration, bytes: u64) -> u64 {
+        if self
+            .samples
+            .back()
+            .is_some_and(|(at, previous)| *at > elapsed || *previous > bytes)
+        {
+            self.reset();
+        }
+        if self
+            .samples
+            .back()
+            .is_some_and(|(at, previous)| *at == elapsed && *previous == bytes)
+        {
+            return self.current_rate(elapsed);
+        }
+        self.samples.push_back((elapsed, bytes));
+        let cutoff = elapsed.saturating_sub(Self::WINDOW);
+        let rate = self.current_rate(elapsed);
+        while self.samples.len() > 2 && self.samples.get(1).is_some_and(|(at, _)| *at < cutoff) {
+            self.samples.pop_front();
+        }
+        rate
+    }
+
+    fn current_rate(&self, elapsed: Duration) -> u64 {
+        let Some(&(first_at, first_bytes)) = self.samples.front() else {
+            return 0;
+        };
+        let Some(&(_, last_bytes)) = self.samples.back() else {
+            return 0;
+        };
+        let cutoff = elapsed.saturating_sub(Self::WINDOW);
+        let (base_at, base_bytes) = if elapsed < Self::WINDOW || cutoff <= first_at {
+            (first_at, first_bytes as f64)
+        } else {
+            let mut boundary = (first_at, first_bytes as f64);
+            for (&(a_at, a_bytes), &(b_at, b_bytes)) in
+                self.samples.iter().zip(self.samples.iter().skip(1))
+            {
+                if a_at <= cutoff && cutoff <= b_at && b_at > a_at {
+                    let portion =
+                        cutoff.saturating_sub(a_at).as_secs_f64() / (b_at - a_at).as_secs_f64();
+                    boundary = (
+                        cutoff,
+                        a_bytes as f64 + (b_bytes as f64 - a_bytes as f64) * portion,
+                    );
+                    break;
+                }
+                if b_at <= cutoff {
+                    boundary = (b_at, b_bytes as f64);
+                }
+            }
+            boundary
+        };
+        let seconds = elapsed.saturating_sub(base_at).as_secs_f64();
+        if seconds <= 0.0 || last_bytes as f64 <= base_bytes {
+            0
+        } else {
+            ((last_bytes as f64 - base_bytes) / seconds) as u64
         }
     }
 }
@@ -218,6 +296,96 @@ pub fn size(v: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rolling_rate_uses_two_seconds_and_tracks_sustained_change() {
+        let mut rate = RateWindow::default();
+        assert_eq!(rate.sample(Duration::ZERO, 0), 0);
+        assert_eq!(rate.sample(Duration::from_millis(200), 100_000), 500_000);
+        assert_eq!(rate.sample(Duration::from_secs(1), 100_000), 100_000);
+        assert_eq!(rate.sample(Duration::from_secs(2), 200_000), 100_000);
+    }
+    #[test]
+    fn short_burst_falls_out_of_the_two_second_window() {
+        let mut rate = RateWindow::default();
+        rate.sample(Duration::ZERO, 0);
+        rate.sample(Duration::from_millis(200), 100_000);
+        rate.sample(Duration::from_secs(1), 100_000);
+        assert_eq!(rate.sample(Duration::from_millis(2200), 100_000), 0);
+    }
+    #[test]
+    fn rolling_rate_tracks_a_sustained_change_after_the_window_moves() {
+        let mut rate = RateWindow::default();
+        rate.sample(Duration::ZERO, 0);
+        rate.sample(Duration::from_secs(1), 100_000);
+        assert_eq!(rate.sample(Duration::from_secs(2), 200_000), 100_000);
+        assert_eq!(rate.sample(Duration::from_millis(2500), 350_000), 150_000);
+    }
+    #[test]
+    fn simultaneous_downloads_keep_independent_rate_windows() {
+        let mut first = RateWindow::default();
+        let mut second = RateWindow::default();
+        first.sample(Duration::ZERO, 0);
+        second.sample(Duration::ZERO, 0);
+        assert_eq!(first.sample(Duration::from_secs(2), 204_800), 102_400);
+        assert_eq!(second.sample(Duration::from_secs(2), 400_000), 200_000);
+    }
+    #[test]
+    fn rolling_rate_reset_excludes_idle_time_and_unknown_or_zero_rate_stays_zero() {
+        let mut rate = RateWindow::default();
+        assert_eq!(rate.sample(Duration::ZERO, 10), 0);
+        assert_eq!(rate.sample(Duration::from_secs(1), 10), 0);
+        rate.reset();
+        assert_eq!(rate.sample(Duration::from_secs(100), 10), 0);
+        assert_eq!(rate.sample(Duration::from_millis(100_200), 20_010), 100_000);
+    }
+    #[test]
+    fn remaining_is_active_only_and_rounded_up() {
+        let mut d = Download::demo();
+        d.real = true;
+        d.status = Status::Running;
+        d.total_known = true;
+        d.total = 1_000_000;
+        d.parts = [0; 32];
+        d.parts[0] = 250_000;
+        d.actual_rate = 100_000;
+        assert_eq!(d.list_remaining(), Some(8));
+        d.parts = [0; 32];
+        d.parts[0] = 999_999;
+        assert_eq!(d.list_remaining(), Some(1));
+        d.actual_rate = 0;
+        assert_eq!(d.list_remaining(), None);
+        d.actual_rate = 100_000;
+        d.status = Status::Paused;
+        d.last_remaining = 88;
+        assert_eq!(d.list_remaining(), None);
+        d.status = Status::Running;
+        d.total_known = false;
+        assert_eq!(d.list_remaining(), None);
+        for status in [
+            Status::Paused,
+            Status::Stopping,
+            Status::Cancelled,
+            Status::Complete,
+            Status::Error,
+            Status::Queued,
+        ] {
+            d.status = status;
+            assert_eq!(d.list_remaining(), None, "{status:?}");
+        }
+    }
+    #[test]
+    fn fraction_is_clamped_for_inconsistent_persisted_state() {
+        let mut d = Download::demo();
+        d.real = true;
+        d.total = 100;
+        d.parts[0] = 200;
+        assert_eq!(d.fraction(), 1.0);
+    }
+    #[test]
+    fn size_keeps_familiar_mb_gb_labels_and_binary_divisors() {
+        assert_eq!(size(1_048_576), "1,000 MB");
+        assert_eq!(size(1_073_741_824), "1,000 GB");
+    }
     #[test]
     fn pause_preserves_bytes() {
         let mut d = Download::demo();

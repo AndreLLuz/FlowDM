@@ -22,6 +22,7 @@ pub enum Event {
         segments: [u64; 32],
         segment_lengths: [u64; 32],
     },
+    RateWindowReset,
     Finished {
         result: io::Result<TransferOutcome>,
         state: TransferState,
@@ -126,6 +127,7 @@ fn run_worker(
             break Err(io::Error::other(format!("Tentativas automáticas esgotadas; é possível iniciar novamente. {error}")));
         }
         if let Err(error) = state.sync_partial() { break Err(error); }
+        let _ = tx.send(Event::RateWindowReset);
         let deadline = Instant::now() + delays[retries];
         #[cfg(test)]
         control.retry_waiting.store(true, std::sync::atomic::Ordering::Release);
@@ -138,6 +140,8 @@ fn run_worker(
         if let Some(outcome) = control.stopped() {
             break Ok(outcome);
         }
+        // Start a fresh measurement origin after idle retry time has elapsed.
+        let _ = tx.send(Event::RateWindowReset);
         retries += 1;
     };
     if matches!(result, Ok(TransferOutcome::Cancelled)) {
@@ -173,7 +177,7 @@ mod tests {
                 .recv_timeout(Duration::from_secs(10))
                 .expect("worker timeout")
             {
-                Event::Snapshot { .. } => {}
+                Event::Snapshot { .. } | Event::RateWindowReset => {}
                 Event::Finished { result, state } => {
                     worker.join().unwrap();
                     return (result, state);

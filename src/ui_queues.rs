@@ -344,8 +344,19 @@ unsafe fn queue_ui_list(selected: u64, selected_task: Option<u64>) {
             if let Some(d) = (*APP).downloads.iter().find(|d| d.id == *id) {
                 cell(tasks, idx, 0, &d.name, true);
                 cell(tasks, idx, 1, &if d.total_known { size(d.total) } else { "—".into() }, false);
-                cell(tasks, idx, 2, &format!("{}%", decimal(d.fraction() * 100.0, 2)), false);
-                let remaining = if d.rate() > 0 && d.total_known { format!("{} s", d.total.saturating_sub(d.downloaded()) / d.rate()) } else { "—".into() };
+                let progress = if d.status == Status::Cancelled {
+                    tr((*APP).language, "cancelled").into()
+                } else if d.total_known {
+                    format!("{}%", decimal(d.fraction() * 100.0, 2))
+                } else {
+                    "—".into()
+                };
+                cell(tasks, idx, 2, &progress, false);
+                let remaining = if let Some(seconds) = d.list_remaining() {
+                    format!("{} s", seconds)
+                } else {
+                    String::new()
+                };
                 cell(tasks, idx, 3, &remaining, false);
             } else {
                 cell(tasks, idx, 0, &format!("Tarefa #{id}"), true);

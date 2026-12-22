@@ -106,7 +106,7 @@ O painel esquerdo permite filtrar a lista; os arquivos não são movidos fisicam
 ## Opções
 O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrão de conexões, avisos de conclusão, tema e lembrança da pasta de destino.
 Em Opções → Conexão → Exceções, escolha o esquema HTTP ou HTTPS e um host exato (example.com), *.example.com para subdomínios sem incluir o domínio principal, ou * para qualquer host. A porta é opcional: sem porta, vale para todas as portas; com porta, somente para a porta efetiva indicada. Regras específicas prevalecem sobre padrões e empates usam o menor limite. A exceção vale apenas para downloads novos; tarefas existentes e redirecionamentos mantêm o limite escolhido na criação. FTP, RTMP e MMS ainda não afetam o motor HTTP/HTTPS.
-O limitador global (KiB/s) divide o teto igualmente entre downloads HTTP/HTTPS ativos. A aba Limitar velocidade permite limitar cada tarefa; vale o menor dos dois limites aplicáveis. O estado e o valor global, assim como a opção de lembrar o limite para novas tarefas, são preservados ao fechar e reabrir. Alterações valem durante o download.
+O limitador global (KBytes/seg) divide o teto igualmente entre downloads HTTP/HTTPS ativos. A aba Limitar velocidade permite limitar cada tarefa; vale o menor dos dois limites aplicáveis. O estado e o valor global, assim como a opção de lembrar o limite para novas tarefas, são preservados ao fechar e reabrir. Alterações valem durante o download.
 
 O menu Visualizar concentra escolhas de aparência, idioma, fonte, colunas e apresentação. Apenas Português (Brasil) e Inglês estão atualmente liberados integralmente para seleção no catálogo experimental.
 

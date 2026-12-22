@@ -70,7 +70,7 @@ When the server returns a known file length, supports byte Range requests and pr
 
 Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. All 32 rows remain visible in the progress dialog; unused rows stay blank. Requesting 32 does not guarantee 32 connections.
 In Options → Connection → Exceptions, choose HTTP or HTTPS and an exact host (example.com), *.example.com for subdomains excluding the base domain, or * for any host. The port is optional: without a port, all ports match; with a port, only the specified effective port matches. More specific rules take precedence and ties use the lower limit. Exceptions apply only to new downloads; existing tasks and redirects retain the limit selected at creation. FTP, RTMP and MMS do not yet affect the HTTP/HTTPS engine.
-The global speed limiter (KiB/s) divides its cap equally among active HTTP/HTTPS downloads. The speed limit tab sets a per-task cap; the lower applicable limit wins. The global setting and value, and the option to remember a limit for new tasks, are restored when reopening the program. Changes take effect during a download.
+The global speed limiter (KB/s) divides its cap equally among active HTTP/HTTPS downloads. The speed limit tab sets a per-task cap; the lower applicable limit wins. The global setting and value, and the option to remember a limit for new tasks, are restored when reopening the program. Changes take effect during a download.
 
 Never modify .part or .fluxresume files by hand; they are checked for integrity before safe resume and publication.
 

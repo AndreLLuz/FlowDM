@@ -2351,10 +2351,18 @@ fn cancelled_row_cells(d: &Download, language: u8) -> (String, String, String) {
     (tr(language, "cancelled").into(), String::new(), String::new())
 }
 
+fn list_progress_value(d: &Download, language: u8) -> Option<String> {
+    if d.status == Status::Cancelled {
+        return Some(tr(language, "cancelled").into());
+    }
+    (d.total_known && d.total > 0 && d.status != Status::Queued).then(|| {
+        format!("{}%", decimal(d.list_fraction() * 100.0, 2))
+    })
+}
+
 unsafe fn update_list() {
     for (row, idx) in (*APP).visible.clone().iter().enumerate() {
         let d = (&(*APP).downloads)[*idx].clone();
-        let stopped = matches!(d.status, Status::Paused | Status::Cancelled);
         let cancelled_cells = (d.status == Status::Cancelled)
             .then(|| cancelled_row_cells(&d, (*APP).language));
         let display_rate = d.list_rate();
@@ -2397,9 +2405,9 @@ unsafe fn update_list() {
             },
             if let Some((progress, _, _)) = &cancelled_cells {
                 progress.clone()
-            } else if stopped && d.total_known && d.total > 0 {
-                format!("{}%", decimal(d.list_fraction() * 100.0, 2))
-            } else { status(&d) },
+            } else {
+                list_progress_value(&d, (*APP).language).unwrap_or_else(|| status(&d))
+            },
             remaining,
             rate,
             d.last_attempt_at.clone(),
@@ -3041,9 +3049,9 @@ unsafe fn update_progress() {
             Status::Error => unreachable!(),
         }
     };
-    let detail_rate = if matches!(d.status, Status::Paused | Status::Stopping) { d.last_rate } else { d.rate() };
+    let detail_rate = d.rate();
     let rate = if detail_rate == 0 {
-        "—".into()
+        String::new()
     } else {
         format!(
             "{}/{}",
@@ -3059,7 +3067,7 @@ unsafe fn update_progress() {
         Some(seconds) if seconds >= 3600 => format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60),
         Some(seconds) if seconds >= 60 => format!("{} min {} s", seconds / 60, seconds % 60),
         Some(seconds) => ui_format("{} seg.", &[seconds.to_string()]),
-        None => "—".into(),
+        None => String::new(),
     };
     let downloaded = if d.total_known {
         format!(
@@ -6148,7 +6156,8 @@ unsafe fn open_speed_dialog() {
     (*APP).speed_window = h;
     label(
         h,
-        ui_text("Limite global de velocidade (KiB/s):"),
+        &ui_text("Limite global de velocidade (KiB/s):")
+            .replace("KiB/s", ui_text("KBytes/seg")),
         810,
         [18, 18, 385, 24],
     );
@@ -6719,13 +6728,18 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                         &ui_format(
                             "Limitador global ligado: {kib} KiB/s.",
                             &[format!("{}", kib)],
-                        ),
+                        )
+                        .replace("KiB/s", ui_text("KBytes/seg")),
                     );
                 }
                 _ => {
                     MessageBoxW(
                         h,
-                        wide(ui_text("Informe um limite entre 1 e 102400 KiB/s.")).as_ptr(),
+                        wide(
+                            &ui_text("Informe um limite entre 1 e 102400 KiB/s.")
+                                .replace("KiB/s", ui_text("KBytes/seg")),
+                        )
+                        .as_ptr(),
                         wide("FlowDM").as_ptr(),
                         0x30,
                     );
@@ -6948,7 +6962,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 &ui_format(
                     "Limitador global ligado: {} KiB/s.",
                     &[format!("{}", (*APP).speed_limit_kib)],
-                ),
+                )
+                .replace("KiB/s", ui_text("KBytes/seg")),
             );
         }
         181 => {
@@ -8636,8 +8651,8 @@ unsafe fn draw_grid(h: Hwnd) {
 struct RealJob {
     worker: Option<Worker>,
     state: Option<TransferState>,
-    last_time: Instant,
-    last_bytes: u64,
+    rate_epoch: Instant,
+    rate_window: RateWindow,
 }
 fn managed_folder(p: &std::path::Path) -> bool {
     let base = default_folder();
@@ -8935,6 +8950,27 @@ mod filename_tests {
     }
 
     #[test]
+    fn progress_text_is_clamped_and_keeps_saved_progress_in_error_state() {
+        let mut download = Download::demo();
+        download.real = true;
+        download.status = Status::Error;
+        download.total_known = true;
+        download.total = 100;
+        download.parts = [0; 32];
+        download.parts[0] = 150;
+        assert_eq!(list_progress_value(&download, 0).as_deref(), Some("100,00%"));
+    }
+
+    #[test]
+    fn global_limit_unit_uses_existing_localized_kbytes_label() {
+        assert_eq!(tr(28, "KBytes/seg"), "KBytes/seg");
+        assert_eq!(tr(0, "KBytes/seg"), "KB/s");
+        let label = tr(28, "Limite global de velocidade (KiB/s):")
+            .replace("KiB/s", tr(28, "KBytes/seg"));
+        assert!(!label.contains("KiB/s"));
+    }
+
+    #[test]
     fn metadata_reply_requires_current_job_url_and_deadline() {
         use crate::metadata_service::{MetadataOutcome, MetadataResult};
         let url = "https://example.org/download?id=1";
@@ -9126,8 +9162,8 @@ unsafe fn start_real(idx: usize) {
     let job = (*APP).jobs.entry(d.id).or_insert_with(|| RealJob {
         worker: None,
         state: None,
-        last_time: Instant::now(),
-        last_bytes: d.downloaded(),
+        rate_epoch: Instant::now(),
+        rate_window: RateWindow::default(),
     });
     if job.worker.is_some() {
         return;
@@ -9171,8 +9207,8 @@ unsafe fn start_real(idx: usize) {
     match worker {
         Ok(worker) => {
             let job = (*APP).jobs.get_mut(&d.id).unwrap();
-            job.last_time = Instant::now();
-            job.last_bytes = d.downloaded();
+            job.rate_epoch = Instant::now();
+            job.rate_window.reset();
             job.worker = Some(worker);
             let item = &mut (&mut (*APP).downloads)[idx];
             item.status = Status::Running;
@@ -9187,12 +9223,17 @@ unsafe fn start_real(idx: usize) {
             item.set_resume_capability(None);
             item.error.clear();
             item.actual_rate = 0;
+            item.last_rate = 0;
+            item.last_remaining = 0;
             (*APP).persistence_dirty = true;
         }
         Err(e) => {
             let item = &mut (&mut (*APP).downloads)[idx];
             item.status = Status::Error;
             item.error = e.to_string();
+            item.actual_rate = 0;
+            item.last_rate = 0;
+            item.last_remaining = 0;
             (*APP).persistence_dirty = true;
             MessageBoxW(
                 (*APP).main,
@@ -9224,6 +9265,9 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         if d.status == Status::Running {
             d.last_attempt_at = transfer_local_timestamp();
         }
+        d.actual_rate = 0;
+        d.last_rate = 0;
+        d.last_remaining = 0;
         if cancel {
             worker.control.cancel();
         } else {
@@ -9253,6 +9297,8 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
             d.parts = [0; 32];
             d.segment_lengths = [0; 32];
             d.last_rate = 0;
+            d.last_remaining = 0;
+            d.actual_rate = 0;
             d.set_resume_capability(None);
         }
         d.status = if cancel {
@@ -9320,8 +9366,15 @@ unsafe fn poll_real() {
                 };
                 let d = &mut (&mut (*APP).downloads)[idx];
                 match event {
+                    Event::RateWindowReset => {
+                        job.rate_window.reset();
+                        job.rate_epoch = Instant::now();
+                        d.actual_rate = 0;
+                        d.last_rate = 0;
+                        d.last_remaining = 0;
+                    }
                     Event::Snapshot {
-                        bytes,
+                        bytes: _,
                         total,
                         segments,
                         segment_lengths,
@@ -9331,17 +9384,6 @@ unsafe fn poll_real() {
                         d.segment_lengths = segment_lengths;
                         d.total = total.unwrap_or(0);
                         d.total_known = total.is_some();
-                        let elapsed = job.last_time.elapsed().as_secs_f64();
-                        if elapsed >= 0.2 {
-                            d.actual_rate =
-                                (bytes.saturating_sub(job.last_bytes) as f64 / elapsed) as u64;
-                            if d.status == Status::Running && d.actual_rate > 0 {
-                                d.remember_transfer_sample();
-                                (*APP).persistence_dirty = true;
-                            }
-                            job.last_time = Instant::now();
-                            job.last_bytes = bytes;
-                        }
                     }
                     Event::Finished { result, state } => {
                         finished = true;
@@ -9349,6 +9391,8 @@ unsafe fn poll_real() {
                             d.last_attempt_at = transfer_local_timestamp();
                         }
                         d.actual_rate = 0;
+                        d.last_rate = 0;
+                        d.last_remaining = 0;
                         match result {
                             Ok(outcome) => {
                                 if outcome == TransferOutcome::Cancelled {
@@ -9397,6 +9441,12 @@ unsafe fn poll_real() {
                         }
                     }
                 }
+            }
+            if !finished && (&(*APP).downloads)[idx].status == Status::Running {
+                let d = &mut (&mut (*APP).downloads)[idx];
+                d.actual_rate = job
+                    .rate_window
+                    .sample(job.rate_epoch.elapsed(), d.downloaded());
             }
             if finished {
                 if (*APP).requeue_after_stop.remove(&id)
