@@ -3,6 +3,7 @@
 Nesta versão, FluxoDM passa a utilizar a marca FlowDM (Flow Download Manager), com licença MIT.
 
 - Interface e progresso refinados, localização estimada do servidor, bandeja de downloads e controles de fila.
+- Tela Sobre e ajuda offline atualizadas com a marca FlowDM, licença MIT e estado experimental da versão 0.1.3.
 - Retomada HTTP verificada, preservação do progresso e confirmação de cancelamento.
 - Integração opcional com Brave, com preparação do auxiliar pelo instalador e carregamento da extensão confirmado pelo usuário.
 - Instalador Windows x64 por usuário, em AppData\Local\Programs\FluxoDM. Essa opção evita privilégios administrativos para o aplicativo e preserva o caminho da versão anterior. A instalação em Program Files será avaliada para a versão 1.0 estável.

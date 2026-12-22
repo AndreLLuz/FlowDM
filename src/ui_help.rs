@@ -385,8 +385,8 @@ unsafe fn help_about() {
         "Independent HTTP/HTTPS and Torrent/Magnet download\nmanager with categories, queues and scheduling."),
         923, [30, 126, 470, 66]);
     label(h, help_text((*APP).language,
-        "Desenvolvimento: André Luz  •  Windows 10/11\nProjeto não afiliado ao Internet Download Manager.\nLicença e distribuição pública ainda em definição.",
-        "Development: André Luz  •  Windows 10/11\nNot affiliated with Internet Download Manager.\nPublic distribution and licensing are not yet finalized."),
+        "Desenvolvimento: André Luz  •  Windows 10/11\nLicença MIT • Prévia experimental.\nProjeto não afiliado ao Internet Download Manager.",
+        "Development: André Luz  •  Windows 10/11\nMIT License • Experimental release.\nNot affiliated with Internet Download Manager."),
         924, [30, 203, 473, 72]);
     ctrl(h, "BUTTON", "GitHub", 925, TABSTOP, [292, 286, 95, 30]);
     ctrl(h, "BUTTON", help_text((*APP).language, "Fechar", "Close"), 926, TABSTOP, [396, 286, 96, 30]);

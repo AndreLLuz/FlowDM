@@ -7,9 +7,9 @@ Flow Download Manager (FlowDM) is an experimental, independent download manager 
 - Safe pause/resume of eligible downloads with integrity checks.
 - Categories, destination folders, priorities, queues and start/stop schedules.
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
-- Optional Brave, Chrome and Edge browser extension via Native Messaging.
+- Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.
 
-FlowDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.3.
+FlowDM is not affiliated with Internet Download Manager. The FlowDM 0.1.3 experimental preview is available on GitHub under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Version: 0.1.3.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 

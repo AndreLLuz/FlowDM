@@ -135,7 +135,7 @@
   "Sobre o FlowDM": "FlowDM 정보",
   "Versão experimental": "실험적 릴리스",
   "Gerenciador independente de downloads HTTP/HTTPS,\nTorrent/Magnet, categorias, filas e agendamento.": "카테고리, 대기열 및 예약 기능을 갖춘 독립적인 HTTP/HTTPS 및 Torrent/Magnet 다운로드\n관리자.",
-  "Desenvolvimento: André Luz  •  Windows 10/11\nProjeto não afiliado ao Internet Download Manager.\nLicença e distribuição pública ainda em definição.": "개발: André Luz • Windows 10/11\nInternet Download Manager와 관련이 없습니다.\n공개 배포 및 라이센스가 아직 확정되지 않았습니다.",
+  "Desenvolvimento: André Luz  •  Windows 10/11\nLicença MIT • Prévia experimental.\nProjeto não afiliado ao Internet Download Manager.": "개발: André Luz • Windows 10/11\nMIT License • Experimental preview.\nInternet Download Manager와 관련이 없습니다.",
   "Fechar": "닫다",
   "A página oficial de versões será aberta para conferência manual.\nO FlowDM não baixa nem instala atualizações automaticamente.": "수동 확인을 위해 공식 릴리스 페이지가 열립니다.\nFlowDM는 업데이트를 자동으로 다운로드하거나 설치하지 않습니다.",
   "Verificar atualizações": "업데이트 확인",
