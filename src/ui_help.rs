@@ -1,4 +1,4 @@
-// Native, offline help reader for FluxoDM. Text is owned by the project.
+// Native, offline help reader for FlowDM. Text is owned by the project.
 // No IDM documentation is copied or loaded at runtime.
 const FLUXODM_GITHUB: &str = "https://github.com/AndreLLuz/FluxoDM";
 const FLUXODM_ISSUES: &str = "https://github.com/AndreLLuz/FluxoDM/issues";
@@ -162,7 +162,7 @@ unsafe fn help_open_url(url: &str) {
     if result as usize <= 32 {
         MessageBoxW((*APP).main,
             wide(help_text((*APP).language, "Não foi possível abrir o navegador.", "Could not open your browser.")).as_ptr(),
-            wide("FluxoDM").as_ptr(), 0x30);
+            wide("FlowDM").as_ptr(), 0x30);
     }
 }
 unsafe fn help_copy_share_link() -> bool { copy_support_text(FLUXODM_GITHUB) }
@@ -275,7 +275,7 @@ unsafe fn help_open(index: usize) {
         help_show_topic(index, false);
         return;
     }
-    let h = window(help_text((*APP).language, "Manual do Flux Download Manager", "Flux Download Manager Manual"),
+    let h = window(help_text((*APP).language, "Manual do Flow Download Manager", "Flow Download Manager Manual"),
         1300, 760, (*APP).main, false);
     if h.is_null() { return; }
     (*APP).help_window = h;
@@ -325,7 +325,7 @@ unsafe fn help_open(index: usize) {
 unsafe fn help_update_language() {
     if !(*APP).help_window.is_null() {
         set_text((*APP).help_window,
-            help_text((*APP).language, "Manual do Flux Download Manager", "Flux Download Manager Manual"));
+            help_text((*APP).language, "Manual do Flow Download Manager", "Flow Download Manager Manual"));
         for (id, pt, en) in [
             (901,"Ocultar","Hide"),(902,"Voltar","Back"),(903,"Imprimir","Print"),(904,"Opções","Options")
         ] { set_text(item((*APP).help_window, id), help_text((*APP).language, pt, en)); }
@@ -343,7 +343,7 @@ unsafe fn help_tip_of_day() {
           "Ctrl+N adds a new HTTP/HTTPS download.",
           "Hover over a disabled toolbar button to read its tooltip.",
           "Delete removes a list entry, not the downloaded file.",
-          "Use Schedule to set weekday start/stop times; keep FluxoDM running.",
+          "Use Schedule to set weekday start/stop times; keep FlowDM running.",
           "A strong ETag helps protect safe HTTP resume.",
           "For Torrent tasks, select a new empty destination folder.",
           "Use the View menu to change toolbar size and language."
@@ -353,7 +353,7 @@ unsafe fn help_tip_of_day() {
           ui_text("Ctrl+N adiciona um novo download HTTP/HTTPS."),
           ui_text("Passe o mouse sobre um botão desativado para ler a explicação."),
           ui_text("Excluir remove o registro da lista, não o arquivo baixado."),
-          ui_text("Agende dias e horários das filas e mantenha o FluxoDM aberto."),
+          ui_text("Agende dias e horários das filas e mantenha o FlowDM aberto."),
           ui_text("Um ETag forte ajuda a proteger a retomada segura de downloads."),
           ui_text("Para Torrent, escolha uma pasta nova e vazia."),
           ui_text("Use Visualizar para alterar tamanho dos botões e idioma.")
@@ -363,7 +363,7 @@ unsafe fn help_tip_of_day() {
     GetLocalTime(&mut now);
     let day_key = now.year as usize * 372 + now.month as usize * 31 + now.day as usize;
     MessageBoxW((*APP).main, wide(messages[day_key % messages.len()]).as_ptr(),
-        wide(help_text((*APP).language, "Dica do dia — FluxoDM", "Tip of the day — FluxoDM")).as_ptr(), 0x40);
+        wide(help_text((*APP).language, "Dica do dia — FlowDM", "Tip of the day — FlowDM")).as_ptr(), 0x40);
 }
 unsafe fn help_about() {
     if !(*APP).about_window.is_null() {
@@ -371,13 +371,13 @@ unsafe fn help_about() {
         SetForegroundWindow((*APP).about_window);
         return;
     }
-    let h = window(help_text((*APP).language, "Sobre o FluxoDM", "About FluxoDM"),
+    let h = window(help_text((*APP).language, "Sobre o FlowDM", "About FlowDM"),
         540, 355, (*APP).main, false);
     if h.is_null() { return; }
     (*APP).about_window = h;
     let icon = ctrl(h, "STATIC", "", 920, 3, [30, 34, 60, 60]); // SS_ICON
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
-    label(h, "Flux Download Manager", 921, [98, 32, 407, 32]);
+    label(h, "Flow Download Manager", 921, [98, 32, 407, 32]);
     label(h, &format!("v{} — {}", env!("CARGO_PKG_VERSION"),
         help_text((*APP).language, "Versão experimental", "Experimental release")), 922, [100, 66, 390, 28]);
     label(h, help_text((*APP).language,
@@ -404,8 +404,8 @@ unsafe fn help_command(id: i32) -> bool {
         1307 => {
             MessageBoxW((*APP).main,
                 wide(help_text((*APP).language,
-                    "A página oficial de versões será aberta para conferência manual.\nO FluxoDM não baixa nem instala atualizações automaticamente.",
-                    "The official releases page will open for a manual check.\nFluxoDM does not download or install updates automatically.")).as_ptr(),
+                    "A página oficial de versões será aberta para conferência manual.\nO FlowDM não baixa nem instala atualizações automaticamente.",
+                    "The official releases page will open for a manual check.\nFlowDM does not download or install updates automatically.")).as_ptr(),
                 wide(help_text((*APP).language,"Verificar atualizações","Check for updates")).as_ptr(), 0x40);
             help_open_url(FLUXODM_RELEASES);
         }
@@ -413,9 +413,9 @@ unsafe fn help_command(id: i32) -> bool {
             if help_copy_share_link() {
                 MessageBoxW((*APP).main,
                     wide(help_text((*APP).language,
-                        "O endereço do repositório FluxoDM foi copiado para a área de transferência.",
-                        "The FluxoDM repository address was copied to your clipboard.")).as_ptr(),
-                    wide("FluxoDM").as_ptr(), 0x40);
+                        "O endereço do repositório FlowDM foi copiado para a área de transferência.",
+                        "The FlowDM repository address was copied to your clipboard.")).as_ptr(),
+                    wide("FlowDM").as_ptr(), 0x40);
             } else {
                 help_open_url(FLUXODM_GITHUB);
             }
@@ -438,14 +438,14 @@ unsafe fn help_command(id: i32) -> bool {
                     MessageBoxW((*APP).help_window,wide(help_text((*APP).language,
                         "Não foi possível abrir o manual HTML. Confira a pasta help ao lado do executável.",
                         "Could not open the HTML manual. Check the help folder beside the executable.")).as_ptr(),
-                        wide("FluxoDM").as_ptr(),0x30);
+                        wide("FlowDM").as_ptr(),0x30);
                 }
             } else {
                 MessageBoxW((*APP).help_window,
                     wide(help_text((*APP).language,
                         "Manual HTML não encontrado. Copie a pasta help para junto do executável.",
                         "HTML manual not found. Copy the help folder beside the executable.")).as_ptr(),
-                    wide("FluxoDM").as_ptr(),0x30);
+                    wide("FlowDM").as_ptr(),0x30);
             }
         }
         904 if !(*APP).help_window.is_null() => {

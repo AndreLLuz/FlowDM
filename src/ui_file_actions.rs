@@ -81,7 +81,7 @@ unsafe fn selected_file_action(action:i32,owner:Hwnd){
  let Some(download)=d else{return};
  if !file_action(&download,action,owner){
   MessageBoxW(owner,wide(ui_text("Nao foi possivel abrir este arquivo ou pasta. Confira se o destino ainda existe.")).as_ptr(),
-   wide("FluxoDM").as_ptr(),0x30);
+   wide("FlowDM").as_ptr(),0x30);
  }
 }
 

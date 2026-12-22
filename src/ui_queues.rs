@@ -119,6 +119,7 @@ unsafe fn queue_running_total() -> usize {
 }
 unsafe fn queue_slot_available(download_id: u64) -> bool {
     let id = (*APP).queue_plan.queue_for(download_id);
+    if id == 0 { return queue_running_total() < (*APP).queue_plan.global_concurrency as usize; }
     let Some(queue) = (*APP).queue_plan.get(id) else {
         return false;
     };
@@ -239,7 +240,85 @@ unsafe fn queue_ui_update_status() {
         String::new()
     };
     set_text(item(h, 630), &info);
+    let active = (*APP).queue_plan.get(id).is_some_and(|q| q.active);
+    let queue_page = (*APP).scheduler_page != 2;
+    enable(h, 608, queue_page && !active);
+    enable(h, 609, queue_page && active);
+    enable(h, 605, queue_page && id > 2);
 }
+unsafe fn queue_title(q: &queues::Queue) -> String {
+    match q.id {
+        1 => ui_text("Fila Principal de Download").to_owned(),
+        2 => ui_text("Fila de Sincronização").to_owned(),
+        _ => q.name.clone(),
+    }
+}
+
+unsafe fn scheduler_show_page(h: Hwnd) {
+    let page = (*APP).scheduler_page;
+    let sync = (*APP).scheduler_selected == 2;
+    for id in [610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 6103, 6104, 6105, 6106, 6107, 6108, 6109, 6110, 6111, 6112, 6113, 6114, 6115, 6116, 6117] {
+        show(h, id, page == 0);
+    }
+    for id in [603, 626, 627, 628, 635, 6118, 6119, 6120] {
+        show(h, id, page == 1);
+    }
+    for id in [6105, 6106, 6107] {
+        show(h, id, page == 0 && !sync);
+    }
+    for id in 6122..=6127 {
+        show(h, id, page == 0 && sync);
+    }
+    for id in [602, 622, 623, 624, 632, 634, 637, 638, 639, 640] {
+        show(h, id, false);
+    }
+    show(h, 633, page != 2);
+    for id in [5408, 5409, 5410, 5411, 5412, 5413, 5416, 5417] {
+        show(h, id, page == 2);
+    }
+    show(h, 6100, page != 2);
+    show(h, 6101, page != 2);
+    set_text(item(h, 6100), if page == 0 { "• Agendar" } else { "Agendar" });
+    set_text(item(h, 6101), if page == 1 { "• Arquivos na lista da fila" } else { "Arquivos na lista da fila" });
+    let title = if page == 2 { "Limites e configurações de filas".to_owned() } else {
+        (*APP).queue_plan.get((*APP).scheduler_selected).map(|q| queue_title(q)).unwrap_or_default()
+    };
+    set_text(item(h, 633), &title);
+    queue_ui_update_status();
+    InvalidateRect(h, null(), 1);
+}
+
+unsafe fn scheduler_update_dependencies(h: Hwnd) {
+    let start = check(h, 611);
+    let sync = (*APP).scheduler_selected == 2;
+    enable(h, 612, start);
+    enable(h, 614, check(h, 613));
+    enable(h, 6105, start && !sync);
+    enable(h, 6103, !sync);
+    enable(h, 6104, sync);
+    let once = start && !sync && check(h, 6105);
+    let weekly = start && (sync || check(h, 6106));
+    enable(h, 6106, start && !sync);
+    enable(h, 6107, once);
+    for id in 615..=621 { enable(h, id, weekly); }
+    enable(h, 6122, start && sync);
+    let repeat = start && sync && check(h, 6122);
+    for id in 6123..=6126 {
+        enable(h, id, repeat);
+    }
+    enable(h, 6127, start && sync);
+    enable(h, 6108, true);
+    enable(h, 6109, check(h, 6108));
+    enable(h, 6110, true);
+    enable(h, 6111, check(h, 6110));
+    enable(h, 6112, check(h, 6110));
+    enable(h, 6113, true);
+    enable(h, 6114, true);
+    enable(h, 6115, true);
+    enable(h, 6116, check(h, 6115));
+    enable(h, 6117, check(h, 6115));
+}
+
 unsafe fn queue_ui_list(selected: u64, selected_task: Option<u64>) {
     let h = (*APP).scheduler;
     if h.is_null() {
@@ -249,35 +328,40 @@ unsafe fn queue_ui_list(selected: u64, selected_task: Option<u64>) {
     SendMessageW(lb, 0x184, 0, 0);
     let mut queue_index = 0;
     for (index, q) in (*APP).queue_plan.queues.iter().enumerate() {
-        let text = format!(
-            "{}{} ({})",
-            localized_queue_name(active_language(), &q.name),
-            if q.active { " [ON]" } else { "" },
-            q.order.len()
-        );
+        let text = queue_title(q);
         SendMessageW(lb, 0x180, 0, wide(&text).as_ptr() as isize);
         if q.id == selected {
             queue_index = index;
         }
     }
+    SendMessageW(lb, 0x180, 0, wide("Limites de download").as_ptr() as isize);
+    if (*APP).scheduler_page == 2 { queue_index = (*APP).queue_plan.queues.len(); }
     SendMessageW(lb, 0x186, queue_index, 0);
     let tasks = item(h, 626);
-    SendMessageW(tasks, 0x184, 0, 0);
+    SendMessageW(tasks, 0x1009, 0, 0);
     if let Some(q) = (*APP).queue_plan.get(selected) {
         for (idx, id) in q.order.iter().enumerate() {
-            let text = if let Some(d) = (*APP).downloads.iter().find(|d| d.id == *id) {
-                format!("{:02}. {} — {}", idx + 1, d.name, status(d))
+            if let Some(d) = (*APP).downloads.iter().find(|d| d.id == *id) {
+                cell(tasks, idx, 0, &d.name, true);
+                cell(tasks, idx, 1, &if d.total_known { size(d.total) } else { "—".into() }, false);
+                cell(tasks, idx, 2, &format!("{}%", decimal(d.fraction() * 100.0, 2)), false);
+                let remaining = if d.rate() > 0 && d.total_known { format!("{} s", d.total.saturating_sub(d.downloaded()) / d.rate()) } else { "—".into() };
+                cell(tasks, idx, 3, &remaining, false);
             } else {
-                ui_format("{:02}. Tarefa #{}", &[format!("{:02}", idx + 1), format!("{}", id)])
-            };
-            SendMessageW(tasks, 0x180, 0, wide(&text).as_ptr() as isize);
+                cell(tasks, idx, 0, &format!("Tarefa #{id}"), true);
+            }
         }
         let task_index = selected_task
             .and_then(|id| q.order.iter().position(|&x| x == id))
             .unwrap_or(0);
         if !q.order.is_empty() {
-            SendMessageW(tasks, 0x186, task_index, 0);
+            let mut state: LvItem = zeroed();
+            state.state_mask = 2;
+            state.state = 2;
+            SendMessageW(tasks, 0x102b, task_index, &state as *const _ as isize);
         }
+        enable(h, 627, task_index > 0 && !q.order.is_empty());
+        enable(h, 628, task_index + 1 < q.order.len());
     }
     queue_ui_update_status();
 }
@@ -290,13 +374,14 @@ unsafe fn queue_ui_show_fields() {
     let Some(q) = (*APP).queue_plan.get(id) else {
         return;
     };
+    (*APP).scheduler_loading = true;
     set_text(item(h, 602), &q.name);
     set_text(item(h, 603), &q.concurrency.to_string());
     set_check(h, 610, q.start_on_launch);
     set_check(h, 611, q.scheduled_start.is_some());
-    set_text(item(h, 612), &queues::format_time(q.scheduled_start));
+    set_text(item(h, 612), &queues::format_time(q.scheduled_start.or(Some(23 * 60))));
     set_check(h, 613, q.scheduled_stop.is_some());
-    set_text(item(h, 614), &queues::format_time(q.scheduled_stop));
+    set_text(item(h, 614), &queues::format_time(q.scheduled_stop.or(Some(7 * 60 + 30))));
     for day in 0..7 {
         set_check(h, 615 + day, q.weekdays & (1 << day) != 0);
     }
@@ -320,21 +405,75 @@ unsafe fn queue_ui_show_fields() {
         .position(|q| q.id == (*APP).queue_plan.default_queue)
         .unwrap_or(0);
     SendMessageW(defaults, 0x14e, index, 0);
+    set_check(h, 6103, id != 2);
+    set_check(h, 6104, id == 2);
+    scheduler_update_dependencies(h);
+    (*APP).scheduler_loading = false;
+    enable(h, 606, false);
     queue_ui_list(id, None);
+    scheduler_show_page(h);
 }
 unsafe fn queue_ui_error(message: &str) {
     MessageBoxW(
         (*APP).scheduler,
         wide(message).as_ptr(),
-        wide(ui_text("FluxoDM — filas")).as_ptr(),
+        wide(ui_text("FlowDM — filas")).as_ptr(),
         0x30,
     );
+}
+
+unsafe fn open_queue_name_dialog() {
+    if !(*APP).queue_name_window.is_null() {
+        present_window((*APP).queue_name_window);
+        return;
+    }
+    let owner = if (*APP).queue_context_target.is_some() { (*APP).main } else { (*APP).scheduler };
+    let h = window("Entre com o nome da fila", 330, 190, owner, false);
+    (*APP).queue_name_window = h;
+    label(h, "Entre com um nome para a nova fila que será mostrada na lista de filas", 645, [16, 14, 292, 44]);
+    edit(h, &format!("Fila #{}", (*APP).queue_plan.next_queue_id), 646, [16, 66, 292, 30]);
+    button(h, "OK", 647, [72, 112, 82, 30]);
+    button(h, "Cancelar", 648, [170, 112, 92, 30]);
+    theme();
+    ShowWindow(h, 5);
+    present_window(h);
+}
+
+unsafe fn create_named_queue(h: Hwnd) {
+    let name = get_text(item(h, 646)).trim().to_owned();
+    if name.is_empty() {
+        queue_ui_error("Informe um nome para a fila.");
+        return;
+    }
+    let target = (*APP).queue_context_target;
+    if target.is_none() && !queue_ui_apply() { return; }
+    if target.is_some_and(|id| !context_queue_eligible(id)) { close_window(h); return; }
+    if name.len() > 96 || name.chars().any(char::is_control) { queue_ui_error(ui_text("Nome de fila inválido.")); return; }
+    if let Some(new_id) = (*APP).queue_plan.add_queue(&name) {
+        (*APP).scheduler_selected = new_id;
+        (*APP).scheduler_page = 0;
+        (*APP).queue_dirty = true;
+        if let Some(id) = target { (*APP).queue_plan.assign(id, new_id); }
+        close_window((*APP).queue_name_window);
+        rebuild_list();
+        queue_ui_show_fields();
+    } else {
+        queue_ui_error(ui_text("Limite de 8 filas atingido."));
+    }
+}
+unsafe fn queue_name_dialog_commands(id: i32) {
+    match id {
+        647 => create_named_queue((*APP).queue_name_window),
+        648 => close_window((*APP).queue_name_window),
+        _ => {}
+    }
 }
 unsafe fn queue_ui_apply() -> bool {
     let h = (*APP).scheduler;
     if h.is_null() {
         return true;
     }
+    if (*APP).scheduler_page == 2 { return save_download_limits(h); }
     let name = get_text(item(h, 602)).trim().to_string();
     let concurrency = get_text(item(h, 603)).trim().parse::<u8>().ok();
     let global = get_text(item(h, 622)).trim().parse::<u8>().ok();
@@ -402,9 +541,15 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         let new_id = (&(*APP).queue_plan.queues)
             .get(index.max(0) as usize)
             .map(|q| q.id);
-        if let Some(new_id) = new_id {
+        if index == (*APP).queue_plan.queues.len() as isize {
+            if queue_ui_apply() {
+                (*APP).scheduler_page = 2;
+                scheduler_show_page(h);
+            } else { queue_ui_list((*APP).scheduler_selected, None); }
+        } else if let Some(new_id) = new_id {
             if queue_ui_apply() {
                 (*APP).scheduler_selected = new_id;
+                if (*APP).scheduler_page == 2 { (*APP).scheduler_page = 0; }
                 queue_ui_show_fields();
             } else {
                 queue_ui_list((*APP).scheduler_selected, None);
@@ -426,20 +571,22 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         return true;
     }
     match id {
-        604 => {
-            if queue_ui_apply() {
-                if let Some(new_id) = (*APP)
-                    .queue_plan
-                    .add_queue(&ui_format("Fila {}", &[format!("{}", (*APP).queue_plan.next_queue_id)]))
-                {
-                    (*APP).scheduler_selected = new_id;
-                    (*APP).queue_dirty = true;
-                    queue_ui_show_fields();
-                } else {
-                    queue_ui_error(ui_text("Limite de 8 filas atingido."));
-                }
-            }
+        6100 | 6101 => {
+            (*APP).scheduler_page = (id - 6100) as usize;
+            scheduler_show_page(h);
         }
+        610 | 611 | 613 | 6105 | 6106 | 6108 | 6110 | 6115 | 615..=621 | 602 | 603 | 612 | 614 | 622 | 624 | 632 => {
+            scheduler_update_dependencies(h);
+            if !(*APP).scheduler_loading && id != 6105 && id != 6106 && (code == 0 || code == 0x300 || code == 1) { enable(h, 606, true); }
+        }
+        6107 | 6109 | 6111 => enable(h, 606, true),
+        6122 => scheduler_update_dependencies(h),
+        5408 | 5412 if code == 0 => {
+            update_download_limit_controls(h);
+            enable(h, 606, true);
+        }
+        5410 | 5416 if code == 0x300 => enable(h, 606, true),
+        604 => open_queue_name_dialog(),
         605 => {
             if queue_ui_apply() {
                 let id = (*APP).scheduler_selected;
@@ -487,7 +634,7 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         }
         627 | 628 => {
             if queue_ui_apply() {
-                let idx = SendMessageW(item(h, 626), 0x188, 0, 0);
+                let idx = SendMessageW(item(h, 626), 0x100c, usize::MAX, 2);
                 if idx >= 0 {
                     let selected = (*APP)
                         .queue_plan
@@ -528,123 +675,121 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
 unsafe fn open_queue_scheduler() {
     if !(*APP).scheduler.is_null() {
         ShowWindow((*APP).scheduler, 5);
+        present_window((*APP).scheduler);
         return;
     }
-    let h = window(
-        ui_text("FluxoDM 0.1.2 — Filas, categorias e agendamento"),
-        1010,
-        690,
-        (*APP).main,
-        false,
-    );
+    let h = window(ui_text("Agendar"), 790, 560, (*APP).main, false);
     (*APP).scheduler = h;
     (*APP).scheduler_selected = (*APP).queue_plan.default_queue;
     (*APP).scheduler_category = 0;
-    label(h, ui_text("Filas de downloads"), 600, [18, 14, 210, 25]);
-    ctrl(
-        h,
-        "LISTBOX",
-        "",
-        601,
-        0x00800000 | TABSTOP | 1,
-        [18, 43, 196, 333],
-    );
-    button(h, ui_text("Nova fila"), 604, [18, 389, 92, 31]);
-    button(h, ui_text("Excluir fila"), 605, [118, 389, 96, 31]);
-    label(h, ui_text("Arquivos / ordem de prioridade"), 625, [18, 430, 208, 24]);
-    ctrl(
-        h,
-        "LISTBOX",
-        "",
-        626,
-        0x00800000 | TABSTOP | 1,
-        [18, 458, 196, 123],
-    );
-    button(h, ui_text("Subir"), 627, [18, 590, 92, 30]);
-    button(h, ui_text("Descer"), 628, [118, 590, 96, 30]);
+    (*APP).scheduler_page = 0;
+    (*APP).scheduler_loading = true;
+    label(h, ui_text("Tarefas"), 600, [18, 19, 200, 25]);
+    set_control_font_weight(h, 600, 12, 700);
+    let queue_list = ctrl(h, "LISTBOX", "", 601, 0x00800000 | TABSTOP | 1 | 0x10 | 0x40, [18, 51, 200, 464]);
+    // Owner-drawn fixed rows still store Unicode strings (LBS_HASSTRINGS).
+    // LB_SETITEMHEIGHT makes room for the folder icon and the scaled font.
+    SendMessageW(queue_list, 0x1a0, 0, sc(h, 20) as isize);
+    button(h, ui_text("Nova tarefa"), 604, [18, 527, 96, 27]);
+    button(h, ui_text("Apagar"), 605, [122, 527, 96, 27]);
 
-    label(
-        h,
-        ui_text("Configurações da fila selecionada"),
-        633,
-        [240, 15, 580, 25],
-    );
-    label(h, ui_text("Nome"), 634, [240, 45, 70, 24]);
-    edit(h, "", 602, [307, 41, 266, 28]);
-    label(h, ui_text("Simultâneos (fila)"), 635, [593, 45, 175, 24]);
-    edit(h, "2", 603, [772, 41, 75, 28]);
-    checkbox(
-        h,
-        ui_text("Iniciar esta fila automaticamente ao abrir o FluxoDM"),
-        610,
-        [240, 91, 590, 25],
-    );
-    checkbox(h, ui_text("Iniciar às (HH:MM)"), 611, [240, 133, 275, 24]);
-    edit(h, "00:00", 612, [539, 131, 107, 28]);
-    checkbox(h, ui_text("Parar às (HH:MM)"), 613, [240, 172, 275, 24]);
-    edit(h, "00:00", 614, [539, 170, 107, 28]);
-    label(
-        h,
-        ui_text("Dias válidos para o agendamento:"),
-        636,
-        [240, 210, 500, 23],
-    );
-    for (i, label_text) in [ui_text("Dom"), ui_text("Seg"), ui_text("Ter"), ui_text("Qua"), ui_text("Qui"), ui_text("Sex"), ui_text("Sáb")]
-        .iter()
-        .enumerate()
-    {
-        checkbox(
-            h,
-            label_text,
-            615 + i as i32,
-            [240 + i as i32 * 91, 238, 88, 24],
-        );
+    label(h, "", 633, [350, 12, 418, 24]);
+    set_control_font_weight(h, 633, 12, 700);
+    button(h, "Agendar", 6100, [242, 38, 94, 26]);
+    button(h, "Arquivos na lista da fila", 6101, [340, 38, 224, 26]);
+
+    radio(h, "Baixando a primeira vez", 6103, [250, 76, 240, 23], true);
+    radio(h, "Sincronização periódica", 6104, [510, 76, 240, 23], false);
+    checkbox(h, "Iniciar o download quando iniciar o FlowDM", 610, [250, 112, 510, 24]);
+    checkbox(h, "Iniciar downloads às", 611, [250, 150, 195, 24]);
+    edit(h, "23:00", 612, [452, 148, 108, 27]);
+    radio(h, "Uma vez", 6105, [260, 190, 112, 24], true);
+    ctrl(h, "SysDateTimePick32", "", 6107, TABSTOP | 0x2 | 0x80, [380, 188, 300, 27]);
+    radio(h, "Toda semana", 6106, [260, 226, 118, 24], false);
+    checkbox(h, "Iniciar todos novamente", 6122, [250, 190, 192, 24]);
+    ctrl(h, "EDIT", "2", 6123, TABSTOP | 0x00800000 | 0x80 | 0x2000, [447, 188, 40, 27]);
+    label(h, "horas", 6124, [494, 190, 50, 24]);
+    ctrl(h, "EDIT", "0", 6125, TABSTOP | 0x00800000 | 0x80 | 0x2000, [552, 188, 40, 27]);
+    label(h, "minutos", 6126, [601, 190, 78, 24]);
+    label(h, "Diariamente", 6127, [260, 245, 118, 24]);
+    set_check(h, 6106, true);
+    enable(h, 6105, false);
+    enable(h, 6106, false);
+    enable(h, 6107, false);
+    let days = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+    for (i, day) in days.iter().enumerate() {
+        let col = i / 3;
+        let row = i % 3;
+        checkbox(h, day, 615 + i as i32, [382 + col as i32 * 128, 226 + row as i32 * 22, 128, 22]);
     }
-    label(h, ui_text("Máximo simultâneo global"), 637, [240, 284, 280, 24]);
-    edit(h, "3", 622, [508, 281, 73, 28]);
-    label(h, ui_text("Fila padrão"), 638, [599, 284, 135, 23]);
-    let defaults = ctrl(
-        h,
-        "COMBOBOX",
-        "",
-        632,
-        TABSTOP | 0x200003,
-        [729, 280, 183, 220],
-    );
-    let _ = defaults;
+    checkbox(h, "Parar download às", 613, [250, 306, 195, 24]);
+    edit(h, "07:30", 614, [452, 304, 108, 27]);
+    checkbox(h, "Tentativas por arquivo em caso de falha:", 6108, [250, 340, 410, 24]);
+    edit(h, "10", 6109, [660, 337, 65, 27]);
+    checkbox(h, "Abrir o seguinte arquivo ao concluir:", 6110, [250, 378, 508, 24]);
+    edit(h, "", 6111, [250, 404, 456, 27]);
+    button(h, "...", 6112, [714, 404, 40, 27]);
+    checkbox(h, "Desconectar o modem quando terminar", 6113, [250, 438, 500, 22]);
+    checkbox(h, "Sair do FlowDM quando terminar", 6114, [250, 460, 500, 22]);
+    checkbox(h, "Desligar o computador quando terminar", 6115, [250, 482, 380, 22]);
+    let power = ctrl(h, "COMBOBOX", "", 6116, TABSTOP | 0x200003, [640, 480, 114, 90]);
+    SendMessageW(power, 0x143, 0, wide("Desligar").as_ptr() as isize);
+    SendMessageW(power, 0x14e, 0, 0);
+    checkbox(h, "Forçar o término dos processos", 6117, [274, 505, 400, 22]);
+    for id in [6103, 6104, 6105, 6107, 6108, 6109, 6110, 6111, 6112, 6113, 6114, 6115, 6116, 6117] {
+        enable(h, id, false);
+    }
+    set_check(h, 6103, true);
+    set_check(h, 6106, true);
 
-    label(
-        h,
-        ui_text("Pastas por categoria (a pasta precisa existir)"),
-        639,
-        [240, 332, 660, 24],
-    );
-    let cats = ctrl(
-        h,
-        "COMBOBOX",
-        "",
-        623,
-        TABSTOP | 0x200003,
-        [240, 363, 210, 230],
-    );
+    label(h, "Baixar", 635, [282, 84, 60, 24]);
+    let count = ctrl(h, "EDIT", "2", 603, TABSTOP | 0x00800000 | 0x80 | 0x2000, [345, 80, 36, 27]);
+    // Native up/down control, bound to the editable queue concurrency field.
+    let count_arrows = ctrl(h, "msctls_updown32", "", 6120, 0x0002 | 0x0020, [381, 80, 17, 27]);
+    SendMessageW(count_arrows, 0x469, count as usize, 0); // UDM_SETBUDDY
+    SendMessageW(count_arrows, 0x46f, 1, 16); // UDM_SETRANGE32
+    label(h, "arquivo(s) ao mesmo tempo", 6118, [409, 84, 320, 24]);
+    list_create(h, 626, [244, 120, 520, 342],
+        &["Nome de arquivo", "Tamanho", "Progresso", "Tempo restante"], &[242, 83, 81, 110]);
+    button(h, "↓", 628, [248, 480, 33, 27]);
+    button(h, "↑", 627, [288, 480, 33, 27]);
+    button(h, "×", 6119, [328, 480, 33, 27]);
+    enable(h, 6119, false);
+
+    checkbox(h, ui_text("Limites de download"), 5408, [265, 36, 310, 26]);
+    label(h, ui_text("Tamanho máximo"), 5409, [323, 78, 112, 24]);
+    edit(h, "200", 5410, [438, 74, 48, 27]);
+    label(h, "MB", 5411, [497, 78, 52, 24]);
+    label(h, "a cada", 5413, [387, 114, 48, 24]);
+    edit(h, "5", 5416, [438, 110, 48, 27]);
+    label(h, "horas", 5417, [497, 114, 70, 24]);
+    checkbox(h, ui_text("Avisar antes de parar os downloads"), 5412, [265, 152, 430, 26]);
+    load_download_limits(h);
+    update_download_limit_controls(h);
+    label(h, "Nome da fila selecionada", 634, [250, 85, 208, 24]);
+    edit(h, "", 602, [468, 82, 292, 27]);
+    label(h, "Máximo simultâneo global", 637, [250, 130, 250, 24]);
+    edit(h, "3", 622, [510, 126, 64, 27]);
+    label(h, "Fila padrão", 638, [250, 174, 200, 24]);
+    ctrl(h, "COMBOBOX", "", 632, TABSTOP | 0x200003, [468, 170, 292, 180]);
+    label(h, "Pastas por categoria", 639, [250, 225, 510, 25]);
+    let cats = ctrl(h, "COMBOBOX", "", 623, TABSTOP | 0x200003, [250, 260, 180, 180]);
     for i in 0..CATS.len() {
         SendMessageW(cats, 0x143, 0, wide(category_text(i)).as_ptr() as isize);
     }
     SendMessageW(cats, 0x14e, 0, 0);
-    edit(h, "", 624, [462, 363, 450, 29]);
-    label(h,ui_text("Novos arquivos sugerem categoria pela extensão; alterar a pasta não move arquivos antigos."),640,[240,400,670,42]);
-    button(
-        h,
-        ui_text("Mover download selecionado da lista principal para esta fila"),
-        629,
-        [240, 452, 605, 32],
-    );
-    label(h, "", 630, [240, 502, 670, 47]);
-    button(h, ui_text("Salvar ajustes"), 606, [240, 588, 145, 34]);
-    button(h, ui_text("Iniciar fila"), 608, [400, 588, 140, 34]);
-    button(h, ui_text("Parar fila"), 609, [554, 588, 140, 34]);
-    button(h, ui_text("Fechar"), 607, [765, 588, 146, 34]);
+    edit(h, "", 624, [250, 300, 510, 28]);
+    label(h, "A pasta precisa existir. Alterar a pasta não move os arquivos antigos.", 640, [250, 338, 510, 42]);
+    label(h, "", 630, [242, 510, 522, 18]);
+    show(h, 630, false);
+    button(h, "Iniciar agora", 608, [242, 527, 92, 27]);
+    button(h, "Parar", 609, [342, 527, 80, 27]);
+    button(h, "Ajuda", 6121, [430, 527, 80, 27]);
+    button(h, "Aplicar", 606, [518, 527, 94, 27]);
+    button(h, "Fechar", 607, [620, 527, 144, 27]);
+    enable(h, 6121, false);
     queue_ui_show_fields();
     theme();
     ShowWindow(h, 5);
+    present_window(h);
 }

@@ -1,4 +1,4 @@
-// Language catalog for Flux Download Manager.
+// Language catalog for Flow Download Manager.
 // Stable menu/persistence indices. Catalogs are embedded and require no network.
 const LANGUAGES: [(&str, &str); 39] = [
     ("English", "en"),
@@ -171,6 +171,7 @@ mod localization_tests {
                     assert!(value.ends_with(shortcut), "shortcut lost: {key}");
                 }
             }
+            assert!(!catalog.get("general").and_then(|v| v.as_str()).unwrap_or("").trim().is_empty(), "{}: general", LANGUAGES[i].1);
             for id in TOOLTIP_BUTTON_IDS { assert!(!toolbar_tooltip(i as u8, id).is_empty()); }
             let settings = UserSettings { language: i as u8, ..UserSettings::default() };
             assert_eq!(decode_settings(&encode_settings(settings).unwrap()).unwrap(), settings);

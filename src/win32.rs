@@ -175,6 +175,7 @@ pub struct MinMax {
 extern "system" {
     pub fn RegisterClassW(c: *const WndClass) -> u16;
     pub fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
+    pub fn DrawIconEx(dc: Handle, x: i32, y: i32, icon: Handle, cx: i32, cy: i32, step: u32, brush: Handle, flags: u32) -> i32;
     pub fn CreateWindowExW(
         ex: u32,
         c: *const u16,
@@ -273,6 +274,7 @@ extern "system" {
     pub fn MonitorFromWindow(h: Hwnd, flags: u32) -> Handle;
     pub fn GetMonitorInfoW(monitor: Handle, info: *mut MonitorInfo) -> i32;
     pub fn IsIconic(h: Hwnd) -> i32;
+    pub fn IsZoomed(h: Hwnd) -> i32;
     pub fn IsWindowVisible(h: Hwnd) -> i32;
     pub fn GetForegroundWindow() -> Hwnd;
     pub fn BringWindowToTop(h: Hwnd) -> i32;

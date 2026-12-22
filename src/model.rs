@@ -14,13 +14,22 @@ pub struct Download {
     pub real: bool,
     pub total_known: bool,
     pub actual_rate: u64,
+    pub last_rate: u64,
+    pub last_remaining: u64,
+    pub cancelled_bytes: u64,
+    pub started_at: String,
+    pub last_attempt_at: String,
     pub error: String,
     pub resumable: bool,
+    pub resume_checked: bool,
     pub name: String,
     pub url: String,
     pub destination: String,
     pub category: usize,
     pub description: String,
+    pub reference: String,
+    pub http_username: String,
+    pub http_password: Option<String>,
     pub total: u64,
     pub parts: [u64; 20],
     pub segment_lengths: [u64; 20],
@@ -30,6 +39,10 @@ pub struct Download {
     pub connections: u8,
 }
 impl Download {
+    pub fn set_resume_capability(&mut self, capability: Option<bool>) {
+        self.resumable = capability == Some(true);
+        self.resume_checked = capability.is_some();
+    }
     pub fn demo() -> Self {
         let total = 8_731_574_272u64;
         Self {
@@ -37,13 +50,22 @@ impl Download {
             real: false,
             total_known: true,
             actual_rate: 0,
+            last_rate: 0,
+            last_remaining: 0,
+            cancelled_bytes: 0,
+            started_at: String::new(),
+            last_attempt_at: String::new(),
             error: String::new(),
             resumable: true,
+            resume_checked: true,
             name: "Arquivo-demonstracao.iso".into(),
             url: "https://example.invalid/Arquivo-demonstracao.iso".into(),
             destination: "Downloads\\Arquivo-demonstracao.iso".into(),
             category: 0,
             description: "Dados simulados — nenhum arquivo será baixado".into(),
+            reference: String::new(),
+            http_username: String::new(),
+            http_password: None,
             total,
             parts: std::array::from_fn(|i| {
                 if i < 8 {
@@ -90,6 +112,34 @@ impl Download {
         } else {
             0
         }
+    }
+    pub fn remember_transfer_sample(&mut self) {
+        if self.actual_rate > 0 {
+            self.last_rate = self.actual_rate;
+            self.last_remaining = if self.total_known {
+                self.total.saturating_sub(self.downloaded()).div_ceil(self.actual_rate)
+            } else {
+                0
+            };
+        }
+    }
+    pub fn list_rate(&self) -> u64 {
+        self.rate()
+    }
+    pub fn list_fraction(&self) -> f64 {
+        if self.status == Status::Cancelled && self.total > 0 {
+            self.cancelled_bytes.min(self.total) as f64 / self.total as f64
+        } else {
+            self.fraction()
+        }
+    }
+    pub fn list_remaining(&self) -> Option<u64> {
+        if matches!(self.status, Status::Paused | Status::Cancelled | Status::Stopping) {
+            return (self.last_remaining > 0).then_some(self.last_remaining);
+        }
+        let rate = self.rate();
+        (rate > 0 && self.total_known)
+            .then(|| self.total.saturating_sub(self.downloaded()).div_ceil(rate))
     }
     pub fn tick(&mut self, millis: u64) {
         if self.real || self.status != Status::Running {

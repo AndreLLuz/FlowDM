@@ -6,8 +6,15 @@ mod browser_bridge;
 mod browser_ipc;
 mod browser_rules;
 mod engine;
+#[allow(dead_code)]
+mod http_filename;
+#[allow(dead_code)]
+mod http_metadata;
+mod metadata_service;
 mod model;
 mod queues;
+#[cfg(windows)]
+mod server_location;
 mod torrent;
 mod torrent_registry;
 mod transport;

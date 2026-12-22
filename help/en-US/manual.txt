@@ -1,6 +1,6 @@
-# FluxoDM offline help, original content. Structure: @@id|parent|title
-@@0|-1|About FluxoDM
-Flux Download Manager (FluxoDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.
+# FlowDM offline help, original content. Structure: @@id|parent|title
+@@0|-1|About FlowDM
+Flow Download Manager (FlowDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.
 
 ## Features
 - Choose 1 to 20 real HTTP connections per file (8 by default), when allowed by the server and file size.
@@ -9,7 +9,7 @@ Flux Download Manager (FluxoDM) is an experimental, independent download manager
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
 - Optional Brave, Chrome and Edge browser extension via Native Messaging.
 
-FluxoDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.2.
+FlowDM is not affiliated with Internet Download Manager. Some planned options are intentionally disabled. Version: 0.1.3.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 
@@ -25,7 +25,7 @@ For magnet:? links and .torrent files use the separate Magnet button and the Tor
 
 Previous tasks are restored after a normal restart but do not start automatically unless a specific queue preference is enabled.
 
-@@2|-1|Using FluxoDM
+@@2|-1|Using FlowDM
 The toolbar at the top contains common actions, the left pane filters by categories, and the list displays the downloads. Hover over a button for a tooltip, even when the button is disabled.
 
 Double-click a transfer to see its details. Use the Tasks, Downloads and View menus for more operations. Some areas are placeholders for future capabilities.
@@ -55,7 +55,7 @@ GitHub: open the project repository.
 Deleting a list entry does not erase the downloaded file from disk.
 
 @@5|2|Adding HTTP/HTTPS downloads
-Choose Add, Ctrl+N or Tasks > Add new download, then enter a direct HTTP or HTTPS file URL. FluxoDM suggests a file name based on the address; verify it before confirming.
+Choose Add, Ctrl+N or Tasks > Add new download, then enter a direct HTTP or HTTPS file URL. FlowDM suggests a file name based on the address; verify it before confirming.
 
 Choose a complete destination path in an existing folder. Existing files and unrelated .part files are protected against overwriting.
 
@@ -66,7 +66,7 @@ Select a category and queue. Download now starts immediately; Download later kee
 
 @@6|2|Connections and segmentation
 ## Parallel connections
-When the server returns a known file length, supports byte Range requests and provides a strong ETag, FluxoDM can use up to 20 parallel connections. Select any number between 1 and 20 in advanced options or for an individual new download (default: 8).
+When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 20 parallel connections. Select any number between 1 and 20 in advanced options or for an individual new download (default: 8).
 
 Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. The progress dialog displays actual connection activity; requesting 20 does not guarantee 20 connections.
 
@@ -80,7 +80,7 @@ Normal exit saves the download history. After reopening, select the task and man
 Resume of an existing partial download depends on strong ETag, known size and valid local metadata. Sudden power loss or forced shutdown may leave a partial without a safe checkpoint.
 
 @@8|2|Categories and folders
-FluxoDM suggests categories such as Archives, Documents, Music, Programs, Video and Torrents based on file extensions. Default folders are created under the user's Downloads directory when needed.
+FlowDM suggests categories such as Archives, Documents, Music, Programs, Video and Torrents based on file extensions. Default folders are created under the user's Downloads directory when needed.
 
 The Schedule window lets you select an existing custom folder per category. Manually edited destinations remain unchanged.
 
@@ -94,9 +94,9 @@ The View menu contains language, fonts, columns and toolbar appearance. The lang
 Disabled menu commands are not yet implemented. Accepted settings are stored locally with validation.
 
 @@10|9|Browser integration
-FluxoDM provides an optional experimental extension for Brave, Chrome and Edge. Both extension and Native Messaging host require manual setup by the user.
+FlowDM provides an optional experimental extension for Brave, Chrome and Edge. Both extension and Native Messaging host require manual setup by the user.
 
-After setup the extension can forward HTTP/HTTPS URLs for confirmation inside FluxoDM. Optional browser download observation and direct media URL discovery require explicit opt-in.
+After setup the extension can forward HTTP/HTTPS URLs for confirmation inside FlowDM. Optional browser download observation and direct media URL discovery require explicit opt-in.
 
 The extension does not automatically replace browser downloads, copy cookies or passwords, or handle DRM/HLS/DASH. Review the README instructions before installing or enabling any integration.
 
@@ -112,7 +112,7 @@ The Schedule window manages queues, priorities, concurrent download limits and l
 
 Start queue and Stop queue toolbar actions control the main queue. In Schedule you can choose a different queue to operate.
 
-Scheduling works only for HTTP/HTTPS transfers. FluxoDM must stay running, and missed events while closed are not replayed.
+Scheduling works only for HTTP/HTTPS transfers. FlowDM must stay running, and missed events while closed are not replayed.
 
 @@13|12|Scheduling queues
 ## Example
@@ -120,7 +120,7 @@ Scheduling works only for HTTP/HTTPS transfers. FluxoDM must stay running, and m
 2. Select Main or another queue.
 3. Choose weekdays and HH:MM start/stop times.
 4. Set the concurrent download limit.
-5. Save the changes and keep FluxoDM running.
+5. Save the changes and keep FlowDM running.
 
 Schedules can cross midnight. Starting a queue automatically on application launch is an optional setting that is off by default.
 
@@ -163,10 +163,10 @@ Resume requires valid partial data, strong ETag and verified metadata. Do not mo
 Check the source, connectivity, trackers and availability of peers. Do not disable Windows security protections just to work around a connection failure.
 
 ## Scheduled tasks did not start
-Keep FluxoDM open with the correct local clock and a saved queue schedule. Events are not replayed after an offline period.
+Keep FlowDM open with the correct local clock and a saved queue schedule. Events are not replayed after an offline period.
 
 @@17|-1|Frequently asked questions
-## Is FluxoDM the same as IDM?
+## Is FlowDM the same as IDM?
 No. It is an independent experimental download manager.
 
 ## Does Delete remove the saved file?
@@ -196,6 +196,6 @@ Enter: open the selected transfer's details.
 Delete: remove the selected list entry with confirmation.
 
 ## Safety
-Only download files from trusted sources. FluxoDM does not scan downloaded content for malware; keep Windows and browser protections active.
+Only download files from trusted sources. FlowDM does not scan downloaded content for malware; keep Windows and browser protections active.
 
 Download URLs, including possible query parameters, can be stored in local history. Avoid links containing secrets. Do not manually reuse the partial directory of a different download.

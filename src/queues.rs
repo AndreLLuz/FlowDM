@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 8] = b"FLUXQ006";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_TASKS: usize = 1000;
 const MAX_QUEUES: usize = 8;
@@ -58,6 +58,7 @@ impl Queue {
 #[derive(Clone, Debug)]
 pub struct QueuePlan {
     pub queues: Vec<Queue>,
+    pub detached: HashSet<u64>,
     pub global_concurrency: u8,
     pub default_queue: u64,
     pub next_queue_id: u64,
@@ -69,6 +70,7 @@ impl QueuePlan {
         sync.concurrency = 1;
         Self {
             queues: vec![Queue::new(1, "Principal"), sync],
+            detached: HashSet::new(),
             global_concurrency: 3,
             default_queue: 1,
             next_queue_id: 3,
@@ -86,6 +88,7 @@ impl QueuePlan {
         self.queues.iter_mut().find(|q| q.id == id)
     }
     pub fn queue_for(&self, download_id: u64) -> u64 {
+        if self.detached.contains(&download_id) { return 0; }
         self.queues
             .iter()
             .find(|q| q.order.contains(&download_id))
@@ -93,6 +96,7 @@ impl QueuePlan {
             .unwrap_or(self.default_queue)
     }
     pub fn queue_name(&self, download_id: u64) -> &str {
+        if self.detached.contains(&download_id) { return ""; }
         self.get(self.queue_for(download_id))
             .map(|q| q.name.as_str())
             .unwrap_or("Principal")
@@ -104,10 +108,16 @@ impl QueuePlan {
         for queue in &mut self.queues {
             queue.order.retain(|&id| id != download_id);
         }
+        self.detached.remove(&download_id);
         self.get_mut(queue_id).unwrap().order.push(download_id);
         true
     }
+    pub fn detach(&mut self, download_id: u64) {
+        self.remove(download_id);
+        self.detached.insert(download_id);
+    }
     pub fn remove(&mut self, download_id: u64) {
+        self.detached.remove(&download_id);
         for queue in &mut self.queues {
             queue.order.retain(|&id| id != download_id);
         }
@@ -137,8 +147,10 @@ impl QueuePlan {
             .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url))
             .map(|d| d.id)
             .collect();
-        let mut seen = HashSet::new();
-        let mut changed = false;
+        let before = self.detached.len();
+        self.detached.retain(|id| valid.contains(id));
+        let mut seen = self.detached.clone();
+        let mut changed = before != self.detached.len();
         for q in &mut self.queues {
             let before = q.order.len();
             q.order.retain(|id| valid.contains(id) && seen.insert(*id));
@@ -189,7 +201,8 @@ impl QueuePlan {
             return Err(invalid("Estrutura de filas inválida."));
         }
         let mut ids = HashSet::new();
-        let mut downloads = HashSet::new();
+        let mut downloads = self.detached.clone();
+        if downloads.contains(&0) || downloads.len() > MAX_TASKS { return Err(invalid("Tarefas sem fila inválidas.")); }
         for q in &self.queues {
             if q.id == 0
                 || q.id >= self.next_queue_id
@@ -293,6 +306,10 @@ pub fn serialize(plan: &QueuePlan) -> io::Result<Vec<u8>> {
             out.extend_from_slice(&id.to_le_bytes());
         }
     }
+    let mut detached: Vec<_> = plan.detached.iter().copied().collect();
+    detached.sort_unstable();
+    out.extend_from_slice(&(detached.len() as u32).to_le_bytes());
+    for id in detached { out.extend_from_slice(&id.to_le_bytes()); }
     if out.len() as u64 > MAX_BYTES - 32 {
         return Err(invalid("Filas muito grandes."));
     }
@@ -308,7 +325,9 @@ pub fn deserialize(data: &[u8]) -> io::Result<QueuePlan> {
         return Err(invalid("Checksum das filas não corresponde."));
     }
     let mut r = Reader { body, at: 0 };
-    if r.take(8)? != MAGIC || r.u32()? != VERSION {
+    if r.take(8)? != MAGIC { return Err(invalid("Versão das filas incompatível.")); }
+    let version = r.u32()?;
+    if version != 1 && version != VERSION {
         return Err(invalid("Versão das filas incompatível."));
     }
     let global_concurrency = r.u8()?;
@@ -355,11 +374,18 @@ pub fn deserialize(data: &[u8]) -> io::Result<QueuePlan> {
             weekdays,
         });
     }
+    let mut detached = HashSet::new();
+    if version >= 2 {
+        let count = r.u32()? as usize;
+        if count > MAX_TASKS { return Err(invalid("Muitas tarefas sem fila.")); }
+        for _ in 0..count { if !detached.insert(r.u64()?) { return Err(invalid("Tarefa sem fila repetida.")); } }
+    }
     if r.at != body.len() {
         return Err(invalid("Dados extras nas filas."));
     }
     let plan = QueuePlan {
         queues,
+        detached,
         global_concurrency,
         default_queue,
         next_queue_id,
@@ -421,6 +447,7 @@ pub fn classify(name: &str) -> usize {
         "exe" | "msi" | "msix" | "appx" | "apk" | "dmg" | "deb" | "rpm" => 4,
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "m4v" | "ts" => 5,
         "torrent" => 6,
+        "iso" => 0, // Imagens de disco ficam na categoria Geral.
         _ => 0,
     }
 }
@@ -463,6 +490,16 @@ pub fn parse_time(value: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn iso_images_are_classified_as_general() {
+        assert_eq!(classify("ubuntu-24.04.iso"), 0);
+        assert_eq!(classify("DISK.ISO"), 0);
+    }
+    #[test]
+    fn general_category_uses_downloads_root_without_subfolder() {
+        let downloads = Path::new("downloads");
+        assert_eq!(category_default_folder(downloads, 0), downloads);
+    }
     fn example() -> QueuePlan {
         QueuePlan::new(&std::env::temp_dir())
     }
@@ -571,6 +608,19 @@ mod tests {
         write_plan(&tmp, &p).unwrap();
         assert_eq!(read_plan(&tmp).unwrap().get(1).unwrap().order, [21]);
         std::fs::remove_dir_all(tmp).unwrap();
+    }
+    #[test]
+    fn reads_v1_queue_plan_and_preserves_assignments() {
+        let mut plan = example();
+        plan.assign(21, 1);
+        let bytes = serialize(&plan).unwrap();
+        let mut legacy = bytes[..bytes.len() - 32 - 4].to_vec();
+        legacy[8..12].copy_from_slice(&1u32.to_le_bytes());
+        let digest = ring::digest::digest(&ring::digest::SHA256, &legacy);
+        legacy.extend_from_slice(digest.as_ref());
+        let restored = deserialize(&legacy).unwrap();
+        assert_eq!(restored.queue_for(21), 1);
+        assert!(restored.detached.is_empty());
     }
     #[test]
     fn overnight_schedule_uses_start_day_for_next_morning_stop() {

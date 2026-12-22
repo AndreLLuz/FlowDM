@@ -107,6 +107,9 @@ jobs:
           } elseif ($env:RELEASE_TAG -eq 'v0.1.2') {
             ./scripts/package-v012.ps1
             $packageDir = 'target/dpi-fix-v012/package'
+          } elseif ($env:RELEASE_TAG -eq 'v0.1.3') {
+            ./scripts/package-v013.ps1
+            $packageDir = 'target/flowdm-v013/package'
           } else {
             throw "Packaging workflow not yet configured for $env:RELEASE_TAG."
           }
@@ -122,7 +125,8 @@ jobs:
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           $pkg = $env:PACKAGE_DIR
-          gh release create $env:RELEASE_TAG "$pkg/FluxoDM-Setup-$version-x64.exe" "$pkg/FluxoDM-Portable-$version-x64.zip" "$pkg/SHA256SUMS.txt" --verify-tag --title "FluxoDM $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
+          $brand = if ($version -eq '0.1.3') { 'FlowDM' } else { 'FluxoDM' }
+          gh release create $env:RELEASE_TAG "$pkg/$brand-Setup-$version-x64.exe" "$pkg/$brand-Portable-$version-x64.zip" "$pkg/SHA256SUMS.txt" --verify-tag --title "$brand $env:RELEASE_TAG (experimental)" --notes-file $env:RELEASE_NOTES --prerelease --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Report build-only mode

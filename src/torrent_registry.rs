@@ -19,6 +19,10 @@ pub struct Entry {
     pub status: String,
     pub progress: u64,
     pub total: u64,
+    pub started_at: String,
+    pub last_attempt_at: String,
+    pub last_rate: u64,
+    pub last_remaining: u64,
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -74,11 +78,16 @@ pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
         {
             return Err(invalid("ID ou destino repetido"));
         }
-        values.push(
-            json!({"id":e.id,"source":e.source,"destination":e.destination.to_string_lossy(),
+        let mut value = json!({"id":e.id,"source":e.source,"destination":e.destination.to_string_lossy(),
      "files":e.files,"down":e.down,"up":e.up,"status":e.status,
-     "progress":e.progress,"total":e.total}),
-        );
+     "progress":e.progress,"total":e.total});
+        if !e.started_at.is_empty() || !e.last_attempt_at.is_empty() || e.last_rate > 0 || e.last_remaining > 0 {
+            value["started_at"] = json!(e.started_at);
+            value["last_attempt_at"] = json!(e.last_attempt_at);
+            value["last_rate"] = json!(e.last_rate);
+            value["last_remaining"] = json!(e.last_remaining);
+        }
+        values.push(value);
     }
     let data = serde_json::to_vec(&values).map_err(io::Error::other)?;
     if data.len() > MAX - 48 {
@@ -114,7 +123,7 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for row in list {
         let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
-        if map.len() != 9 {
+        if map.len() != 9 && map.len() != 13 {
             return Err(invalid("Campos inesperados"));
         }
         let str_field = |key: &str| -> io::Result<String> {
@@ -151,6 +160,10 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
             status: str_field("status")?,
             progress: number("progress")?,
             total: number("total")?,
+            started_at: if map.len() == 13 { str_field("started_at")? } else { String::new() },
+            last_attempt_at: if map.len() == 13 { str_field("last_attempt_at")? } else { String::new() },
+            last_rate: if map.len() == 13 { number("last_rate")? } else { 0 },
+            last_remaining: if map.len() == 13 { number("last_remaining")? } else { 0 },
         };
         validate(&row)?;
         entries.push(row);
@@ -221,6 +234,10 @@ mod tests {
             status: "paused".into(),
             progress: 7,
             total: 100,
+            started_at: String::new(),
+            last_attempt_at: String::new(),
+            last_rate: 0,
+            last_remaining: 0,
         }
     }
     #[test]

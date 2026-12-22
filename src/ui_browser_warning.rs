@@ -33,7 +33,7 @@ unsafe fn finish_browser_cancel_warning(save: bool) {
         if check(h, 1823) { crate::browser_rules::add_pattern(&mut rules, &url); }
         if check(h, 1824) { crate::browser_rules::suppress_warning(&mut rules); }
         if let Err(error) = crate::browser_rules::write(&rules) {
-            MessageBoxW(h, wide(&ui_format("Não foi possível salvar as opções: {0}", &[error.to_string()])).as_ptr(), wide("FluxoDM").as_ptr(), 0x30);
+            MessageBoxW(h, wide(&ui_format("Não foi possível salvar as opções: {0}", &[error.to_string()])).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
             return;
         }
     }

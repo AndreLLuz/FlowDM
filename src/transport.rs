@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -232,6 +232,196 @@ fn part_path(destination: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
+// Redirects are opt-in and scoped to the same HTTP origin. A same-host
+// default-port HTTP -> HTTPS upgrade is also safe to follow. A redirected
+// representation must not reuse validators or partial ranges from another URL.
+const MAX_TRANSFER_REDIRECTS: usize = 5;
+struct GetResponse {
+    request: Internet,
+    _connection: Internet,
+    _session: Internet,
+    status: u32,
+    redirected: bool,
+}
+fn transfer_redirect_target(base: &url::Url, location: &str) -> io::Result<url::Url> {
+    if location.is_empty()
+        || location.len() > 32768
+        || location.chars().any(|c| c.is_control())
+        || location.contains('\\')
+    {
+        return Err(invalid("Location invalido."));
+    }
+    let mut target = base
+        .join(location)
+        .map_err(|_| invalid("Location invalido."))?;
+    let same_origin = target.origin() == base.origin();
+    let upgrade = base.scheme() == "http"
+        && target.scheme() == "https"
+        && base.host_str() == target.host_str()
+        && base.port_or_known_default() == Some(80)
+        && target.port_or_known_default() == Some(443);
+    if !matches!(target.scheme(), "http" | "https")
+        || target.host_str().is_none()
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || (!same_origin && !upgrade)
+    {
+        return Err(invalid(
+            "Redirecionamento para outra origem ou protocolo recusado. Use o link final.",
+        ));
+    }
+    target.set_fragment(None);
+    if target.as_str().len() > 32768 {
+        return Err(invalid("URL de redirecionamento muito longa."));
+    }
+    Ok(target)
+}
+#[path = "http_base64.rs"]
+mod http_base64;
+#[derive(Clone, Default)]
+pub struct HttpRequestOptions {
+    pub reference: String,
+    pub username: String,
+    pub password: Option<String>,
+}
+impl HttpRequestOptions {
+    pub fn validate(&self, original: &str) -> io::Result<()> {
+        if !self.reference.is_empty() && (self.reference.len() > 32768 || self.reference.chars().any(char::is_control)
+            || !url::Url::parse(&self.reference).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.username().is_empty() && u.password().is_none())) {
+            return Err(invalid("Informe uma referência HTTP ou HTTPS válida."));
+        }
+        if self.username.len() > 1024 || self.username.contains(':') || self.username.chars().any(char::is_control)
+            || self.password.as_ref().is_some_and(|p| p.len() > 4096 || p.chars().any(char::is_control)) {
+            return Err(invalid("Usuário ou senha inválidos."));
+        }
+        if !self.username.is_empty() && !original.starts_with("https://") {
+            return Err(invalid("A autenticação por usuário e senha exige HTTPS."));
+        }
+        if !self.username.is_empty() && self.password.as_ref().is_none_or(|p| p.is_empty()) {
+            return Err(invalid("Informe novamente a senha nas propriedades do arquivo."));
+        }
+        if self.username.is_empty() && self.password.as_ref().is_some_and(|p| !p.is_empty()) {
+            return Err(invalid("Informe o usuário para utilizar uma senha."));
+        }
+        if original.starts_with("http://") && !self.reference.is_empty()
+            && url::Url::parse(&self.reference).is_ok_and(|u| u.scheme() == "https") {
+            return Err(invalid("Uma referência HTTPS não pode ser enviada a um download HTTP."));
+        }
+        Ok(())
+    }
+    fn request_headers(&self, original: &str, headers: &str) -> io::Result<String> {
+        self.validate(original)?;
+        let mut headers = headers.to_owned();
+        if !self.reference.is_empty() {
+            let mut reference = url::Url::parse(&self.reference).map_err(|_| invalid("Referência inválida."))?;
+            reference.set_fragment(None);
+            // Avoid sending a secure page URL over unencrypted HTTP.
+            if original.starts_with("https://") || reference.scheme() == "http" {
+                headers.push_str(&format!("Referer: {}\r\n", reference.as_str()));
+            }
+        }
+        if !self.username.is_empty() {
+            let plain = format!("{}:{}", self.username, self.password.as_deref().unwrap_or_default());
+            headers.push_str(&format!("Authorization: Basic {}\r\n", http_base64::base64_encode(plain.as_bytes())));
+        }
+        Ok(headers)
+    }
+}
+fn open_get(
+    original: &str,
+    headers: &str,
+    allow_redirect: bool,
+    options: &HttpRequestOptions,
+    stopped: impl Fn() -> bool,
+) -> io::Result<GetResponse> {
+    let headers = options.request_headers(original, headers)?;
+    let mut current = url::Url::parse(original).map_err(|_| invalid("URL invalida."))?;
+    current.set_fragment(None);
+    let mut wire_url = original.to_owned();
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(current.as_str().to_owned());
+    let mut redirected = false;
+    for hop in 0..=MAX_TRANSFER_REDIRECTS {
+        if stopped() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Transferencia interrompida.",
+            ));
+        }
+        let parsed = parse_url(&wire_url)?;
+        let response = unsafe {
+            let session = Internet::new(WinHttpOpen(
+                wide(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
+                4,
+                null(),
+                null(),
+                0,
+            ))?;
+            check(WinHttpSetTimeouts(session.0, 15000, 15000, 30000, 30000))?;
+            let connection = Internet::new(WinHttpConnect(
+                session.0,
+                parsed.host.as_ptr(),
+                parsed.port,
+                0,
+            ))?;
+            let request = Internet::new(WinHttpOpenRequest(
+                connection.0,
+                wide("GET").as_ptr(),
+                parsed.path.as_ptr(),
+                null(),
+                null(),
+                null(),
+                if parsed.secure { 0x00800000 } else { 0 },
+            ))?;
+            // Automatic redirects, cookies and implicit authentication remain disabled.
+            let mut disabled = 7u32;
+            check(WinHttpSetOption(
+                request.0,
+                63,
+                (&mut disabled as *mut u32).cast(),
+                4,
+            ))?;
+            check(WinHttpSendRequest(
+                request.0,
+                wide(&headers).as_ptr(),
+                u32::MAX,
+                null_mut(),
+                0,
+                0,
+                0,
+            ))?;
+            check(WinHttpReceiveResponse(request.0, null_mut()))?;
+            let status = range_status(request.0)?;
+            GetResponse {
+                request,
+                _connection: connection,
+                _session: session,
+                status,
+                redirected,
+            }
+        };
+        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        if !allow_redirect || hop == MAX_TRANSFER_REDIRECTS {
+            return Err(invalid(
+                "Redirecionamento nao permitido neste estado ou limite atingido.",
+            ));
+        }
+        let location = unsafe { header(response.request.0, "Location")? }
+            .ok_or_else(|| invalid("Redirecionamento sem Location."))?;
+        let target = transfer_redirect_target(&current, &location)?;
+        if !seen.insert(target.as_str().to_owned()) {
+            return Err(invalid("Ciclo de redirecionamento."));
+        }
+        wire_url = target.as_str().to_owned();
+        current = target;
+        redirected = true;
+        // Response is dropped without reading or writing its body.
+    }
+    Err(invalid("Limite de redirecionamentos atingido."))
+}
+
 /// Owned resumable transfer metadata and the exclusive handle to its `.part` file.
 #[derive(Debug)]
 pub struct TransferState {
@@ -296,7 +486,8 @@ fn validate_destination(destination: &Path) -> io::Result<()> {
 }
 #[derive(Default)]
 pub struct TransferControl {
-    pub resumable: AtomicBool,
+    request_options: HttpRequestOptions,
+    resume_capability: AtomicU8,
     paused: AtomicBool,
     cancelled: AtomicBool,
     rate_limit: AtomicU64,
@@ -305,6 +496,24 @@ pub struct TransferControl {
 impl TransferControl {
     pub fn new() -> Self {
         Self::default()
+    }
+    pub fn with_request_options(request_options: HttpRequestOptions) -> Self {
+        Self { request_options, ..Self::default() }
+    }
+    pub fn set_resume_capability(&self, capability: Option<bool>) {
+        let value = match capability {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        };
+        self.resume_capability.store(value, Ordering::Release);
+    }
+    pub fn resume_capability(&self) -> Option<bool> {
+        match self.resume_capability.load(Ordering::Acquire) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
     }
     pub fn pause(&self) {
         self.paused.store(true, Ordering::Release);
@@ -349,6 +558,15 @@ pub fn run_transfer_into(
     url: &str,
     state: &mut TransferState,
     control: Arc<TransferControl>,
+    progress: impl FnMut(u64, Option<u64>),
+) -> io::Result<TransferOutcome> {
+    run_transfer_into_with_probe(url, state, control, None, progress)
+}
+fn run_transfer_into_with_probe(
+    url: &str,
+    state: &mut TransferState,
+    control: Arc<TransferControl>,
+    verified_range: Option<(u64, String)>,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<TransferOutcome> {
     if let Some(outcome) = control.stopped() {
@@ -375,81 +593,58 @@ pub fn run_transfer_into(
     {
         return Err(invalid("Estado não retomável."));
     }
-    let url = parse_url(url)?;
+    let headers = if state.bytes > 0 {
+        format!(
+            "Accept-Encoding: identity\r\nRange: bytes={}-\r\nIf-Range: {}\r\n",
+            state.bytes,
+            state.validator.as_ref().unwrap()
+        )
+    } else {
+        "Accept-Encoding: identity\r\n".to_owned()
+    };
+    let response = match open_get(url, &headers, state.bytes == 0, &control.request_options, || {
+        control.stopped().is_some()
+    }) {
+        Ok(response) => response,
+        Err(error) => {
+            return match control.stopped() {
+                Some(outcome) => Ok(outcome),
+                None => Err(error),
+            }
+        }
+    };
+    let request = &response.request;
+    let status = response.status;
     unsafe {
-        let session = Internet::new(WinHttpOpen(
-            wide(concat!("FluxoDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
-            4,
-            null(),
-            null(),
-            0,
-        ))?;
-        check(WinHttpSetTimeouts(session.0, 15000, 15000, 30000, 30000))?;
-        let connection = Internet::new(WinHttpConnect(session.0, url.host.as_ptr(), url.port, 0))?;
-        let request = Internet::new(WinHttpOpenRequest(
-            connection.0,
-            wide("GET").as_ptr(),
-            url.path.as_ptr(),
-            null(),
-            null(),
-            null(),
-            if url.secure { 0x00800000 } else { 0 },
-        ))?;
-        let mut disabled = 7u32;
-        check(WinHttpSetOption(
-            request.0,
-            63,
-            (&mut disabled as *mut u32).cast(),
-            4,
-        ))?;
-        let headers = if state.bytes > 0 {
-            format!(
-                "Accept-Encoding: identity\r\nRange: bytes={}-\r\nIf-Range: {}\r\n",
-                state.bytes,
-                state.validator.as_ref().unwrap()
-            )
-        } else {
-            "Accept-Encoding: identity\r\n".to_owned()
-        };
-        check(WinHttpSendRequest(
-            request.0,
-            wide(&headers).as_ptr(),
-            u32::MAX,
-            null_mut(),
-            0,
-            0,
-            0,
-        ))?;
-        check(WinHttpReceiveResponse(request.0, null_mut()))?;
-        let mut status = 0u32;
-        let mut len = 4u32;
-        check(WinHttpQueryHeaders(
-            request.0,
-            19 | 0x20000000,
-            null(),
-            (&mut status as *mut u32).cast(),
-            &mut len,
-            null_mut(),
-        ))?;
         let raw_etag = header(request.0, "ETag")?;
         let response_etag = strong_etag(raw_etag.clone());
         if state.bytes > 0 {
             if status != 206 {
+                control.set_resume_capability(Some(false));
                 return Err(io::Error::other(
                     "Servidor não honrou a retomada (esperado 206).",
                 ));
             }
-            let range = header(request.0, "Content-Range")?
-                .ok_or_else(|| invalid("Content-Range ausente."))?;
-            let parsed = parse_content_range(&range)?;
+            let parsed = match header(request.0, "Content-Range")?
+                .ok_or_else(|| invalid("Content-Range ausente."))
+                .and_then(|range| parse_content_range(&range))
+            {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    control.set_resume_capability(Some(false));
+                    return Err(error);
+                }
+            };
             if parsed.0 != state.bytes || Some(parsed.2) != state.total || parsed.1 != parsed.2 - 1
             {
+                control.set_resume_capability(Some(false));
                 return Err(invalid("Content-Range não corresponde ao estado original."));
             }
             if raw_etag
                 .as_ref()
                 .is_some_and(|v| Some(v) != state.validator.as_ref())
             {
+                control.set_resume_capability(Some(false));
                 return Err(invalid("ETag mudou durante a retomada."));
             }
         } else if status != 200 {
@@ -459,21 +654,36 @@ pub fn run_transfer_into(
         }
         if state.bytes == 0 {
             state.total = content_length(request.0)?;
-            state.validator = response_etag;
+            state.validator = if response.redirected {
+                None
+            } else {
+                response_etag
+            };
         }
         let response_len = content_length(request.0)?;
+        if state.bytes > 0 && !identity_encoding(request.0)? {
+            control.set_resume_capability(Some(false));
+            return Err(invalid("Codificação incompatível com a retomada."));
+        }
         if state.bytes > 0 && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
         {
+            control.set_resume_capability(Some(false));
             return Err(invalid("Content-Length incompatível com a retomada."));
         }
-        control.resumable.store(
-            state.validator.is_some()
-                && state.total.is_some()
-                && (status == 206
-                    || header(request.0, "Accept-Ranges")?
-                        .is_some_and(|v| v.eq_ignore_ascii_case("bytes"))),
-            Ordering::Release,
-        );
+        let verified = verified_range.as_ref().is_some_and(|(total, tag)| {
+            state.total == Some(*total) && state.validator.as_ref() == Some(tag)
+        });
+        let capability = if state.validator.is_none() || state.total.is_none()
+            || !identity_encoding(request.0)? {
+            Some(false)
+        } else if status == 206 || verified {
+            Some(true)
+        } else if header(request.0, "Accept-Ranges")?.is_some_and(|v| v.eq_ignore_ascii_case("none")) {
+            Some(false)
+        } else {
+            None // A declaration alone does not confirm a partial response.
+        };
+        control.set_resume_capability(capability);
         file.seek(SeekFrom::Start(state.bytes))?;
         progress(state.bytes, state.total);
         let mut buffer = [0u8; 65536];
@@ -602,7 +812,6 @@ pub fn download(
     destination: &Path,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<u64> {
-    let url = parse_url(url)?;
     if !destination.is_absolute() || destination.file_name().is_none() {
         return Err(invalid("Informe um caminho absoluto para um arquivo novo."));
     }
@@ -615,53 +824,10 @@ pub fn download(
     let mut temporary = destination.as_os_str().to_os_string();
     temporary.push(".part");
     let temporary = std::path::PathBuf::from(temporary);
+    let response = open_get(url, "Accept-Encoding: identity\r\n", true, &HttpRequestOptions::default(), || false)?;
+    let request = &response.request;
+    let status = response.status;
     unsafe {
-        let session = Internet::new(WinHttpOpen(
-            wide(concat!("FluxoDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
-            4,
-            null(),
-            null(),
-            0,
-        ))?;
-        check(WinHttpSetTimeouts(session.0, 15000, 15000, 30000, 30000))?;
-        let connection = Internet::new(WinHttpConnect(session.0, url.host.as_ptr(), url.port, 0))?;
-        let request = Internet::new(WinHttpOpenRequest(
-            connection.0,
-            wide("GET").as_ptr(),
-            url.path.as_ptr(),
-            null(),
-            null(),
-            null(),
-            if url.secure { 0x00800000 } else { 0 },
-        ))?;
-        // No cookies, automatic authentication or redirects in this first transport.
-        let mut disabled = 7u32;
-        check(WinHttpSetOption(
-            request.0,
-            63,
-            (&mut disabled as *mut u32).cast(),
-            4,
-        ))?;
-        check(WinHttpSendRequest(
-            request.0,
-            wide("Accept-Encoding: identity\r\n").as_ptr(),
-            u32::MAX,
-            null_mut(),
-            0,
-            0,
-            0,
-        ))?;
-        check(WinHttpReceiveResponse(request.0, null_mut()))?;
-        let mut status = 0u32;
-        let mut len = 4u32;
-        check(WinHttpQueryHeaders(
-            request.0,
-            19 | 0x20000000,
-            null(),
-            (&mut status as *mut u32).cast(),
-            &mut len,
-            null_mut(),
-        ))?;
         if status != 200 {
             return Err(io::Error::other(format!(
                 "Resposta HTTP {status}; arquivo não salvo."
@@ -771,6 +937,148 @@ mod tests {
         state.total = Some(10);
         state.validator = Some("\"v1\"".to_owned());
         state
+    }
+    #[test]
+    fn transfer_redirect_target_policy() {
+        let base = url::Url::parse("http://example.com/a/start").unwrap();
+        assert_eq!(
+            transfer_redirect_target(&base, "../file.pdf?q=1#ignored")
+                .unwrap()
+                .as_str(),
+            "http://example.com/file.pdf?q=1"
+        );
+        assert!(transfer_redirect_target(&base, "https://example.com/file").is_ok());
+        for invalid in [
+            "http://127.0.0.1/file",
+            "//elsewhere.example/file",
+            "http://example.com:81/file",
+            "http://user@example.com/file",
+            "file:///tmp/file",
+            "a\\b",
+            "",
+        ] {
+            assert!(
+                transfer_redirect_target(&base, invalid).is_err(),
+                "{invalid}"
+            );
+        }
+        let secure = url::Url::parse("https://example.com/a").unwrap();
+        assert!(transfer_redirect_target(&secure, "http://example.com/b").is_err());
+    }
+    fn redirect_fixture(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/start.bin", listener.local_addr().unwrap());
+        let thread = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for response in responses {
+                let deadline = Instant::now() + Duration::from_secs(4);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(e)
+                            if e.kind() == io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(e) => panic!("fixture did not receive expected request: {e}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n") && request.len() < 16384 {
+                    stream.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                requests.push(String::from_utf8(request).unwrap());
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            requests
+        });
+        (url, thread)
+    }
+    fn redirect_response(status: u32, target: &str) -> String {
+        format!("HTTP/1.1 {status} Redirect\r\nLocation: {target}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nJUNK")
+    }
+    #[test]
+    fn redirects_stream_without_writing_redirect_body_or_enabling_resume() {
+        for status in [301, 302, 303, 307, 308] {
+            let (url, server) = redirect_fixture(vec![
+                redirect_response(status, "/real.pdf?x=1"),
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"v1\"\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nhello".into(),
+            ]);
+            let path = output();
+            let mut state = TransferState::new(&path).unwrap();
+            let control = Arc::new(TransferControl::new());
+            assert_eq!(
+                run_transfer_into(&url, &mut state, control.clone(), |_, _| {}).unwrap(),
+                TransferOutcome::Completed
+            );
+            assert_eq!(fs::read(&path).unwrap(), b"hello");
+            assert_eq!(control.resume_capability(), Some(false));
+            let requests = server.join().unwrap();
+            assert!(requests[1].starts_with("GET /real.pdf?x=1 HTTP/"));
+            fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        }
+    }
+    #[test]
+    fn redirects_loop_and_resume_fail_without_publishing() {
+        let (url, server) = redirect_fixture(vec![redirect_response(302, "/start.bin")]);
+        let dest = output();
+        assert!(download(&url, &dest, |_, _| {}).is_err());
+        assert!(!dest.exists());
+        server.join().unwrap();
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+        let (url, server) = redirect_fixture(vec![redirect_response(302, "/new.bin")]);
+        let dest = output();
+        let mut state = resumable(&dest);
+        assert!(run_transfer_into(
+            &url,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            |_, _| {}
+        )
+        .is_err());
+        assert_eq!(state.bytes, 5);
+        assert!(!dest.exists());
+        let requests = server.join().unwrap();
+        assert!(requests[0].to_ascii_lowercase().contains("range: bytes=5-"));
+        drop(state);
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn redirected_range_probe_falls_back_to_stream_without_mixing_representations() {
+        let (url, server) = redirect_fixture(vec![
+            redirect_response(302, "/real.bin"),
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/200000\r\nContent-Length: 1\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nx".into(),
+            redirect_response(302, "/real.bin"),
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello".into(),
+        ]);
+        let dest = output();
+        let mut state = TransferState::new(&dest).unwrap();
+        assert_eq!(
+            run_transfer_auto_into_with_connections(
+                &url,
+                &mut state,
+                Arc::new(TransferControl::new()),
+                8,
+                |_, _, _, _| {}
+            )
+            .unwrap(),
+            TransferOutcome::Completed
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"hello");
+        let requests = server.join().unwrap();
+        assert!(requests[0]
+            .to_ascii_lowercase()
+            .contains("range: bytes=0-0"));
+        assert!(!requests[2].to_ascii_lowercase().contains("range:"));
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
     #[test]
     fn completed_body_can_publish_after_pause() {

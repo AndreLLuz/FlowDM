@@ -6,8 +6,8 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const labels = {
-  'pt-BR': {name:'Manual do Flux Download Manager', contents:'Sumário', search:'Pesquisar ajuda...', back:'Voltar', print:'Imprimir', hide:'Ocultar', show:'Mostrar sumário', options:'Opções', intro:'Manual offline original do FluxoDM • versão 0.1.2', previous:'Voltar à página anterior', lang:'Idioma'},
-  'en-US': {name:'Flux Download Manager Manual', contents:'Contents', search:'Search help...', back:'Back', print:'Print', hide:'Hide', show:'Show contents', options:'Options', intro:'Original offline FluxoDM manual • version 0.1.2', previous:'Back to the previous page', lang:'Language'}
+  'pt-BR': {name:'Manual do Flow Download Manager', contents:'Sumário', search:'Pesquisar ajuda...', back:'Voltar', print:'Imprimir', hide:'Ocultar', show:'Mostrar sumário', options:'Opções', intro:'Manual offline original do FlowDM • versão 0.1.3', previous:'Voltar à página anterior', lang:'Idioma'},
+  'en-US': {name:'Flow Download Manager Manual', contents:'Contents', search:'Search help...', back:'Back', print:'Print', hide:'Hide', show:'Show contents', options:'Options', intro:'Original offline FlowDM manual • version 0.1.3', previous:'Back to the previous page', lang:'Language'}
 };
 function parse(file) {
  const lines=fs.readFileSync(file,'utf8').split(/\r?\n/);
@@ -72,7 +72,7 @@ aside.collapsed{display:none}
 @media(max-width:680px){aside{width:180px}main{padding:12px}header strong{max-width:130px}header button{font-size:12px;padding:4px}}
 @media print{header,aside,.info{display:none!important}.wrap{height:auto;display:block}main{padding:0;overflow:visible}.page{display:none!important}.page.active{display:block!important}h1{margin:0 0 18px}}
 </style></head>
-<body><header><img alt="FluxoDM" src="../favicon.ico"><strong>${esc(l.name)}</strong><button id="toggle" type="button">${esc(l.hide)}</button><button id="back" type="button">${esc(l.back)}</button><button id="print" type="button">${esc(l.print)}</button><div class="spacer"></div><label>${esc(l.lang)}: <select id="language"><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option></select></label></header>
+<body><header><img alt="FlowDM" src="../favicon.ico"><strong>${esc(l.name)}</strong><button id="toggle" type="button">${esc(l.hide)}</button><button id="back" type="button">${esc(l.back)}</button><button id="print" type="button">${esc(l.print)}</button><div class="spacer"></div><label>${esc(l.lang)}: <select id="language"><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option></select></label></header>
 <div class="wrap"><aside id="nav"><h2>${esc(l.contents)}</h2><input type="search" id="search" placeholder="${esc(l.search)}" aria-label="${esc(l.contents)}"><div id="chapters">${nav}</div></aside><main id="content">${articles}<p class="info">${esc(l.intro)}</p></main></div>
 <script>
 (()=>{'use strict';

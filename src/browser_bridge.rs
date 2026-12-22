@@ -8,7 +8,7 @@ use std::{
 };
 pub const MAX_MESSAGE: usize = 65536;
 pub const MAX_URL: usize = 8192;
-/// Tempo maximo para o FluxoDM recem-iniciado abrir a confirmacao e aceitar a URL.
+/// Tempo maximo para o FlowDM recem-iniciado abrir a confirmacao e aceitar a URL.
 /// A extensao so cancela o download do navegador depois de `ok:true`; em timeout o
 /// navegador retoma o download.
 #[cfg(windows)]
@@ -74,7 +74,7 @@ fn deliver_to_app(
     let delivered = json!({"ok":true,"status":"janela de confirmacao solicitada"});
     let busy = json!({
         "ok":false,
-        "error":"FluxoDM ocupado; feche a janela de confirmacao e tente novamente"
+        "error":"FlowDM ocupado; feche a janela de confirmacao e tente novamente"
     });
     match forward_download(url, filename) {
         ForwardResult::Delivered => return delivered,
@@ -93,7 +93,7 @@ fn deliver_to_app(
         .stderr(Stdio::null())
         .spawn()
     else {
-        return json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"});
+        return json!({"ok":false,"error":"nao foi possivel abrir o FlowDM"});
     };
     let outcome = wait_for_delivery(
         || forward_download(url, filename),
@@ -105,7 +105,7 @@ fn deliver_to_app(
         WaitOutcome::Busy => busy,
         WaitOutcome::Exited => json!({
             "ok":false,
-            "error":"O FluxoDM nao abriu a janela de confirmacao; o download continua no navegador"
+            "error":"O FlowDM nao abriu a janela de confirmacao; o download continua no navegador"
         }),
         WaitOutcome::TimedOut => {
             if matches!(child.try_wait(), Ok(None)) {
@@ -114,7 +114,7 @@ fn deliver_to_app(
             }
             json!({
                 "ok":false,
-                "error":"Tempo esgotado aguardando o FluxoDM; o download continua no navegador"
+                "error":"Tempo esgotado aguardando o FlowDM; o download continua no navegador"
             })
         }
     }
@@ -180,7 +180,7 @@ pub fn process_message(
     }
     match obj.get("type").and_then(Value::as_str) {
         Some("hello") if obj.len() == 2 => {
-            json!({"ok":true,"version":1,"app":"FluxoDM","release":env!("CARGO_PKG_VERSION")})
+            json!({"ok":true,"version":1,"app":"FlowDM","release":env!("CARGO_PKG_VERSION")})
         }
         Some("download") if (3..=5).contains(&obj.len()) => {
             if obj
@@ -208,9 +208,9 @@ pub fn process_message(
                 return json!({"ok":false,"excluded":true,"error":"captura automatica desativada para esta regra"});
             }
             if !executable.is_file() {
-                return json!({"ok":false,"error":"FluxoDM nao encontrado"});
+                return json!({"ok":false,"error":"FlowDM nao encontrado"});
             }
-            // Se o FluxoDM ja esta aberto, entrega somente para a janela de confirmacao.
+            // Se o FlowDM ja esta aberto, entrega somente para a janela de confirmacao.
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
             {
@@ -220,7 +220,7 @@ pub fn process_message(
             {
                 match Command::new(executable).arg("--url").arg(url).spawn() {
                     Ok(_) => json!({"ok":true,"status":"janela de confirmacao solicitada"}),
-                    Err(_) => json!({"ok":false,"error":"nao foi possivel abrir o FluxoDM"}),
+                    Err(_) => json!({"ok":false,"error":"nao foi possivel abrir o FlowDM"}),
                 }
             }
         }
@@ -382,7 +382,7 @@ mod tests {
             &approved,
             exe,
         );
-        assert_eq!(response["error"], "FluxoDM nao encontrado");
+        assert_eq!(response["error"], "FlowDM nao encontrado");
     }
     #[cfg(windows)]
     #[test]

@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-$("app-title").textContent="FluxoDM "+chrome.runtime.getManifest().version;
+$("app-title").textContent="FlowDM "+chrome.runtime.getManifest().version;
 const defaults={enabled:true,excludedHosts:"",observeDownloads:true,observeMedia:true,autoCapture:true};
 function message(obj){return new Promise(resolve=>chrome.runtime.sendMessage(obj,response=>resolve(chrome.runtime.lastError?{ok:false,error:chrome.runtime.lastError.message}:response)))}
 function show(r){$("status").textContent=r?.ok?"OK: "+(r.status||"Operação concluída"):"Aviso: "+(r?.error||"Sem resposta")}
@@ -21,7 +21,7 @@ async function captures(){
   const li=document.createElement("li"),kind=document.createElement("small"),url=document.createElement("span"),send=document.createElement("button");
   kind.textContent=(entry.kind==="media"?"Mídia":"Arquivo")+" — "+(entry.source==="download"?"Download do navegador":"Busca na aba");
   url.textContent=entry.url;
-  send.textContent="Enviar ao FluxoDM";
+  send.textContent="Enviar ao FlowDM";
   send.addEventListener("click",async()=>{
    send.disabled=true;
    try{show(await message({type:"download",url:entry.url}))}

@@ -24,6 +24,17 @@ const FluxCapture=(()=>{
   try{const path=new URL(url).pathname;const last=decodeURIComponent(path.split("/").pop()||"");return (last.match(/\.([a-z0-9]{1,8})$/i)||[])[1]?.toLowerCase()||""}
   catch{return ""}
  }
+ // Never send Chromium temporary filenames as the requested final name.
+ function usableDownloadName(value){
+  if(typeof value!=="string")return "";
+  const leaf=value.replace(/\\/g,"/").split("/").pop()||"";
+  if(!leaf||new TextEncoder().encode(leaf).length>240||/[\u0000-\u001f\u007f-\u009f<>:"|?*]/.test(leaf)
+     ||/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(leaf)
+     ||/[. ]$/.test(leaf)||/\.(crdownload|part|tmp)$/i.test(leaf)||/^unconfirmed\s+[^.]+$/i.test(leaf))return "";
+  const stem=leaf.split(".")[0].trimEnd().toUpperCase();
+  if(/^(CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])$/.test(stem))return "";
+  return leaf;
+ }
  // item.filename pode vir relativo ("arquivo.pdf") ou com caminho do Windows.
  function filenameExtension(name){
   if(typeof name!=="string"||!name)return "";
@@ -60,6 +71,6 @@ const FluxCapture=(()=>{
   if(downloadsExtensions.has(ext)||downloadsExtensions.has(nameExt)||mimeDownload.has(m))return "file";
   return null;
  }
- return Object.freeze({defaults,hostname,blocked,safeUrl,safeCandidateUrl,mediaKind,downloadKind});
+ return Object.freeze({defaults,hostname,blocked,safeUrl,safeCandidateUrl,usableDownloadName,mediaKind,downloadKind});
 })();
 if(typeof module!=="undefined")module.exports=FluxCapture;

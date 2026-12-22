@@ -26,12 +26,12 @@ unsafe fn support_open() {
         return;
     }
     let lang = (*APP).language;
-    let h = window(help_text(lang, "Apoie o FluxoDM", "Support FluxoDM"), 620, 630, (*APP).main, false);
+    let h = window(help_text(lang, "Apoie o FlowDM", "Support FlowDM"), 620, 630, (*APP).main, false);
     if h.is_null() { return; }
     (*APP).support_window = h;
     let icon = ctrl(h, "STATIC", "", 1410, 3, [24, 24, 60, 60]);
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
-    label(h, help_text(lang, "Apoie o desenvolvimento do FluxoDM", "Support FluxoDM development"), 1411, [94, 25, 490, 28]);
+    label(h, help_text(lang, "Apoie o desenvolvimento do FlowDM", "Support FlowDM development"), 1411, [94, 25, 490, 28]);
     label(h, help_text(lang, "Sua contribuição é voluntária. Nenhuma função exige pagamento.", "Contributions are voluntary. No feature requires payment."), 1412, [94, 56, 490, 44]);
     ctrl(h, "STATIC", help_text(lang, "Ajude a manter o projeto e a melhorar o gerenciador de downloads.", "Help maintain the project and improve the download manager."), 1413, 1 | 0x80, [24, 108, 565, 48]);
     support_qr(h, 1415, [35, 140, 240, 52], include_bytes!("../assets/support/pix-logo.bmp"));
@@ -51,11 +51,11 @@ unsafe fn support_command(h: Hwnd, id: i32) -> bool {
         1400 if h == (*APP).main => support_open(),
         1401 if h == (*APP).main => help_open_url(FLUXODM_ISSUES),
         1402 if h == (*APP).main => {
-            MessageBoxW(h, wide(help_text(lang, "Obrigado a todos que utilizam, testam e ajudam a melhorar o FluxoDM. Cada sugestão e relato de erro contribui para o desenvolvimento do projeto.", "Thank you to everyone who uses, tests and helps improve FluxoDM. Every suggestion and bug report contributes to the project.")).as_ptr(), wide(help_text(lang, "Agradecimentos", "Acknowledgments")).as_ptr(), 0x40);
+            MessageBoxW(h, wide(help_text(lang, "Obrigado a todos que utilizam, testam e ajudam a melhorar o FlowDM. Cada sugestão e relato de erro contribui para o desenvolvimento do projeto.", "Thank you to everyone who uses, tests and helps improve FlowDM. Every suggestion and bug report contributes to the project.")).as_ptr(), wide(help_text(lang, "Agradecimentos", "Acknowledgments")).as_ptr(), 0x40);
         }
         1417 if h == (*APP).support_window => {
             let ok = copy_support_text("b4e7436b-2eae-4371-86aa-02e5bd4ebaa3");
-            MessageBoxW(h, wide(if ok { help_text(lang, "Chave PIX copiada.", "PIX key copied.") } else { help_text(lang, "Não foi possível copiar a chave PIX.", "Could not copy PIX key.") }).as_ptr(), wide("FluxoDM").as_ptr(), if ok { 0x40 } else { 0x30 });
+            MessageBoxW(h, wide(if ok { help_text(lang, "Chave PIX copiada.", "PIX key copied.") } else { help_text(lang, "Não foi possível copiar a chave PIX.", "Could not copy PIX key.") }).as_ptr(), wide("FlowDM").as_ptr(), if ok { 0x40 } else { 0x30 });
         }
         1419 if h == (*APP).support_window => help_open_url(FLUXODM_GITHUB),
         1420 if h == (*APP).support_window => close_window(h),

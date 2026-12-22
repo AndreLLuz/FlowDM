@@ -206,8 +206,9 @@ mod segmented_tests {
             let dest = destination();
             let mut state = TransferState::new(&dest).unwrap();
             let mut most_connections = 0usize;
+            let control = Arc::new(TransferControl::new());
             let result = run_transfer_auto_into_with_connections(
-                &fixture.url, &mut state, Arc::new(TransferControl::new()), desired,
+                &fixture.url, &mut state, control.clone(), desired,
                 |_, _, _, lengths| {
                     most_connections = most_connections.max(lengths.iter().filter(|&&n|n>0).count());
                 },
@@ -215,7 +216,8 @@ mod segmented_tests {
             assert_eq!(result, TransferOutcome::Completed);
             assert_eq!(fs::read(&dest).unwrap(), expected);
             assert_eq!(most_connections, desired as usize);
-            assert_eq!(fixture.request_count(), if desired==1 {1} else {1 + desired as usize});
+            assert_eq!(control.resume_capability(), Some(true));
+            assert_eq!(fixture.request_count(), 1 + desired as usize);
             cleanup(&dest);
         }
     }

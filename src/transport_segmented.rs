@@ -56,47 +56,19 @@ impl TransferControl {
         self.stopped()
     }
 }
-struct RangeRequest {
-    request: Internet,
-    _connection: Internet,
-    _session: Internet,
-}
+type RangeRequest = GetResponse;
 fn range_request(
     original_url: &str,
     start: u64,
     end: u64,
     validator: Option<&str>,
+    options: &HttpRequestOptions,
 ) -> io::Result<RangeRequest> {
-    let url = parse_url(original_url)?;
-    unsafe {
-        let session = Internet::new(WinHttpOpen(
-            wide(concat!("FluxoDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
-            4, null(), null(), 0,
-        ))?;
-        check(WinHttpSetTimeouts(session.0, 15000, 15000, 30000, 30000))?;
-        let connection = Internet::new(WinHttpConnect(session.0, url.host.as_ptr(), url.port, 0))?;
-        let request = Internet::new(WinHttpOpenRequest(
-            connection.0, wide("GET").as_ptr(), url.path.as_ptr(),
-            null(), null(), null(), if url.secure { 0x00800000 } else { 0 },
-        ))?;
-        // No automatic redirects, cookies or implicit HTTP authentication.
-        let mut disabled = 7u32;
-        check(WinHttpSetOption(
-            request.0, 63, (&mut disabled as *mut u32).cast(), 4,
-        ))?;
-        let mut headers = format!("Accept-Encoding: identity\r\nRange: bytes={start}-{end}\r\n");
-        if let Some(etag) = validator {
-            headers.push_str(&format!("If-Range: {etag}\r\n"));
-        }
-        check(WinHttpSendRequest(
-            request.0, wide(&headers).as_ptr(), u32::MAX,
-            null_mut(), 0, 0, 0,
-        ))?;
-        check(WinHttpReceiveResponse(request.0, null_mut()))?;
-        Ok(RangeRequest {
-            request, _connection: connection, _session: session,
-        })
-    }
+    let mut headers = format!("Accept-Encoding: identity\r\nRange: bytes={start}-{end}\r\n");
+    if let Some(etag) = validator { headers.push_str(&format!("If-Range: {etag}\r\n")); }
+    // Only the initial probe can follow a redirect. Real segments must refer
+    // to the exact resource observed in the original probe.
+    open_get(original_url, &headers, validator.is_none(), options, || false)
 }
 fn range_status(request: Handle) -> io::Result<u32> {
     unsafe {
@@ -120,16 +92,16 @@ fn identity_encoding(request: Handle) -> io::Result<bool> {
 enum ProbeResult {
     Stream(RangeRequest),
     Segmented(u64, String),
-    RetryUnsegmented,
+    RetryUnsegmented(Option<(u64, String)>),
 }
-fn probe_segments(url: &str) -> io::Result<ProbeResult> {
-    let request = range_request(url, 0, 0, None)?;
+fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeResult> {
+    let request = range_request(url, 0, 0, None, options)?;
     let status = range_status(request.request.0)?;
     if status == 200 {
         return Ok(ProbeResult::Stream(request));
     }
-    if status == 416 {
-        return Ok(ProbeResult::RetryUnsegmented);
+    if request.redirected || status == 416 {
+        return Ok(ProbeResult::RetryUnsegmented(None));
     }
     if status != 206 {
         return Err(io::Error::other(format!(
@@ -140,15 +112,19 @@ fn probe_segments(url: &str) -> io::Result<ProbeResult> {
         .ok_or_else(|| invalid("Content-Range ausente no teste de segmentos."))?;
     let (start, end, total) = parse_content_range(&content_range)?;
     if (start, end) != (0, 0)
-        || total < 2 * 65536
         || unsafe { content_length(request.request.0)? } != Some(1)
         || !identity_encoding(request.request.0)?
     {
-        return Ok(ProbeResult::RetryUnsegmented);
+        return Ok(ProbeResult::RetryUnsegmented(None));
     }
     let etag = unsafe { strong_etag(header(request.request.0, "ETag")?) };
-    Ok(etag.map_or(ProbeResult::RetryUnsegmented,
-        |tag| ProbeResult::Segmented(total, tag)))
+    Ok(etag.map_or(ProbeResult::RetryUnsegmented(None), |tag| {
+        if total < 2 * 65536 {
+            ProbeResult::RetryUnsegmented(Some((total, tag)))
+        } else {
+            ProbeResult::Segmented(total, tag)
+        }
+    }))
 }
 /// A server that ignores Range has already supplied the complete HTTP 200
 /// response: consume that same response instead of requesting the file twice.
@@ -166,9 +142,9 @@ fn stream_probe_response(
         return Err(invalid("Codificacao HTTP nao suportada."));
     }
     state.total = unsafe { content_length(request.request.0)? };
-    state.validator = unsafe { strong_etag(header(request.request.0, "ETag")?) };
-    control.resumable.store(state.validator.is_some() && state.total.is_some()
-        && unsafe { header(request.request.0, "Accept-Ranges")? }.is_some_and(|v| v.eq_ignore_ascii_case("bytes")), Ordering::Release);
+    state.validator = if request.redirected { None } else { unsafe { strong_etag(header(request.request.0, "ETag")?) } };
+    // The server returned HTTP 200 to an explicit Range request.
+    control.set_resume_capability(Some(false));
     let file = state.file.as_mut().unwrap();
     let mut buffer = [0u8; 65536];
     progress(0, state.total);
@@ -252,7 +228,7 @@ fn get_range(
         return Ok(());
     }
     let start = segment.start + segment.received;
-    let request = range_request(url, start, segment.end, Some(validator))?;
+    let request = range_request(url, start, segment.end, Some(validator), &control.request_options)?;
     if range_status(request.request.0)? != 206 {
         return Err(invalid("Servidor recusou Range durante o download segmentado."));
     }
@@ -267,6 +243,7 @@ fn get_range(
     {
         return Err(invalid("Servidor mudou ETag, tamanho ou codificacao do segmento."));
     }
+    control.set_resume_capability(Some(true));
     let mut buffer = [0u8; 65536];
     let mut position = start;
     loop {
@@ -333,18 +310,14 @@ pub fn run_transfer_auto_into_with_connections(
     if !(1..=20).contains(&requested) {
         return Err(invalid("Numero de conexoes deve estar entre 1 e 20."));
     }
-    // A single connection uses the existing safe streaming transport without a probe.
-    if requested == 1 && state.segments.is_none() {
-        return run_transfer_into(url, state, control, |bytes, total| {
-            let mut amounts = [0u64; 20];
-            let mut lengths = [0u64; 20];
-            amounts[0] = bytes;
-            lengths[0] = total.unwrap_or(0);
-            progress(bytes, total, amounts, lengths);
-        });
-    }
+    let mut verified_range = None;
     if state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
-        match probe_segments(url)? {
+        let probe = match probe_segments(url, &control.request_options) {
+            Ok(result) => result,
+            Err(_) if requested == 1 => ProbeResult::RetryUnsegmented(None),
+            Err(error) => return Err(error),
+        };
+        match probe {
           ProbeResult::Stream(request) => {
             return stream_probe_response(request, state, control, |bytes, total| {
                 let mut amounts = [0u64; 20];
@@ -354,7 +327,10 @@ pub fn run_transfer_auto_into_with_connections(
                 progress(bytes, total, amounts, lengths);
             });
           }
-          ProbeResult::RetryUnsegmented => {}
+          ProbeResult::RetryUnsegmented(proof) => verified_range = proof,
+          ProbeResult::Segmented(total, validator) if requested == 1 => {
+            verified_range = Some((total, validator));
+          }
           ProbeResult::Segmented(total, validator) => {
             validate_destination(&state.destination)?;
             let ranges = plan_segments(total, ((total / 65536).min(u64::from(requested))) as usize)?;
@@ -369,11 +345,12 @@ pub fn run_transfer_auto_into_with_connections(
             }).collect());
             state.total = Some(total);
             state.validator = Some(validator);
+            control.set_resume_capability(Some(true));
           }
         }
     }
     if state.segments.is_none() {
-        return run_transfer_into(url, state, control, |bytes, total| {
+        return run_transfer_into_with_probe(url, state, control, verified_range, |bytes, total| {
             let mut amounts = [0u64; 20];
             let mut lengths = [0u64; 20];
             amounts[0] = bytes;
@@ -396,7 +373,6 @@ pub fn run_transfer_auto_into_with_connections(
     {
         return Err(invalid("Estado segmentado inconsistente."));
     }
-    control.resumable.store(true, Ordering::Release);
     let (received, lengths) = state.segment_snapshot();
     progress(state.bytes, Some(total), received, lengths);
     let abort = AtomicBool::new(false);
@@ -406,6 +382,7 @@ pub fn run_transfer_auto_into_with_connections(
         files.push(state.file.as_ref().unwrap().try_clone()?);
     }
     let mut error: Option<io::Error> = None;
+    let mut range_validation_failed = false;
     std::thread::scope(|scope| {
         for (index, (segment, file)) in segments.into_iter().zip(files).enumerate() {
             let tx = tx.clone();
@@ -441,6 +418,7 @@ pub fn run_transfer_auto_into_with_connections(
                 RangeEvent::Finished(result) => {
                     finished += 1;
                     if let Err(e) = result {
+                        range_validation_failed |= e.kind() == io::ErrorKind::InvalidInput;
                         if error.is_none() {
                             error = Some(e);
                         }
@@ -451,6 +429,9 @@ pub fn run_transfer_auto_into_with_connections(
     });
     state.file.as_ref().unwrap().sync_all()?;
     if let Some(e) = error {
+        if range_validation_failed {
+            control.set_resume_capability(Some(false));
+        }
         return Err(e);
     }
     if let Some(stopped) = control.stopped() {

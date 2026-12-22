@@ -68,13 +68,13 @@ unsafe fn finish_duplicate_dialog(accept: bool) {
     }
     let choice = if check(dialog, 1833) { 2 } else if check(dialog, 1834) { 3 } else { 1 };
     if choice == 2 && !item(dialog, 1833).is_null() && IsWindowEnabled(item(dialog, 1833)) == 0 {
-        MessageBoxW(dialog, wide(ui_text("O arquivo existente está indisponível ou incompleto e não pode ser substituído com segurança.")).as_ptr(), wide("FluxoDM").as_ptr(), 0x30);
+        MessageBoxW(dialog, wide(ui_text("O arquivo existente está indisponível ou incompleto e não pode ser substituído com segurança.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
         return;
     }
     if check(dialog, 1835) {
         let _ = std::fs::create_dir_all(&(*APP).persistence_dir);
         if let Err(e) = std::fs::write(duplicate_policy_path(), choice.to_string()) {
-            MessageBoxW(dialog, wide(&ui_format("Não foi possível salvar esta preferência: {0}", &[e.to_string()])).as_ptr(), wide("FluxoDM").as_ptr(), 0x30);
+            MessageBoxW(dialog, wide(&ui_format("Não foi possível salvar esta preferência: {0}", &[e.to_string()])).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
             return;
         }
     } else {
@@ -135,7 +135,7 @@ unsafe fn finish_duplicate_dialog(accept: bool) {
             target.with_file_name(format!(".{name}.fluxodm-replacement-{}-{attempt}.tmp", (*APP).next_id))
         }).find(|path| !path.exists() && !PathBuf::from(format!("{}.part", path.to_string_lossy())).exists());
         let Some(stage) = stage else {
-            MessageBoxW(dialog, wide(ui_text("Não foi possível reservar um arquivo temporário seguro para a substituição.")).as_ptr(), wide("FluxoDM").as_ptr(), 0x30);
+            MessageBoxW(dialog, wide(ui_text("Não foi possível reservar um arquivo temporário seguro para a substituição.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
             return;
         };
         (*APP).pending_replacement = Some((stage.to_string_lossy().into_owned(), target.to_string_lossy().into_owned()));

@@ -1,8 +1,9 @@
 [package]
 name = "fluxodm"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
-description = "Experimental independent Windows HTTP/HTTPS and BitTorrent download manager"
+description = "Flow Download Manager, an experimental Windows HTTP/HTTPS and BitTorrent download manager"
+license = "MIT"
 
 [profile.release]
 opt-level = 2
@@ -16,3 +17,8 @@ ring = "=0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+
+[dev-dependencies]
+# Servidor TLS local apenas nos testes HTTPS da sonda (CertContext/SChannel);
+# ja presente no Cargo.lock como dependencia transitiva e no cache offline.
+schannel = "=0.1.31"

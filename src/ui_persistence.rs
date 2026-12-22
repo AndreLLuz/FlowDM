@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
-const CATALOG_VERSION: u32 = 3;
+const CATALOG_VERSION: u32 = 6;
 const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
@@ -57,7 +57,7 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
             // Retry briefly if the first instance is still creating its window.
             for _ in 0..30 {
                 // Localiza pela classe/prefixo do titulo, aceitando qualquer versao
-                // do FluxoDM (inclusive uma instancia antiga ainda aberta).
+                // do FlowDM (inclusive uma instancia antiga ainda aberta).
                 let window = crate::browser_ipc::find_main_window();
                 if !window.is_null() {
                     let mut pid = 0;
@@ -71,8 +71,8 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
                             crate::browser_ipc::ForwardResult::Busy => {
                                 MessageBoxW(
                                     std::ptr::null_mut(),
-                                    wide("FluxoDM ocupado; feche a janela de confirmacao e tente novamente.").as_ptr(),
-                                    wide("FluxoDM").as_ptr(),
+                                    wide("FlowDM ocupado; feche a janela de confirmacao e tente novamente.").as_ptr(),
+                                    wide("FlowDM").as_ptr(),
                                     0x30,
                                 );
                             }
@@ -89,11 +89,11 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         }
-        let text = "Já existe outra instância do FluxoDM-Chat usando este histórico ou não foi possível obter o bloqueio. Feche a outra instância antes de iniciar esta.";
+        let text = "Já existe outra instância do FlowDM usando este histórico ou não foi possível obter o bloqueio. Feche a outra instância antes de iniciar esta.";
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("FluxoDM — histórico ocupado").as_ptr(),
+            wide("FlowDM — histórico ocupado").as_ptr(),
             0x30,
         );
         None
@@ -187,9 +187,17 @@ fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
             &item.destination,
             &item.description,
             &item.error,
+            &item.started_at,
+            &item.last_attempt_at,
         ] {
             catalog_string(&mut output, field)?;
         }
+        output.extend_from_slice(&item.last_rate.to_le_bytes());
+        output.extend_from_slice(&item.last_remaining.to_le_bytes());
+        output.extend_from_slice(&item.cancelled_bytes.to_le_bytes());
+        catalog_string(&mut output, &item.reference)?;
+        catalog_string(&mut output, &item.http_username)?;
+        // Passwords stay in memory, never in the catalog.
     }
     if output.len() as u64 > CATALOG_MAX_SIZE {
         return Err(invalid_catalog("Histórico acima do limite."));
@@ -302,6 +310,15 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let destination = reader.string()?;
         let description = reader.string()?;
         let error = reader.string()?;
+        let (started_at, last_attempt_at, last_rate, last_remaining) = if version >= 4 {
+            (reader.string()?, reader.string()?, reader.u64()?, reader.u64()?)
+        } else {
+            (String::new(), String::new(), 0, 0)
+        };
+        let cancelled_bytes = if version >= 5 { reader.u64()? } else { 0 };
+        let (reference, http_username) = if version >= 6 {
+            (reader.string()?, reader.string()?)
+        } else { (String::new(), String::new()) };
         if name.is_empty()
             || destination.is_empty()
             || !Path::new(&destination).is_absolute()
@@ -323,11 +340,20 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         item.total = total;
         item.total_known = total_known;
         item.resumable = resumable;
+        // The legacy catalog stores a boolean, without proof of a valid Range response.
+        item.resume_checked = false;
         item.parts = parts;
         item.segment_lengths = segment_lengths;
         item.limit = limit;
         item.connections = connections;
         item.actual_rate = 0;
+        item.started_at = started_at;
+        item.last_attempt_at = last_attempt_at;
+        item.last_rate = last_rate;
+        item.last_remaining = last_remaining;
+        item.cancelled_bytes = cancelled_bytes;
+        item.reference = reference;
+        item.http_username = http_username;
         item.status = status;
         downloads.push(item);
     }
@@ -417,7 +443,7 @@ unsafe fn load_persisted_downloads() {
         if d.status == Status::Complete {
             if !dest.is_file() {
                 d.status = Status::Error;
-                d.error = "Arquivo concluído não encontrado no destino salvo.".into();
+                d.error = ui_text("O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.").into();
             }
         } else if part.exists() {
             match crate::transport::load_recovery(&dest).and_then(|meta| {
@@ -431,7 +457,7 @@ unsafe fn load_persisted_downloads() {
                     (d.parts, d.segment_lengths) = state.segment_snapshot();
                     d.total = state.total.unwrap_or(0);
                     d.total_known = state.total.is_some();
-                    d.resumable = true;
+                    d.set_resume_capability(None);
                     d.status = Status::Paused;
                     d.error.clear();
                     (*APP).jobs.insert(
@@ -446,13 +472,17 @@ unsafe fn load_persisted_downloads() {
                 }
                 Err(e) => {
                     d.status = Status::Error;
-                    d.resumable = false;
+                    d.set_resume_capability(Some(false));
                     d.error = format!("Recuperação segura indisponível: {e}. Parcial preservado.");
                 }
             }
+        } else if d.status == Status::Cancelled {
+            // Cancelled progress is historical; there is no resumable partial.
+            d.parts = [0; 20];
+            d.segment_lengths = [0; 20];
         } else if d.downloaded() > 0 {
             d.status = Status::Error;
-            d.resumable = false;
+            d.set_resume_capability(Some(false));
             d.error =
                 "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
         } else {
@@ -478,7 +508,7 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
         MessageBoxW(
             window,
             wide(&message).as_ptr(),
-            wide("FluxoDM — erro ao salvar sessão").as_ptr(),
+            wide("FlowDM — erro ao salvar sessão").as_ptr(),
             0x30,
         );
     }
@@ -498,6 +528,10 @@ mod persistence_catalog_tests {
         d.connections=2;
         let bytes=write_catalog(&[d]).unwrap();
         let mut body=bytes[..bytes.len()-32].to_vec();
+        // The legacy format ends after the original five strings.
+        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
+        for _ in 0..5 { legacy.string().unwrap(); }
+        body.truncate(legacy.offset);
         body[8..12].copy_from_slice(&1u32.to_le_bytes());
         // v1/v2 serialized 8 slots instead of the 20 slots in v3.
         const SLOT_START_V3: usize = 46; // header, ID, flags, total, connections and limit
@@ -529,6 +563,9 @@ mod persistence_catalog_tests {
         task.segment_lengths[7] = 456;
         let bytes = write_catalog(&[task]).unwrap();
         let mut body = bytes[..bytes.len()-32].to_vec();
+        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
+        for _ in 0..5 { legacy.string().unwrap(); }
+        body.truncate(legacy.offset);
         body[8..12].copy_from_slice(&2u32.to_le_bytes());
         const ARRAY_OFFSET: usize = 46;
         body.drain(ARRAY_OFFSET + 20 * 8 + 8 * 8..ARRAY_OFFSET + 20 * 8 * 2);
@@ -555,7 +592,15 @@ mod persistence_catalog_tests {
         task.connections = 20;
         task.parts = std::array::from_fn(|i| i as u64 * 1024);
         task.segment_lengths = [131072; 20];
-        let recovered = read_catalog(&write_catalog(&[task]).unwrap()).unwrap();
+        let bytes = write_catalog(&[task]).unwrap();
+        let mut body = bytes[..bytes.len() - 32].to_vec();
+        let mut legacy = CatalogReader { contents: &body, offset: 46 + 20 * 8 * 2 };
+        for _ in 0..5 { legacy.string().unwrap(); }
+        body.truncate(legacy.offset);
+        body[8..12].copy_from_slice(&3u32.to_le_bytes());
+        let digest = ring::digest::digest(&ring::digest::SHA256, &body);
+        body.extend_from_slice(digest.as_ref());
+        let recovered = read_catalog(&body).unwrap();
         assert_eq!(recovered[0].connections, 20);
         assert_eq!(recovered[0].parts[19], 19 * 1024);
         assert_eq!(recovered[0].segment_lengths[19], 131072);

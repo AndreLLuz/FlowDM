@@ -619,11 +619,12 @@ dependencies = [
 
 [[package]]
 name = "fluxodm"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "librqbit",
  "ring",
+ "schannel",
  "serde",
  "serde_json",
  "tokio",

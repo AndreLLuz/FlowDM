@@ -7,16 +7,16 @@ pub enum ForwardResult {
     Busy,
 }
 
-/// Regra compartilhada pela busca real e pelos testes: aceita qualquer versao pelo
-/// prefixo do titulo, ignora dialogos (owned) e exige a classe registrada do app.
+/// A busca aceita a marca atual e o título legado para manter a extensão compatível
+/// com instalações anteriores; diálogos (owned) não são tratados como janela principal.
 #[cfg(windows)]
 fn is_main_window_candidate(class: &str, title: &str, owned: bool) -> bool {
-    !owned && class == "FluxoDM.Native" && title.starts_with("Flux Download Manager v")
+    let current_brand = title.starts_with("Flow Download Manager v");
+    let legacy_brand = title.starts_with("Flux Download Manager v");
+    !owned && class == "FluxoDM.Native" && (current_brand || legacy_brand)
 }
 
-/// Localiza a janela principal do FluxoDM sem depender do titulo exato da versao.
-/// Versoes anteriores/atuais usam `Flux Download Manager v<versao>`; dialogos sao
-/// janelas proprietarias (owned) e ficam de fora.
+/// Localiza a janela principal por sua classe estável e pelo título atual ou legado.
 #[cfg(windows)]
 pub fn find_main_window() -> *mut std::ffi::c_void {
     use std::ffi::c_void;
@@ -124,15 +124,15 @@ pub fn forward_download(url: &str, filename: Option<&str>) -> ForwardResult {
 mod tests {
     use super::is_main_window_candidate;
     #[test]
-    fn main_window_match_accepts_other_versions_and_rejects_dialogs() {
+    fn main_window_match_accepts_current_and_legacy_titles_and_rejects_dialogs() {
         assert!(is_main_window_candidate(
             "FluxoDM.Native",
-            "Flux Download Manager v0.1.2",
+            "Flow Download Manager v0.1.3",
             false
         ));
         assert!(is_main_window_candidate(
             "FluxoDM.Native",
-            "Flux Download Manager v0.1.1",
+            "Flux Download Manager v0.1.2",
             false
         ));
         assert!(!is_main_window_candidate(
@@ -142,12 +142,12 @@ mod tests {
         ));
         assert!(!is_main_window_candidate(
             "FluxoDM.Native",
-            "Flux Download Manager v0.1.2",
+            "Flow Download Manager v0.1.3",
             true
         ));
         assert!(!is_main_window_candidate(
             "Other.Class",
-            "Flux Download Manager v0.1.2",
+            "Flow Download Manager v0.1.3",
             false
         ));
     }

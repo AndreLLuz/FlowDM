@@ -8,12 +8,20 @@ fn main() {
         std::fs::write(
             &rc,
             format!(
-                "1 ICON \"{}\"\n2 ICON \"{}\"\n",
+                "1 ICON \"{}\"\n2 ICON \"{}\"\n3 ICON \"{}\"\n4 ICON \"{}\"\n",
                 root.join("assets/fluxodm.ico")
                     .display()
                     .to_string()
                     .replace('\\', "/"),
                 root.join("assets/fluxodm-classic.ico")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/"),
+                root.join("assets/download-minimize.ico")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/"),
+                root.join("assets/download-tray.ico")
                     .display()
                     .to_string()
                     .replace('\\', "/")
@@ -47,6 +55,8 @@ fn main() {
         println!("cargo:rerun-if-changed=app.manifest");
         println!("cargo:rerun-if-changed=assets/fluxodm.ico");
         println!("cargo:rerun-if-changed=assets/fluxodm-classic.ico");
+        println!("cargo:rerun-if-changed=assets/download-minimize.ico");
+        println!("cargo:rerun-if-changed=assets/download-tray.ico");
         println!("cargo:rerun-if-env-changed=RC");
     }
 }

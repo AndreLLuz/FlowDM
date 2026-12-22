@@ -98,7 +98,7 @@ unsafe fn open_torrent() {
         return;
     }
     let h = window(
-        ui_text("FluxoDM 0.1.2 - Torrent / Magnet"),
+        ui_text("FlowDM v0.1.3 - Torrent / Magnet"),
         850,
         690,
         (*APP).main,
@@ -309,7 +309,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     task.status = Status::Queued;
                     task.total = 0;
                     task.total_known = false;
-                    task.resumable = true;
+                    task.set_resume_capability(Some(true));
                     task.parts = [0; 20];
                     task.segment_lengths = [0; 20];
                     task.limit = None;
@@ -364,7 +364,9 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     });
                 }
                 if let Some(i) = torrent_index(id_task) {
-                    (&mut (*APP).downloads)[i].status = Status::Running;
+                    let d = &mut (&mut (*APP).downloads)[i];
+                    d.status = Status::Running;
+                    record_transfer_start(d);
                 }
                 job.last_text = ui_text("Iniciando transferencia e verificando pecas...").into();
             } else if let Some(w) = &job.worker {
@@ -394,7 +396,9 @@ unsafe fn torrent_pause_id(id: u64) {
     }
     if let Some(i) = torrent_index(id) {
         if (&mut (*APP).downloads)[i].status == Status::Running {
-            (&mut (*APP).downloads)[i].status = Status::Paused;
+            let d = &mut (&mut (*APP).downloads)[i];
+            d.last_attempt_at = transfer_local_timestamp();
+            d.status = Status::Paused;
             (*APP).torrent_dirty = true;
         }
     }
@@ -421,7 +425,9 @@ unsafe fn torrent_resume_id(id: u64) {
     }
     if let Some(w) = &job.worker {
         w.send(crate::torrent::Command::Resume);
-        (&mut (*APP).downloads)[idx].status = Status::Running;
+        let d = &mut (&mut (*APP).downloads)[idx];
+        d.status = Status::Running;
+        record_transfer_start(d);
     } else {
         let source = job.source.clone();
         let dest = job.destination.clone();
@@ -517,6 +523,7 @@ unsafe fn poll_torrent() {
                                     up: job.up,
                                 });
                                 d.status = Status::Running;
+                                record_transfer_start(d);
                             } else {
                                 d.status = Status::Error;
                                 d.error = ui_text("Indices de arquivo alterados; escolha novamente.").into();
@@ -556,6 +563,12 @@ unsafe fn poll_torrent() {
                         let secs = job.last_time.elapsed().as_secs_f64().max(0.05);
                         d.actual_rate =
                             ((progress_bytes.saturating_sub(job.last_bytes)) as f64 / secs) as u64;
+                        if d.status == Status::Running && !paused && !complete {
+                            d.remember_transfer_sample();
+                        }
+                        if d.status == Status::Running && (paused || complete) {
+                            d.last_attempt_at = transfer_local_timestamp();
+                        }
                         job.last_bytes = progress_bytes;
                         job.last_time = Instant::now();
                         d.status = if complete {
@@ -638,6 +651,10 @@ unsafe fn torrent_save() -> std::io::Result<()> {
             .into(),
             progress: d.downloaded(),
             total: d.total,
+            started_at: d.started_at.clone(),
+            last_attempt_at: d.last_attempt_at.clone(),
+            last_rate: d.last_rate,
+            last_remaining: d.last_remaining,
         });
     }
     records.sort_by_key(|r| r.id);
@@ -674,8 +691,12 @@ unsafe fn torrent_load() {
         d.total_known = entry.total > 0;
         d.segment_lengths = [0; 20];
         d.segment_lengths[0] = entry.total;
-        d.resumable = true;
+        d.set_resume_capability(Some(true));
         d.actual_rate = 0;
+        d.started_at = entry.started_at;
+        d.last_attempt_at = entry.last_attempt_at;
+        d.last_rate = entry.last_rate;
+        d.last_remaining = entry.last_remaining;
         d.status = if entry.status == "complete" {
             Status::Complete
         } else if entry.status == "error" {

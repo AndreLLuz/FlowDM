@@ -334,7 +334,7 @@ async fn run(
         fastresume: false,
         disable_local_service_discovery: true,
         peer_limit: Some(40),
-        client_name_and_version: Some(format!("FluxoDM/{}", env!("CARGO_PKG_VERSION"))),
+        client_name_and_version: Some(format!("FlowDM/{}", env!("CARGO_PKG_VERSION"))),
         ..Default::default()
     };
     let session = Session::new_with_opts(dest.clone(), opts).await?;

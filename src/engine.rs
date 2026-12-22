@@ -1,6 +1,6 @@
 //! UI independent worker wrapper for a single transport transfer.
 use crate::transport::{
-    run_transfer_auto_into_with_connections, TransferControl, TransferOutcome, TransferState,
+    run_transfer_auto_into_with_connections, HttpRequestOptions, TransferControl, TransferOutcome, TransferState,
 };
 use std::{
     io,
@@ -40,18 +40,25 @@ impl Worker {
         destination: &Path,
         connections: u8,
     ) -> io::Result<Self> {
+        Self::start_with_options(url, destination, connections, HttpRequestOptions::default())
+    }
+    pub fn start_with_options(url: String, destination: &Path, connections: u8, options: HttpRequestOptions) -> io::Result<Self> {
+        options.validate(&url)?;
         let state = TransferState::new(destination)?;
-        Ok(Self::from_state(url, state, connections))
+        Ok(Self::from_state(url, state, connections, options))
     }
     pub fn resume(url: String, state: TransferState) -> Self {
         Self::resume_with_connections(url, state, 8)
     }
     pub fn resume_with_connections(url: String, state: TransferState, connections: u8) -> Self {
-        Self::from_state(url, state, connections)
+        Self::resume_with_options(url, state, connections, HttpRequestOptions::default())
     }
-    fn from_state(url: String, state: TransferState, connections: u8) -> Self {
+    pub fn resume_with_options(url: String, state: TransferState, connections: u8, options: HttpRequestOptions) -> Self {
+        Self::from_state(url, state, connections, options)
+    }
+    fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions) -> Self {
         let (tx, rx) = mpsc::channel();
-        let control = Arc::new(TransferControl::new());
+        let control = Arc::new(TransferControl::with_request_options(options));
         let worker_control = Arc::clone(&control);
         let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections));
         Self {
@@ -94,6 +101,13 @@ fn run_worker(
         },
     );
     if matches!(result, Ok(TransferOutcome::Cancelled)) {
+        let (segments, segment_lengths) = state.segment_snapshot();
+        let _ = tx.send(Event::Snapshot {
+            bytes: state.bytes,
+            total: state.total,
+            segments,
+            segment_lengths,
+        });
         if let Err(e) = state.discard_partial() {
             result = Err(e);
         }

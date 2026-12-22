@@ -18,7 +18,7 @@ async function sendUrl(url,filename,automatic=false){
  const cfg=await state();
  if(!cfg.enabled)return {ok:false,error:"Integração desativada"};
  if(!FluxCapture.safeUrl(url)||FluxCapture.blocked(FluxCapture.hostname(url),cfg.excludedHosts))return {ok:false,error:"URL inválida ou domínio excluído"};
- const name=typeof filename==="string"?filename.split(/[\\/]/).pop():"";
+ const name=FluxCapture.usableDownloadName(filename);
  return sendToHost({version:1,type:"download",url,...(name?{filename:name}:{}),...(automatic?{automatic:true}:{})});
 }
 let recordQueue=Promise.resolve();
@@ -39,7 +39,7 @@ function record(candidate){
 }
 chrome.runtime.onInstalled.addListener(()=>{
  // Idempotente após atualizar 0.0.7 -> 0.0.8 ou recarregar o MV3.
- chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:MENU,title:"Baixar com FluxoDM",contexts:["link"]});chrome.contextMenus.create({id:"fluxodm-options",title:"Opções e diagnóstico",contexts:["action"]});});
+ chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:MENU,title:"Baixar com FlowDM",contexts:["link"]});chrome.contextMenus.create({id:"fluxodm-options",title:"Opções e diagnóstico",contexts:["action"]});});
  refreshAction();
 });
 chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
@@ -49,36 +49,54 @@ chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
  catch(e){await chrome.storage.session.set({lastResult:{ok:false,error:e.message}})}
 });
 
-const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set();
+const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set(),retryableIds=new Set(),attemptedIds=new Set();
+function pauseDownload(id){return new Promise(resolve=>{
+ // The download may finish between onCreated/onDeterminingFilename and pause().
+ // Read lastError inside the callback so Chromium does not report an unchecked
+ // runtime.lastError on the extensions page.
+ chrome.downloads.pause(id,()=>resolve(!chrome.runtime.lastError));
+})}
 function pruneIds(set){if(set.size>200)for(const id of set){if(set.size<=100)break;set.delete(id)}}
 function automaticKind(item){
  if(!item||!FluxCapture.safeUrl(item.url))return null;
  const clean=new URL(item.url);clean.search="";clean.hash="";
  return FluxCapture.downloadKind({...item,url:clean.href});
 }
-async function automaticDownload(item){
+async function automaticDownload(item,allowEarlyRetry=false){
  const cfg=await state(),kind=automaticKind(item);
  if(!cfg.enabled||!cfg.autoCapture||!kind||FluxCapture.blocked(FluxCapture.hostname(item.url),cfg.excludedHosts))return false;
  if((kind==="media"&&!cfg.observeMedia)||(kind==="file"&&!cfg.observeDownloads))return false;
- if(!Number.isInteger(item.id)||inFlight.has(item.id))return false;
+ if(!Number.isInteger(item.id)||inFlight.has(item.id)||automaticIds.has(item.id)||attemptedIds.has(item.id))return false;
  inFlight.add(item.id);
- let paused=false,handedOff=false;
+ let paused=false,handedOff=false,hostAttempted=false;
  try{
-  await chrome.downloads.pause(item.id);paused=true;
+  paused=await pauseDownload(item.id);
+  if(!paused)return false;
   const current=await chrome.downloads.search({id:item.id});
-  if(current.length!==1||current[0].state!=="in_progress"||!current[0].paused)return false;
-  const response=await sendUrl(item.finalUrl&&FluxCapture.safeUrl(item.finalUrl)?item.finalUrl:item.url,item.filename||current[0].filename,true);
+  if(current.length!==1||current[0].state!=="in_progress"||!current[0].paused){
+   // Some Chromium/Brave versions cannot confirm the pause until suggest().
+   // Retry once only if no native message has yet been sent.
+   if(allowEarlyRetry&&(current.length!==1||current[0].state==="in_progress")){retryableIds.add(item.id);pruneIds(retryableIds);}
+   return false;
+  }
+  const latest=current[0];
+  const finalUrl=latest.finalUrl||item.finalUrl||item.url;
+  if(!FluxCapture.safeUrl(finalUrl)||FluxCapture.blocked(FluxCapture.hostname(finalUrl),cfg.excludedHosts))return false;
+  if(new URL(item.url).protocol==="https:"&&new URL(finalUrl).protocol==="http:")return false;
+  const filename=FluxCapture.usableDownloadName(latest.filename)||FluxCapture.usableDownloadName(item.filename);
+  hostAttempted=true; attemptedIds.add(item.id); pruneIds(attemptedIds); const response=await sendUrl(finalUrl,filename,true);
   if(response.excluded){automaticIds.add(item.id);pruneIds(automaticIds);return true;}
-  if(!response.ok)throw Error(response.error||"FluxoDM não aceitou o download");
+  if(!response.ok)throw Error(response.error||"FlowDM não aceitou o download");
   await chrome.downloads.cancel(item.id);handedOff=true;
   automaticIds.add(item.id);pruneIds(automaticIds);
-  await chrome.storage.session.set({lastResult:{ok:true,status:"Download enviado ao FluxoDM"}});
+  await chrome.storage.session.set({lastResult:{ok:true,status:"Download enviado ao FlowDM"}});
   await refreshAction();
   return true;
  }catch(e){
+  if(allowEarlyRetry&&!hostAttempted){retryableIds.add(item.id);pruneIds(retryableIds);}
   await chrome.storage.session.set({lastResult:{ok:false,error:e.message}});
   await chrome.action.setBadgeText({text:"!"});
-  await chrome.action.setTitle({title:"FluxoDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
+  await chrome.action.setTitle({title:"FlowDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
   return false;
  }finally{
   if(paused&&!handedOff){try{await chrome.downloads.resume(item.id)}catch(_){}}
@@ -100,17 +118,37 @@ if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilenam
   (async()=>{
    try{
     let handedOff=false;
-    try{handedOff=await automaticDownload(item)}catch(_){handedOff=false}
+    try{handedOff=await automaticDownload(item,true)}catch(_){handedOff=false}
     if(!handedOff&&!automaticIds.has(item.id))await observeItem(item);
-   }catch(_){}finally{finish()}
+   }catch(_){}finally{
+    finish();
+    if(retryableIds.delete(item.id)){
+     setTimeout(async()=>{
+      try{
+       if(automaticIds.has(item.id)||inFlight.has(item.id))return;
+       const current=await chrome.downloads.search({id:item.id});
+       if(current.length===1&&current[0].state==="in_progress"&&!current[0].paused)await automaticDownload(current[0]);
+      }catch(_){}
+     },250);
+    }
+   }
   })();
   return true;
  });
- // onCreated so registra o download que o determinador nao tratou (ex.: navegador
- // sem o evento ou download interceptado por outra ferramenta). O pequeno atraso
- // permite que onDeterminingFilename reivindique o mesmo id sem duplicar registro.
+ // If the browser does not deliver onDeterminingFilename (or CDP changes
+ // download behavior), try the same guarded handoff after the event delay.
+ // Never retry after a native message, even if the response was lost.
  chrome.downloads.onCreated.addListener(item=>{
-  setTimeout(()=>{try{if(item&&!automaticIds.has(item.id)&&!determiningIds.has(item.id))observeItem(item).catch(()=>{})}catch(_){}},250);
+  setTimeout(async()=>{
+   try{
+    if(!item||automaticIds.has(item.id)||determiningIds.has(item.id)||inFlight.has(item.id))return;
+    const current=await chrome.downloads.search({id:item.id});
+    if(current.length===1&&current[0].state==="in_progress"&&!current[0].paused){
+     if(await automaticDownload(current[0]))return;
+    }
+    await observeItem(item);
+   }catch(_){}
+  },250);
  });
 }else{
  chrome.downloads.onCreated.addListener(async item=>{
@@ -124,7 +162,7 @@ async function refreshAction(){
  const cfg=await state();
  await chrome.action.setBadgeText({text:cfg.enabled?"":"OFF"});
  await chrome.action.setBadgeBackgroundColor({color:"#707070"});
- await chrome.action.setTitle({title:cfg.enabled?"FluxoDM: ativo — clique para desativar":"FluxoDM: desativado — clique para ativar"});
+ await chrome.action.setTitle({title:cfg.enabled?"FlowDM: ativo — clique para desativar":"FlowDM: desativado — clique para ativar"});
 }
 let toggleQueue=Promise.resolve();
 chrome.action.onClicked.addListener(()=>{
@@ -155,7 +193,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const accepted=await record({url:message.url,kind,source:"page"});
     return {ok:accepted,error:accepted?undefined:"Detecção de mídia desativada ou domínio excluído"};
    }
-  }catch(e){return {ok:false,error:e.message}}
+  }catch(e){
+  return {ok:false,error:e.message}}
  })().then(reply).catch(e=>reply({ok:false,error:e.message}));
  return true;
 });

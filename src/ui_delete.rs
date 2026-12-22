@@ -46,7 +46,7 @@ unsafe fn finish_pending_delete() {
             state.discard_partial()
         } else { Ok(()) };
         if let Err(e) = result {
-            MessageBoxW((*APP).main, wide(&format!("Não foi possível excluir o arquivo: {e}\nO download foi mantido na lista.")).as_ptr(), wide("FluxoDM").as_ptr(), 0x30);
+            MessageBoxW((*APP).main, wide(&format!("Não foi possível excluir o arquivo: {e}\nO download foi mantido na lista.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
             return;
         }
     }
