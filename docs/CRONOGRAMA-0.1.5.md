@@ -13,7 +13,7 @@
 | 07 | Revisar a janela de confirmação, o cancelamento devolvendo o download ao navegador e o comportamento quando o FlowDM está fechado | 🟢 Concluído |
 | 08 | Revisar a preparação opcional por navegador no instalador, o carregamento e a atualização da extensão e as instruções na ajuda | 🟢 Concluído |
 | 09 | Revisar segurança e privacidade da integração, incluindo origens aceitas e validação das mensagens entre extensão e programa | 🟢 Concluído |
-| 10 | Fazer uma rodada de regressão com testes por navegador e roteiro manual em máquina virtual, registrando os resultados da versão 0.1.5 | 🔴 Pendente |
+| 10 | Fazer uma rodada de regressão com testes por navegador e roteiro manual em máquina virtual, registrando os resultados da versão 0.1.5 | 🟢 Concluído |
 | 11 | Preparar notas, textos finais, pacote, tag e publicar a 0.1.5 no mesmo padrão da 0.1.4 | 🔴 Pendente |
 
 **Nota do item 08:** a extensão continua sendo carregada manualmente e sem compactação. Não há instalação automática oficial adequada antes da publicação nas lojas; não reproduzir mecanismos não identificados de terceiros.
