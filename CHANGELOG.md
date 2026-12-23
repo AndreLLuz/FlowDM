@@ -1,3 +1,13 @@
+## 0.1.5 — prévia experimental
+
+- Integração opcional aperfeiçoada e validada manualmente no Brave, Chrome e Microsoft Edge, com captura automática, confirmação e devolução ao navegador em falha.
+- Tamanho mínimo, tipos de arquivos, regras e exceções de captura editáveis e compartilhados entre FlowDM e extensão.
+- Validação reforçada de origens, mensagens, URLs e nomes; URLs assinadas não são incluídas em diagnósticos.
+- Extensão ainda carregada manualmente, sem compactação; Firefox e Opera não têm suporte nesta versão.
+- Validação automatizada: 376 aprovados, 0 falhas e 2 ignorados de fixtures locais de Torrent. Captura e cancelamento aprovados manualmente nos três navegadores; cold start e tamanho mínimo aprovados no Brave.
+- Instalação por cima da 0.1.4 em máquina virtual ainda pendente. Prévia experimental sem assinatura digital; Windows 10/11 x64. Linux e macOS são planos futuros.
+- Notas completas: [docs/release-v0.1.5.md](docs/release-v0.1.5.md).
+
 ## 0.1.4 — prévia experimental
 
 - Motor HTTP/HTTPS revisado: conexões 1/2/4/8/16/32 (padrão 8), exceções por servidor, limites de velocidade global e por tarefa, respostas validadas e retry limitado de falhas transitórias.

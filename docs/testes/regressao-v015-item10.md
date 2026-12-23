@@ -57,22 +57,22 @@ Os dois testes ignorados são fixtures locais de Torrent, que exigem executável
 
 | Caso | Resultado esperado | Resultado observado | Evidência/observações | Aprovado |
 |---|---|---|---|---|
-| Instalar 0.1.4 publicada e pausar uma tarefa | A tarefa fica pausada com progresso registrado | Roteiro pronto; execução pendente | Preparação para instalação por cima | Pendente |
-| Instalar pacote 0.1.5 por cima | Atualiza sem desinstalar a 0.1.4 | Pendente | Justificado: pacote de teste 0.1.5 depende do item 11 | Pendente |
-| Preservação da tarefa | Tarefa pausada e progresso permanecem | Pendente | Comparar antes/depois da instalação | Pendente |
-| Registro dos navegadores | Integrações esperadas permanecem coerentes | Pendente | Brave/Chrome compartilham chave; Edge é separado | Pendente |
-| Carregamento da extensão | Extensão abre e comunica com o FlowDM atualizado | Pendente | Confirmar ID e diretório carregado | Pendente |
+| Instalar 0.1.4 publicada e pausar uma tarefa | A tarefa fica pausada com progresso registrado | Feito antes da atualização; tarefa estava pausada em 11,09% | Teste manual do André na VM | Sim |
+| Instalar pacote 0.1.5 por cima | Atualiza sem desinstalar a 0.1.4 | Aprovado; pacote 0.1.5 instalado por cima da 0.1.4 | Teste manual do André na VM | Sim |
+| Preservação da tarefa | Tarefa pausada e progresso permanecem | A tarefa continuou pausada em 11,09% | Tarefa preservada após a atualização | Sim |
+| Registro dos navegadores | Integrações esperadas permanecem coerentes | Não informado | O teste relatado não confirmou os valores do Registro | Pendente |
+| Carregamento da extensão | Versão instalada da extensão aparece como 0.1.5 | A página de extensões da VM exibiu 0.1.5 | Comunicação e captura não foram relatadas neste caso da VM | Parcial |
 
 ## Artefatos isolados para teste manual
 
-Build release compilado em `target/item10-v015-regression/build-target/release` em 48,63 s. O Cargo ainda declara versão 0.1.4 neste estágio; estes binários são de teste da árvore atual, não o pacote final 0.1.5.
-
-Pasta atualizada: `target/item03-brave-build-0eff3ba/release`. Manifesto conferido: aponta para o host desta pasta e autoriza somente o ID oficial.
+Na preparação inicial do item 10, antes do bump de versão, houve um build de teste em `target/item10-v015-regression/build-target/release` (48,63 s, então com recursos de versão 0.1.4). A pasta `target/item03-brave-build-0eff3ba/release` recebeu essa árvore para os testes manuais dos navegadores. Esse build foi substituído pelo pacote final local 0.1.5 do item 11.
 
 | Arquivo | SHA-256 |
 |---|---|
 | `fluxodm.exe` | `C86E691A6A98B4F4704AAA7DE31A3BA65E36F92EACBED7A7597F5C11C04B975E` |
 | `fluxodm-native-host.exe` | `FD84A8653AEDD08A2DF744F65B2BB0D4CDD6B84AD88B04F4B7C5A30A84A4176E` |
 | Arquivos de `browser-extension` | 10 arquivos copiados; hashes conferidos um a um com a fonte |
+
+Pacote final local: `target/flowdm-v015/package`. Instalador `FlowDM-Setup-0.1.5-x64.exe` (27.148.740 bytes), SHA-256 `11cc234c1a30ebe2303a24ba5e54ef2b5ea87c257afe29a56a91ce5f1f1f7318`; portátil `FlowDM-Portable-0.1.5-x64.zip` (11.738.222 bytes), SHA-256 `6d99d9f06fb11b0ee5ecb330770ae3b41cae82d1fc831a0985ecd56b376fe7da`. Os dois hashes conferem com `SHA256SUMS.txt`; o ZIP contém a extensão 0.1.5 e a ajuda pt-BR/en-US.
 
 O FlowDM que estava usando a pasta isolada foi fechado pelo André antes da cópia. Nenhum processo foi encerrado por esta execução. Nenhuma chave do Registro foi alterada; o backup permanece preservado.

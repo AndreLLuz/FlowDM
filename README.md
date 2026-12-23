@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente do projeto é a prévia experimental 0.1.4; a 0.1.3 permanece disponível como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente preparada do projeto é a prévia experimental 0.1.5; as versões 0.1.4 e 0.1.3 permanecem disponíveis como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.4-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.5-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.4](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4) · [Notas da versão](docs/release-v0.1.4.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.1.5](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.5) · [Notas da versão](docs/release-v0.1.5.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -44,7 +44,13 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.4 — prévia experimental
+## Versão 0.1.5 — prévia experimental
+
+A 0.1.5 aperfeiçoa a integração com Brave, Chrome e Microsoft Edge, com captura automática configurável, tamanho mínimo e regras e exceções compartilhadas. A segurança das mensagens entre a extensão e o FlowDM foi reforçada. A extensão continua sendo carregada manualmente e sem compactação; Firefox e Opera não são suportados nesta edição. A suíte automatizada passou com 376 testes aprovados, 0 falhas e 2 ignorados de fixtures locais de Torrent. Os testes manuais de captura e cancelamento foram aprovados nos três navegadores; o cold start e o tamanho mínimo também foram verificados no Brave. A instalação da 0.1.5 por cima da 0.1.4 ainda não foi validada.
+
+Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
+
+## Versão 0.1.4 — histórico (prévia experimental)
 
 A versão 0.1.4 revisa o motor HTTP/HTTPS, com conexões configuráveis, limites de velocidade, pausa e retomada verificadas, retry limitado, filas com limites simultâneos e cota de volume com pausa e retomada automáticas. A suíte completa passou (338 aprovados, 2 ignorados de fixtures de Torrent). A instalação por cima da 0.1.3 foi verificada em máquina virtual com uma tarefa pausada preservada. Consulte as [notas da versão](docs/release-v0.1.4.md).
 
@@ -71,7 +77,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** o foco da 0.1.5 em preparação é revisar a integração com Brave, Chrome e Edge; cada fluxo ainda será validado antes de ser anunciado como compatível.
+- **Extensão para navegador:** integração com Brave, Chrome e Edge validada na prévia 0.1.5, com captura automática configurável e regras/exceções compartilhadas. A extensão é carregada manualmente e sem compactação; Firefox e Opera ainda não têm suporte.
 - **Idiomas:** 39 catálogos têm 465 chaves estruturais; alguns textos novos usam fallback em inglês e a revisão linguística humana continua pendente.
 
 ## Prévia visual da versão 0.1.1
@@ -86,7 +92,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-O código e os artefatos preparados para a prévia experimental **0.1.4** correspondem à versão documentada na [release v0.1.4](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4). Consulte as [notas da versão](docs/release-v0.1.4.md); o histórico da 0.1.3 está em `docs/release-v0.1.3.md`.
+Esta árvore prepara a prévia experimental **0.1.5**, com notas em [docs/release-v0.1.5.md](docs/release-v0.1.5.md); o pacote e a release ainda aguardam aprovação. A versão 0.1.4 permanece no [histórico](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4), e a 0.1.3 está em `docs/release-v0.1.3.md`.
 
 ## Executar
 

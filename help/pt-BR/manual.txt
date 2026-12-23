@@ -7,7 +7,7 @@ FlowDM — gerenciador de downloads — é um programa experimental, desenvolvid
 - Pausa e retomada segura de arquivos elegíveis, com verificação dos dados recebidos.
 - Categorias, pastas de destino, filas, prioridades e horários de início e parada.
 - Tarefas Torrent/Magnet independentes das filas HTTP.
-- Integração opcional com Brave, Chrome e Edge validada na 0.1.5; a extensão continua sendo carregada manualmente, sem compactação.
+- Integração opcional com Brave, Chrome e Edge validada na 0.1.5; a extensão continua sendo carregada manualmente, sem compactação. Firefox e Opera não são suportados nesta edição.
 
 Este é um projeto independente, não afiliado ao Internet Download Manager. A versão instalada é uma edição experimental sob licença MIT; ainda não é a versão estável 1.0. Alguns comandos podem continuar experimentais ou desabilitados.
 
