@@ -410,6 +410,8 @@ struct App {
     persistence_dirty: bool,
     persistence_blocked: bool,
     persistence_error: Option<String>,
+    volume_quota: std::sync::Arc<crate::volume_quota::VolumeQuota>,
+    quota_paused: std::collections::HashSet<u64>,
     queue_plan: QueuePlan,
     queue_dirty: bool,
     queue_blocked: bool,
@@ -1334,6 +1336,25 @@ unsafe fn tray_data() -> NotifyIconDataW {
     let n = tip.len().min(data.tip.len());
     data.tip[..n].copy_from_slice(&tip[..n]);
     data
+}
+unsafe fn notify_volume_quota() {
+    let (title, message, status) = if active_language() == 28 {
+        ("Cota de volume atingida", "Downloads HTTP/HTTPS pausados. Serão retomados quando houver saldo na janela.", "Cota de volume atingida; downloads pausados até a liberação da janela.")
+    } else {
+        ("Volume quota reached", "HTTP/HTTPS downloads are paused and will resume when the window has room.", "Volume quota reached; downloads are paused until the window frees capacity.")
+    };
+    let title = wide(title);
+    let message = wide(message);
+    let mut data = tray_data();
+    data.flags |= 0x10;
+    data.info_flags = 0x1;
+    let title_len = title.len().min(data.info_title.len().saturating_sub(1));
+    data.info_title[..title_len].copy_from_slice(&title[..title_len]);
+    let message_len = message.len().min(data.info.len().saturating_sub(1));
+    data.info[..message_len].copy_from_slice(&message[..message_len]);
+    if !(*APP).tray_icon.is_null() { Shell_NotifyIconW(1, &mut data); }
+    set_text(item((*APP).main, 13), status);
+    FlashWindow((*APP).main, 1);
 }
 fn tray_style_path(dir: &std::path::Path) -> PathBuf {
     dir.join("tray-style-v1.dat")
@@ -5003,20 +5024,20 @@ unsafe fn save_sound_options(h: Hwnd) -> std::io::Result<()> {
 }
 
 unsafe fn load_download_limits(h: Hwnd) {
-    set_check(h, 5412, true);
-    if let Some((active, size, hours, warning)) = std::fs::read((*APP).persistence_dir.join("download-limits.json"))
-        .ok().and_then(|data| serde_json::from_slice::<(bool, u64, u64, bool)>(&data).ok()) {
-        set_check(h, 5408, active);
-        set_text(item(h, 5410), &size.to_string());
-        set_text(item(h, 5416), &hours.to_string());
-        set_check(h, 5412, warning);
+    let config = (*APP).volume_quota.config();
+    set_check(h, 5408, config.enabled);
+    set_text(item(h, 5410), &config.size_mb.to_string());
+    set_text(item(h, 5416), &config.period_hours.to_string());
+    set_check(h, 5412, config.warn);
+    if let Some(error) = (*APP).volume_quota.error() {
+        if !(*APP).main.is_null() { set_text(item((*APP).main, 13), &error); }
     }
 }
 unsafe fn save_download_limits(h: Hwnd) -> bool {
     let limits_active = check(h, 5408);
     let size = get_text(item(h, 5410)).trim().parse::<u64>();
     let hours = get_text(item(h, 5416)).trim().parse::<u64>();
-    let (size, hours) = match (size, hours) {
+    let (size_mb, period_hours) = match (size, hours) {
         (Ok(size), Ok(hours)) if size > 0 && hours > 0 => (size, hours),
         _ if !limits_active => (200, 5),
         _ => {
@@ -5024,9 +5045,13 @@ unsafe fn save_download_limits(h: Hwnd) -> bool {
             return false;
         }
     };
-    let limits = (limits_active, size, hours, check(h, 5412));
-    if let Err(error) = serde_json::to_vec(&limits).map_err(std::io::Error::other)
-        .and_then(|data| std::fs::write((*APP).persistence_dir.join("download-limits.json"), data)) {
+    let limits = crate::volume_quota::QuotaConfig {
+        enabled: limits_active,
+        size_mb,
+        period_hours,
+        warn: check(h, 5412),
+    };
+    if let Err(error) = limits.validate().and_then(|_| (*APP).volume_quota.configure(limits)) {
         MessageBoxW(h, wide(&format!("Não foi possível salvar os limites: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
         return false;
     }
@@ -8292,6 +8317,8 @@ pub fn run() {
             persistence_dirty: false,
             persistence_blocked: false,
             persistence_error: None,
+            volume_quota: std::sync::Arc::new(crate::volume_quota::VolumeQuota::open(&default_persistence_dir())),
+            quota_paused: std::collections::HashSet::new(),
             queue_plan: QueuePlan::new(&default_folder()),
             queue_dirty: false,
             queue_blocked: false,
@@ -8329,6 +8356,11 @@ pub fn run() {
         load_replacement_targets();
         recover_completed_replacements();
         queue_load();
+        (*APP).quota_paused = (*APP).volume_quota.paused_ids().into_iter().collect();
+        let valid_quota_ids: std::collections::HashSet<u64> = (*APP).downloads.iter().map(|d| d.id).collect();
+        if let Err(error) = (*APP).volume_quota.retain_paused_ids(&valid_quota_ids) {
+            (*APP).settings_error = Some(error.to_string());
+        }
         torrent_load();
         restore_user_settings();
         (*APP).double_click_open = std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt")).ok().as_deref() == Some("open");
@@ -8348,6 +8380,9 @@ pub fn run() {
         (*APP).tray_style = read_tray_style(&(*APP).persistence_dir);
         (*APP).startup_enabled = startup_is_enabled();
         create_main();
+        if let Some(error) = (*APP).volume_quota.error() {
+            set_text(item((*APP).main, 13), &error);
+        }
         if let Some(error) = font_preferences_error {
             MessageBoxW((*APP).main, wide(&ui_format("As preferencias de fonte nao puderam ser carregadas; o arquivo foi preservado e a fonte padrao sera usada.\\n{error}", &[format!("{}", error)])).as_ptr(),
                 wide("Flow Download Manager").as_ptr(), 0x30);
@@ -9125,6 +9160,17 @@ unsafe fn start_real(idx: usize) {
     {
         return;
     }
+    match (*APP).volume_quota.status() {
+        Ok(status) if status.full => {
+            set_text(item((*APP).main, 13), if active_language() == 28 { "Cota de volume atingida. A tarefa aguarda a renovação da janela." } else { "Volume quota reached. The task is waiting for the window to renew." });
+            return;
+        }
+        Ok(_) => {}
+        Err(error) => {
+            set_text(item((*APP).main, 13), &error.to_string());
+            return;
+        }
+    }
     if !queue_slot_available(d.id) {
         set_text(
             item((*APP).main, 13),
@@ -9188,12 +9234,15 @@ unsafe fn start_real(idx: usize) {
             return;
         }
         sync_all_real_limits_for_count(prospective_count);
-        Ok(Worker::resume_with_options_and_rate(
+        Ok(Worker::resume_with_quota(
             d.url.clone(),
             state,
             d.connections,
             options,
             initial_rate,
+            (*APP).volume_quota.clone(),
+            d.id,
+            d.status != Status::Queued,
         ))
     } else if crate::transport::part_path_public(&PathBuf::from(&d.destination)).exists() {
         Err(std::io::Error::new(
@@ -9202,10 +9251,12 @@ unsafe fn start_real(idx: usize) {
         ))
     } else {
         sync_all_real_limits_for_count(prospective_count);
-        Worker::start_with_options_and_rate(d.url.clone(), &PathBuf::from(&d.destination), d.connections, options, initial_rate)
+        Worker::start_with_quota(d.url.clone(), &PathBuf::from(&d.destination), d.connections, options, initial_rate, (*APP).volume_quota.clone(), d.id, d.status != Status::Queued)
     };
     match worker {
         Ok(worker) => {
+            let _ = (*APP).volume_quota.clear_paused(d.id);
+            (*APP).quota_paused.remove(&d.id);
             let job = (*APP).jobs.get_mut(&d.id).unwrap();
             job.rate_epoch = Instant::now();
             job.rate_window.reset();
@@ -9261,6 +9312,7 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         }
         return;
     }
+    if (*APP).quota_paused.remove(&d.id) { let _ = (*APP).volume_quota.clear_paused(d.id); }
     if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
         if d.status == Status::Running {
             d.last_attempt_at = transfer_local_timestamp();
@@ -9412,8 +9464,15 @@ unsafe fn poll_real() {
                                 d.status = match outcome {
                                     TransferOutcome::Completed => Status::Complete,
                                     TransferOutcome::Paused => Status::Paused,
+                                    TransferOutcome::QuotaPaused => Status::Paused,
                                     TransferOutcome::Cancelled => Status::Cancelled,
                                 };
+                                if outcome == TransferOutcome::QuotaPaused {
+                                    (*APP).quota_paused.insert(id);
+                                } else {
+                                    (*APP).quota_paused.remove(&id);
+                                    let _ = (*APP).volume_quota.clear_paused(id);
+                                }
                                 if outcome == TransferOutcome::Cancelled {
                                     d.last_rate = 0;
                                 }
@@ -9515,6 +9574,11 @@ unsafe fn poll_real() {
                 0x30,
             );
         }
+    }
+    match (*APP).volume_quota.claim_warning() {
+        Ok(true) => notify_volume_quota(),
+        Ok(false) => {}
+        Err(error) => set_text(item((*APP).main, 13), &error.to_string()),
     }
 }
 unsafe fn request_shutdown() {

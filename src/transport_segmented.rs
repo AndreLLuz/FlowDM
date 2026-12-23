@@ -129,7 +129,7 @@ fn stream_probe_response(
             file.sync_all()?;
             return Ok(outcome);
         }
-        let Some(permit) = control.paced_read_len(buffer.len(), || false) else {
+        let Some(mut permit) = control.paced_read_len(buffer.len(), || false)? else {
             file.sync_all()?;
             return Ok(control.stopped().unwrap());
         };
@@ -152,6 +152,7 @@ fn stream_probe_response(
             return Err(invalid("Resposta excede o tamanho anunciado."));
         }
         file.write_all(&buffer[..read as usize])?;
+        permit.commit(read as usize)?;
         state.bytes = new_bytes;
         progress(state.bytes, state.total);
     }
@@ -213,7 +214,7 @@ fn get_range(
             return Ok(());
         }
         let available = (segment.end - position + 1).min(buffer.len() as u64) as usize;
-        let Some(permit) = control.paced_read_len(available, || abort.load(Ordering::Acquire)) else {
+        let Some(mut permit) = control.paced_read_len(available, || abort.load(Ordering::Acquire))? else {
             return Ok(());
         };
         let mut read = 0u32;
@@ -240,6 +241,7 @@ fn get_range(
             }
             written += n;
         }
+        permit.commit(read as usize)?;
         position += read as u64;
         let received = position - segment.start;
         let _ = tx.send((index, RangeEvent::Progress(received)));

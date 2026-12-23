@@ -89,13 +89,22 @@ fn network_single_truncated_then_retries_exact_bytes() {
         }
     });
     let dest = destination("network-retry");
-    let mut worker = network_worker(&fixture, &dest, 1, short_delays());
+    let quota_dir = dest.parent().unwrap().join(format!("quota-network-retry-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    fs::create_dir_all(&quota_dir).unwrap();
+    let quota = Arc::new(crate::volume_quota::VolumeQuota::open(&quota_dir));
+    quota.configure(crate::volume_quota::QuotaConfig { enabled: true, size_mb: 1, period_hours: 1, warn: false }).unwrap();
+    let worker_state = TransferState::new(&dest).unwrap();
+    let mut worker = Worker::from_state_with_delays_and_quota(fixture.url.clone(), worker_state, 1,
+        HttpRequestOptions::default(), (0, 1), short_delays(), Some(quota.clone()), 41, true);
     let (result, state) = finish(&mut worker);
     assert_eq!(result.unwrap(), TransferOutcome::Completed);
     assert_eq!(state.bytes, expected.len() as u64);
     assert_eq!(fixture.requests(), 2);
+    assert_eq!(quota.status().unwrap().used, expected.len() as u64);
     assert_eq!(fs::read(&dest).unwrap(), expected);
+    drop(state);
     fs::remove_file(dest).unwrap();
+    fs::remove_dir_all(quota_dir).unwrap();
 }
 
 fn short_delays() -> [Duration; 3] {
@@ -377,4 +386,98 @@ fn network_stop_during_blocked_read_wins_over_reset() {
         if !cancel { fs::remove_file(part).unwrap(); }
         assert_eq!(fixture.requests(), 1);
     }
+}
+
+#[test]
+fn network_quota_pauses_at_exact_budget_and_resumes_from_saved_offset() {
+    struct FakeQuotaClock(std::sync::atomic::AtomicU64);
+    impl crate::volume_quota::Clock for FakeQuotaClock {
+        fn monotonic_ms(&self) -> u64 { self.0.load(Ordering::Acquire) }
+        fn wall_ms(&self) -> i64 { 1_000_000 + self.monotonic_ms() as i64 }
+    }
+    let body: Vec<u8> = (0..2_200_000).map(|i| (i % 251) as u8).collect();
+    let expected = body.clone();
+    let fixture = NetworkFixture::start(move |_, mut socket, request| {
+        let range = requested_range(&request, body.len());
+        send_network_response(&mut socket, &body, range, body.len(), "\"quota-v1\"");
+    });
+    let dest = destination("network-quota-resume");
+    let quota_dir = dest.parent().unwrap().join(format!("quota-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    fs::create_dir_all(&quota_dir).unwrap();
+    let clock = Arc::new(FakeQuotaClock(std::sync::atomic::AtomicU64::new(0)));
+    let quota = Arc::new(crate::volume_quota::VolumeQuota::open_with_clock(&quota_dir, clock.clone()));
+    quota.configure(crate::volume_quota::QuotaConfig { enabled: true, size_mb: 1, period_hours: 1, warn: true }).unwrap();
+    let state = TransferState::new(&dest).unwrap();
+    let mut worker = Worker::from_state_with_delays_and_quota(fixture.url.clone(), state, 1,
+        HttpRequestOptions::default(), (0, 1), short_delays(), Some(quota.clone()), 91, true);
+    let (paused, mut state) = finish(&mut worker);
+    assert_eq!(paused.unwrap(), TransferOutcome::QuotaPaused);
+    assert_eq!(state.bytes, 1_048_576);
+    assert!(quota.status().unwrap().full);
+    assert!(quota.paused_ids().contains(&91));
+    assert!(fs::metadata(crate::transport::part_path_public(&dest)).unwrap().len() >= state.bytes);
+    assert_eq!(state.segment_snapshot().0.iter().sum::<u64>(), 1_048_576);
+    let recovery = state.snapshot_for_recovery(&fixture.url).unwrap().unwrap();
+    crate::transport::save_recovery(&dest, &recovery).unwrap();
+    drop(state);
+    let state = crate::transport::TransferState::open_recovery(&dest, &crate::transport::load_recovery(&dest).unwrap()).unwrap();
+    assert_eq!(state.bytes, 1_048_576);
+    clock.0.fetch_add(3_600_000, Ordering::AcqRel);
+    assert!(!quota.status().unwrap().full);
+    let mut resumed = Worker::from_state_with_delays_and_quota(fixture.url.clone(), state, 1,
+        HttpRequestOptions::default(), (0, 1), short_delays(), Some(quota.clone()), 91, true);
+    let (resumed_pause, state) = finish(&mut resumed);
+    assert_eq!(resumed_pause.unwrap(), TransferOutcome::QuotaPaused);
+    assert_eq!(state.bytes, 2_097_152);
+    clock.0.fetch_add(3_600_000, Ordering::AcqRel);
+    let mut final_worker = Worker::from_state_with_delays_and_quota(fixture.url.clone(), state, 1,
+        HttpRequestOptions::default(), (0, 1), short_delays(), Some(quota.clone()), 91, true);
+    let (completed, state) = finish(&mut final_worker);
+    assert_eq!(completed.unwrap(), TransferOutcome::Completed);
+    assert_eq!(state.bytes, expected.len() as u64);
+    assert_eq!(fs::read(&dest).unwrap(), expected);
+    assert_eq!(quota.status().unwrap().used, 2_200_000 - 2 * 1_048_576);
+    assert!(fixture.requests() >= 2);
+    fs::remove_file(dest).unwrap();
+    fs::remove_dir_all(quota_dir).unwrap();
+}
+#[test]
+fn network_two_workers_share_one_exact_quota_budget() {
+    struct FakeQuotaClock(std::sync::atomic::AtomicU64);
+    impl crate::volume_quota::Clock for FakeQuotaClock {
+        fn monotonic_ms(&self) -> u64 { self.0.load(Ordering::Acquire) }
+        fn wall_ms(&self) -> i64 { 2_000_000 + self.monotonic_ms() as i64 }
+    }
+    let body: Vec<u8> = (0..2_200_000).map(|i| (i % 239) as u8).collect();
+    let fixture = NetworkFixture::start(move |_, mut socket, request| {
+        let range = requested_range(&request, body.len());
+        send_network_response(&mut socket, &body, range, body.len(), "\"quota-shared\"");
+    });
+    let dest_a = destination("network-quota-a");
+    let dest_b = destination("network-quota-b");
+    let quota_dir = dest_a.parent().unwrap().join(format!("quota-shared-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    fs::create_dir_all(&quota_dir).unwrap();
+    let clock = Arc::new(FakeQuotaClock(std::sync::atomic::AtomicU64::new(0)));
+    let quota = Arc::new(crate::volume_quota::VolumeQuota::open_with_clock(&quota_dir, clock));
+    quota.configure(crate::volume_quota::QuotaConfig { enabled: true, size_mb: 1, period_hours: 1, warn: false }).unwrap();
+    let make_worker = |dest: &Path, id| Worker::from_state_with_delays_and_quota(fixture.url.clone(),
+        TransferState::new(dest).unwrap(), 1, HttpRequestOptions::default(), (0, 1), short_delays(), Some(quota.clone()), id, true);
+    let mut a = make_worker(&dest_a, 201);
+    let mut b = make_worker(&dest_b, 202);
+    let (result_a, state_a) = finish(&mut a);
+    let (result_b, state_b) = finish(&mut b);
+    assert_eq!(result_a.unwrap(), TransferOutcome::QuotaPaused);
+    assert_eq!(result_b.unwrap(), TransferOutcome::QuotaPaused);
+    assert_eq!(state_a.bytes + state_b.bytes, 1_048_576);
+    assert!(quota.status().unwrap().full);
+    let bytes_a = state_a.bytes;
+    let bytes_b = state_b.bytes;
+    drop(state_a);
+    drop(state_b);
+    for (dest, bytes) in [(&dest_a, bytes_a), (&dest_b, bytes_b)] {
+        let part = crate::transport::part_path_public(dest);
+        assert_eq!(fs::metadata(&part).unwrap().len(), bytes);
+        fs::remove_file(part).unwrap();
+    }
+    fs::remove_dir_all(quota_dir).unwrap();
 }

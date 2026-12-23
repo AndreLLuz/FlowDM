@@ -53,6 +53,11 @@ impl Worker {
         let state = TransferState::new(destination)?;
         Ok(Self::from_state(url, state, connections, options, rate))
     }
+    pub fn start_with_quota(url: String, destination: &Path, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> io::Result<Self> {
+        options.validate(&url)?;
+        let state = TransferState::new(destination)?;
+        Ok(Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual))
+    }
     pub fn resume(url: String, state: TransferState) -> Self {
         Self::resume_with_connections(url, state, 8)
     }
@@ -65,13 +70,23 @@ impl Worker {
     pub fn resume_with_options_and_rate(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
         Self::from_state(url, state, connections, options, rate)
     }
+    pub fn resume_with_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
+        Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual)
+    }
     fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
         Self::from_state_with_delays(url, state, connections, options, rate, RETRY_DELAYS)
     }
+    fn from_state_with_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
+        Self::from_state_with_delays_and_quota(url, state, connections, options, rate, RETRY_DELAYS, Some(quota), task_id, manual)
+    }
     fn from_state_with_delays(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), delays: [Duration; 3]) -> Self {
+        Self::from_state_with_delays_and_quota(url, state, connections, options, rate, delays, None, 0, false)
+    }
+    fn from_state_with_delays_and_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), delays: [Duration; 3], quota: Option<Arc<crate::volume_quota::VolumeQuota>>, task_id: u64, manual: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = Arc::new(TransferControl::with_request_options(options));
         control.set_rate_limit_ratio(rate.0, rate.1);
+        if let Some(quota) = quota { control.set_volume_quota(quota, task_id, manual); }
         let worker_control = Arc::clone(&control);
         let join = thread::spawn(move || run_worker(url, state, worker_control, tx, connections, delays));
         Self {
@@ -99,6 +114,11 @@ fn run_worker(
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut retries = 0;
     let mut result = loop {
+        match control.pause_for_quota_if_full() {
+            Ok(true) => break state.sync_partial().map(|_| TransferOutcome::QuotaPaused),
+            Ok(false) => {}
+            Err(error) => break Err(error),
+        }
         let result = run_transfer_attempt(
             &url,
             &mut state,
@@ -131,12 +151,19 @@ fn run_worker(
         let deadline = Instant::now() + delays[retries];
         #[cfg(test)]
         control.retry_waiting.store(true, std::sync::atomic::Ordering::Release);
+        let mut quota_error = None;
         while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
             if control.stopped().is_some() { break; }
+            match control.pause_for_quota_if_full() {
+                Ok(true) => break,
+                Ok(false) => {}
+                Err(error) => { quota_error = Some(error); break; }
+            }
             thread::sleep(remaining.min(Duration::from_millis(20)));
         }
         #[cfg(test)]
         control.retry_waiting.store(false, std::sync::atomic::Ordering::Release);
+        if let Some(error) = quota_error { break Err(error); }
         if let Some(outcome) = control.stopped() {
             break Ok(outcome);
         }

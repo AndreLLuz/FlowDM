@@ -3,6 +3,10 @@
 #[allow(dead_code)]
 #[path = "../transport.rs"]
 mod transport;
+#[cfg(windows)]
+#[allow(dead_code)]
+#[path = "../volume_quota.rs"]
+mod volume_quota;
 fn main() {
     #[cfg(windows)]
     {

@@ -13,7 +13,7 @@
 | 07 | Revisar a estabilidade diante de interrupções de rede e falhas durante a transferência | ✅ Concluído |
 | 08 | Conferir se velocidade, progresso e tempo restante refletem corretamente o estado do download | ✅ Concluído |
 | 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | ✅ Concluído |
-| 09B | Implementar e testar a cota de volume de downloads antes da regressão | 🔴 Pendente |
+| 09B | Implementar e testar a cota de volume de downloads antes da regressão | ✅ Concluído |
 | 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | 🔴 Pendente |
 | 11 | Atualizar os links internos do programa para o repositório FlowDM e renomear o repositório na publicação da 0.1.4 | 🔴 Pendente |
 
@@ -29,6 +29,8 @@
 **Evidências e limitações do item 08:** média móvel de 2 segundos; rótulos MB/GB mantidos e limitador global em KBytes/seg; valores antigos de taxa/ETA limpos ao pausar, concluir e reabrir; amostra reiniciada após retry e pausa; tempo restante arredondado para cima e coerente na lista, janela de progresso e filas. 19 testes focados aprovados, além dos testes de velocidade e retry repetidos fora do isolamento; teste manual aprovado: ISO sob limite global 1024 KBytes/seg a 0,938 e 1,001 MB/seg, ETA igual na lista e na janela, pausa em 41,09% sem taxa/ETA e retomada em 41,24% sem queda de velocidade pelo tempo parado. Limitações: `cargo fmt --check` já falhava por formatação preexistente; build release emite aviso novo do campo `Event::Snapshot.bytes` não lido.
 
 **Evidências e limitações do item 09:** prioridade fixa conforme a ordem salva das filas; limites por fila e global respeitados também no início manual; retry ocupa vaga; erro libera vaga sem reinício automático; fila marcada para iniciar ao abrir retoma tarefa pausada com parcial e respeita os limites. 18 testes focados de filas e suíte completa aprovados. Teste manual aprovado com limite de uma tarefa: `Windows11-teste-32.iso` recebeu a 1,000 MB/seg; ao pará-la em 42,51%, a próxima tarefa começou automaticamente e avançou para 9,69%, também a 1,000 MB/seg. A cota de 200 MB a cada 5 horas é salva, mas ainda não é aplicada pelo motor; fica para a etapa 09B, que deve ser implementada e testada antes da regressão do item 10.
+
+**Evidências e limitações do item 09B:** janela deslizante com ledger persistido de forma atômica; saldo reservado antes da leitura, com ultrapassagem zero no teste de duas tarefas; pausa e retomada automáticas somente das tarefas pausadas pela cota; aviso único quando marcado; escopo HTTP/HTTPS. Suíte completa aprovada. Teste manual aprovado com cota temporária de 1 MB a cada 1 hora: `Windows11-teste-32.iso` pausou em 42,52% e retomou automaticamente após restaurar a cota para 200 MB a cada 5 horas, avançando a 0,935 MB/seg; tarefa pausada manualmente permaneceu pausada.
 
 ## Sequência de trabalho e publicação
 

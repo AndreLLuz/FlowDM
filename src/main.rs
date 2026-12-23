@@ -19,6 +19,7 @@ mod server_location;
 mod torrent;
 mod torrent_registry;
 mod transport;
+mod volume_quota;
 #[cfg(windows)]
 mod ui;
 #[cfg(windows)]

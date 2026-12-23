@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -568,6 +568,13 @@ struct ReadPermit<'a> {
     schedule: &'a Mutex<RateSchedule>,
     amount: usize,
     limited: bool,
+    quota: Option<crate::volume_quota::QuotaPermit>,
+}
+impl ReadPermit<'_> {
+    fn commit(&mut self, actual: usize) -> io::Result<()> {
+        if let Some(quota) = self.quota.take() { quota.commit(actual)?; }
+        Ok(())
+    }
 }
 impl Drop for ReadPermit<'_> {
     fn drop(&mut self) {
@@ -607,17 +614,17 @@ mod speed_pacing_tests {
     fn active_changes_and_interruptible_wait() {
         let control = Arc::new(TransferControl::new());
         control.set_rate_limit_ratio(1, 100);
-        assert_eq!(control.paced_read_len(65536, || false).map(|p| p.amount), Some(1));
+        assert_eq!(control.paced_read_len(65536, || false).unwrap().map(|p| p.amount), Some(1));
         control.set_rate_limit_ratio(1_000_000, 1);
-        assert!(control.paced_read_len(65536, || false).is_some());
+        assert!(control.paced_read_len(65536, || false).unwrap().is_some());
         control.set_rate_limit(None);
-        assert_eq!(control.paced_read_len(65536, || false).map(|p| p.amount), Some(65536));
+        assert_eq!(control.paced_read_len(65536, || false).unwrap().map(|p| p.amount), Some(65536));
         for cancel in [false,true] {
             let control=Arc::new(TransferControl::new());
             control.set_rate_limit_ratio(1,100);
-            assert_eq!(control.paced_read_len(65536,||false).map(|p| p.amount),Some(1));
+            assert_eq!(control.paced_read_len(65536,||false).unwrap().map(|p| p.amount),Some(1));
             let other=control.clone();
-            let worker=std::thread::spawn(move||other.paced_read_len(65536,||false).map(|p| p.amount));
+            let worker=std::thread::spawn(move||other.paced_read_len(65536,||false).unwrap().map(|p| p.amount));
             std::thread::sleep(Duration::from_millis(30));
             let start=Instant::now();
             if cancel { control.cancel(); } else { control.pause(); }
@@ -635,7 +642,11 @@ pub struct TransferControl {
     resume_capability: AtomicU8,
     paused: AtomicBool,
     cancelled: AtomicBool,
+    quota_paused: AtomicBool,
+    quota_task_id: AtomicU64,
+    quota_manual: AtomicBool,
     rate_schedule: Mutex<RateSchedule>,
+    volume_quota: Mutex<Option<Arc<crate::volume_quota::VolumeQuota>>>,
 }
 impl TransferControl {
     pub fn new() -> Self {
@@ -665,6 +676,19 @@ impl TransferControl {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
+    pub fn set_volume_quota(&self, quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) {
+        *self.volume_quota.lock().unwrap() = Some(quota);
+        self.quota_task_id.store(task_id, Ordering::Release);
+        self.quota_manual.store(manual, Ordering::Release);
+    }
+    pub(crate) fn pause_for_quota_if_full(&self) -> io::Result<bool> {
+        let Some(quota) = self.volume_quota.lock().unwrap().clone() else { return Ok(false); };
+        if !quota.status()?.full { return Ok(false); }
+        let id = self.quota_task_id.load(Ordering::Acquire);
+        if id != 0 { quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?; }
+        self.quota_paused.store(true, Ordering::Release);
+        Ok(true)
+    }
     pub fn set_rate_limit(&self, bytes_per_second: Option<u64>) {
         self.set_rate_limit_ratio(bytes_per_second.unwrap_or(0), 1);
     }
@@ -674,22 +698,43 @@ impl TransferControl {
         schedule.denominator = denominator.max(1);
         if numerator == 0 { schedule.last_grant = None; }
     }
-    fn paced_read_len(&self, capacity: usize, interrupted: impl Fn() -> bool) -> Option<ReadPermit<'_>> {
+    fn paced_read_len(&self, capacity: usize, interrupted: impl Fn() -> bool) -> io::Result<Option<ReadPermit<'_>>> {
         loop {
-            if self.stopped().is_some() || interrupted() { return None; }
-            let wait = {
+            if self.stopped().is_some() || interrupted() { return Ok(None); }
+            let grant = {
                 let mut schedule = self.rate_schedule.lock().unwrap();
                 let limited = schedule.numerator != 0;
-                if limited && schedule.in_flight > 0 { Duration::from_millis(2) }
+                if limited && schedule.in_flight > 0 { None }
                 else { match schedule.grant(Instant::now(), capacity) {
                     Ok(amount) => {
                         schedule.in_flight += 1;
-                        return Some(ReadPermit { schedule: &self.rate_schedule, amount, limited });
+                        Some(Ok((amount, limited)))
                     }
-                    Err(wait) => wait,
+                    Err(wait) => Some(Err(wait)),
                 }}
             };
-            std::thread::sleep(wait.min(Duration::from_millis(20)));
+            let (amount, limited) = match grant {
+                None => { std::thread::sleep(Duration::from_millis(2)); continue; }
+                Some(Err(wait)) => { std::thread::sleep(wait.min(Duration::from_millis(20))); continue; }
+                Some(Ok(grant)) => grant,
+            };
+            let mut permit = ReadPermit { schedule: &self.rate_schedule, amount, limited, quota: None };
+            let quota = self.volume_quota.lock().unwrap().clone();
+            let quota = match quota {
+                Some(quota) => match quota.reserve(amount)? {
+                    Some(reservation) => Some(reservation),
+                    None => {
+                        let id = self.quota_task_id.load(Ordering::Acquire);
+                        if id != 0 { quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?; }
+                        self.quota_paused.store(true, Ordering::Release);
+                        return Ok(None);
+                    }
+                },
+                None => None,
+            };
+            permit.amount = quota.as_ref().map_or(amount, |quota_permit| quota_permit.amount);
+            permit.quota = quota;
+            return Ok(Some(permit));
         }
     }
     pub(crate) fn stopped(&self) -> Option<TransferOutcome> {
@@ -697,6 +742,8 @@ impl TransferControl {
             Some(TransferOutcome::Cancelled)
         } else if self.paused.load(Ordering::Acquire) {
             Some(TransferOutcome::Paused)
+        } else if self.quota_paused.load(Ordering::Acquire) {
+            Some(TransferOutcome::QuotaPaused)
         } else {
             None
         }
@@ -706,6 +753,7 @@ impl TransferControl {
 pub enum TransferOutcome {
     Completed,
     Paused,
+    QuotaPaused,
     Cancelled,
 }
 
@@ -861,7 +909,7 @@ fn run_transfer_into_with_probe(
                 file.sync_all()?;
                 return Ok(outcome);
             }
-            let Some(permit) = control.paced_read_len(buffer.len(), || false) else {
+            let Some(mut permit) = control.paced_read_len(buffer.len(), || false)? else {
                 file.sync_all()?;
                 return Ok(control.stopped().unwrap());
             };
@@ -887,6 +935,7 @@ fn run_transfer_into_with_probe(
                 return Err(invalid("Resposta excede o tamanho anunciado."));
             }
             file.write_all(&buffer[..read as usize])?;
+            permit.commit(read as usize)?;
             state.bytes = new_bytes;
             progress(state.bytes, state.total);
         }

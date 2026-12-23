@@ -206,7 +206,35 @@ unsafe fn queue_tick() {
             queue_start(*id);
         }
     }
+    quota_resume_tick();
     queue_dispatch();
+}
+unsafe fn quota_resume_tick() {
+    let Ok(status) = (*APP).volume_quota.status() else { return; };
+    if status.full { return; }
+    let ids = (*APP).quota_paused.iter().copied().collect::<Vec<_>>();
+    for id in ids {
+        let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) else {
+            (*APP).quota_paused.remove(&id);
+            let _ = (*APP).volume_quota.clear_paused(id);
+            continue;
+        };
+        let d = &mut (&mut (*APP).downloads)[idx];
+        if d.status == Status::Paused {
+            let queue_id = (*APP).queue_plan.queue_for(id);
+            if (*APP).volume_quota.was_manually_started(id) {
+                start_real(idx);
+            } else if (*APP).queue_plan.get(queue_id).is_some_and(|q| q.active) {
+                d.status = Status::Queued;
+                (*APP).persistence_dirty = true;
+            } else if queue_id == 0 {
+                start_real(idx);
+            }
+        } else if matches!(d.status, Status::Cancelled | Status::Complete | Status::Error) {
+            (*APP).quota_paused.remove(&id);
+            let _ = (*APP).volume_quota.clear_paused(id);
+        }
+    }
 }
 unsafe fn queue_ui_update_status() {
     let h = (*APP).scheduler;

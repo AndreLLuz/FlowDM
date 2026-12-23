@@ -108,6 +108,8 @@ O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrã
 Em Opções → Conexão → Exceções, escolha o esquema HTTP ou HTTPS e um host exato (example.com), *.example.com para subdomínios sem incluir o domínio principal, ou * para qualquer host. A porta é opcional: sem porta, vale para todas as portas; com porta, somente para a porta efetiva indicada. Regras específicas prevalecem sobre padrões e empates usam o menor limite. A exceção vale apenas para downloads novos; tarefas existentes e redirecionamentos mantêm o limite escolhido na criação. FTP, RTMP e MMS ainda não afetam o motor HTTP/HTTPS.
 O limitador global (KBytes/seg) divide o teto igualmente entre downloads HTTP/HTTPS ativos. A aba Limitar velocidade permite limitar cada tarefa; vale o menor dos dois limites aplicáveis. O estado e o valor global, assim como a opção de lembrar o limite para novas tarefas, são preservados ao fechar e reabrir. Alterações valem durante o download.
 
+A cota de volume, quando ativada em Agendar → Limites de download, soma os bytes novos gravados por HTTP/HTTPS numa janela deslizante das últimas horas configuradas. Ao atingir o teto, essas transferências pausam preservando o parcial e novas transferências ficam bloqueadas; tarefas pausadas pela cota retomam automaticamente quando houver saldo. Torrents não entram nessa cota.
+
 O menu Visualizar concentra escolhas de aparência, idioma, fonte, colunas e apresentação. Apenas Português (Brasil) e Inglês estão atualmente liberados integralmente para seleção no catálogo experimental.
 
 Recursos exibidos como indisponíveis ainda não devem ser considerados funcionais. As configurações aceitas são salvas localmente com validação dos dados.
