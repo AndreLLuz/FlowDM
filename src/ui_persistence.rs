@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 const CATALOG_MAGIC: &[u8; 8] = b"FLUXCA05";
-const CATALOG_VERSION: u32 = 7;
+const CATALOG_VERSION: u32 = 8;
 const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
@@ -197,6 +197,16 @@ fn write_catalog(downloads: &[Download]) -> io::Result<Vec<u8>> {
         output.extend_from_slice(&item.cancelled_bytes.to_le_bytes());
         catalog_string(&mut output, &item.reference)?;
         catalog_string(&mut output, &item.http_username)?;
+        let reason = match item.status {
+            Status::Running => PauseReason::Shutdown,
+            Status::Paused | Status::Stopping | Status::Queued => item.pause_reason,
+            _ => PauseReason::Manual,
+        };
+        output.push(match reason {
+            PauseReason::Manual => 0,
+            PauseReason::Quota => 1,
+            PauseReason::Shutdown => 2,
+        });
         // Passwords stay in memory, never in the catalog.
     }
     if output.len() as u64 > CATALOG_MAX_SIZE {
@@ -330,6 +340,16 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         let (reference, http_username) = if version >= 6 {
             (reader.string()?, reader.string()?)
         } else { (String::new(), String::new()) };
+        let pause_reason = if version < 8 {
+            PauseReason::Manual
+        } else {
+            match reader.u8()? {
+                0 => PauseReason::Manual,
+                1 => PauseReason::Quota,
+                2 => PauseReason::Shutdown,
+                _ => return Err(invalid_catalog("Motivo de pausa inválido.")),
+            }
+        };
         if name.is_empty()
             || destination.is_empty()
             || !Path::new(&destination).is_absolute()
@@ -366,6 +386,7 @@ fn read_catalog(data: &[u8]) -> io::Result<Vec<Download>> {
         item.reference = reference;
         item.http_username = http_username;
         item.status = status;
+        item.pause_reason = pause_reason;
         downloads.push(item);
     }
     if reader.offset != body.len() {
@@ -482,11 +503,16 @@ fn restore_download_record(mut d: Download, language: u8) -> (Download, Option<c
         d.status = Status::Error;
         d.set_resume_capability(Some(false));
         d.error = "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
-    } else {
+    } else if d.status != Status::Paused {
         d.status = Status::Queued;
         d.error.clear();
     }
     (d, recovered_state)
+}
+
+fn record_manual_pause(d: &mut Download, quota: &crate::volume_quota::VolumeQuota) -> io::Result<()> {
+    d.pause_reason = PauseReason::Manual;
+    quota.clear_paused(d.id)
 }
 
 unsafe fn load_persisted_downloads() {
@@ -1121,5 +1147,117 @@ mod persistence_catalog_tests {
             read_catalog(&write_catalog(&[d]).unwrap()).unwrap()[0].status,
             Status::Paused
         );
+    }
+
+    fn startup_plan(dir: &Path, id: u64) -> QueuePlan {
+        let mut plan = QueuePlan::new(dir);
+        plan.global_concurrency = 1;
+        let queue = plan.get_mut(1).unwrap();
+        queue.start_on_launch = true;
+        queue.active = true;
+        queue.concurrency = 1;
+        plan.assign(id, 1);
+        plan
+    }
+
+    #[test]
+    fn legacy_pause_without_reason_preserves_partial_and_never_auto_resumes() {
+        let dir = test_dir("legacy-pause-reason");
+        let path = dir.join("legacy.bin");
+        let mut record = http_record(&path, Status::Paused);
+        record.pause_reason = PauseReason::Shutdown;
+        let body = b"legacy partial preserved";
+        make_recovery(&path, &record.url, body, &[(0, body.len() as u64 - 1, 9)]);
+        record.parts[0] = 9;
+        record.segment_lengths[0] = body.len() as u64;
+        let bytes = legacy_catalog(&write_catalog(&[record.clone()]).unwrap(), 7, 32, record.connections);
+        let (restored, state) = restore_download_record(read_catalog(&bytes).unwrap().remove(0), 0);
+        assert_eq!(restored.pause_reason, PauseReason::Manual);
+        assert_eq!(state.as_ref().unwrap().bytes, 9);
+        let plan = startup_plan(&dir, record.id);
+        let mut tasks = vec![restored];
+        assert!(!plan.prepare_startup(&mut tasks, true));
+        assert!(plan.dispatch_candidates(&tasks).is_empty());
+        assert!(plan.slot_available(record.id, &tasks)); // Explicit start is still allowed.
+        drop(state);
+        assert_eq!(std::fs::read(crate::transport::part_path_public(&path)).unwrap(), body[..9]);
+        assert!(crate::transport::resume_path(&path).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn quota_pause_can_become_manual_and_survives_window_expiration_and_reopen() {
+        use crate::volume_quota::{Clock, QuotaConfig, VolumeQuota};
+        use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+        struct FakeClock(AtomicU64);
+        impl Clock for FakeClock {
+            fn monotonic_ms(&self) -> u64 { self.0.load(Ordering::Acquire) }
+            fn wall_ms(&self) -> i64 { 10_000_000 + self.monotonic_ms() as i64 }
+        }
+        let dir = test_dir("manual-quota-pause");
+        let clock = Arc::new(FakeClock(0.into()));
+        let quota = Arc::new(VolumeQuota::open_with_clock(&dir, clock.clone()));
+        quota.configure(QuotaConfig { enabled: true, size_mb: 1, period_hours: 1, warn: false }).unwrap();
+        quota.reserve(1_048_576).unwrap().unwrap().commit(1_048_576).unwrap();
+        let path = dir.join("quota.bin");
+        let mut record = http_record(&path, Status::Paused);
+        let body = b"quota partial preserved";
+        make_recovery(&path, &record.url, body, &[(0, body.len() as u64 - 1, 9)]);
+        record.parts[0] = 9;
+        record.segment_lengths[0] = body.len() as u64;
+        record.pause_reason = PauseReason::Quota;
+        quota.mark_paused(record.id, true).unwrap();
+        write_catalog_file(&dir, &[record.clone()]).unwrap();
+        let mut loaded = read_catalog_file(&dir).unwrap().remove(0);
+        assert_eq!(loaded.pause_reason, PauseReason::Quota);
+        assert!(!QueuePlan::auto_resume_allowed(&loaded, false));
+        assert!(can_stop_download(&loaded));
+        record_manual_pause(&mut loaded, &quota).unwrap();
+        assert!(!can_stop_download(&loaded));
+        write_catalog_file(&dir, &[loaded]).unwrap();
+        drop(quota);
+        clock.0.store(3_600_001, Ordering::Release);
+        let reopened = VolumeQuota::open_with_clock(&dir, clock);
+        assert!(!reopened.status().unwrap().full);
+        assert!(reopened.paused_ids().is_empty());
+        let (restored, state) = restore_download_record(read_catalog_file(&dir).unwrap().remove(0), 0);
+        assert_eq!(restored.pause_reason, PauseReason::Manual);
+        assert_eq!(state.as_ref().unwrap().bytes, 9);
+        let plan = startup_plan(&dir, restored.id);
+        let mut tasks = vec![restored];
+        assert!(!plan.prepare_startup(&mut tasks, true));
+        assert!(plan.dispatch_candidates(&tasks).is_empty());
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shutdown_pause_restores_and_dispatches_only_with_opt_in_and_slot() {
+        let dir = test_dir("shutdown-pause");
+        let path = dir.join("shutdown.bin");
+        let mut record = http_record(&path, Status::Paused);
+        record.pause_reason = PauseReason::Shutdown;
+        let body = b"shutdown partial preserved";
+        make_recovery(&path, &record.url, body, &[(0, body.len() as u64 - 1, 9)]);
+        record.parts[0] = 9;
+        record.segment_lengths[0] = body.len() as u64;
+        write_catalog_file(&dir, &[record.clone()]).unwrap();
+        let (restored, state) = restore_download_record(read_catalog_file(&dir).unwrap().remove(0), 0);
+        assert_eq!(restored.pause_reason, PauseReason::Shutdown);
+        assert_eq!(state.as_ref().unwrap().bytes, 9);
+        let mut plan = startup_plan(&dir, record.id);
+        let mut tasks = vec![restored];
+        plan.get_mut(1).unwrap().start_on_launch = false;
+        assert!(!plan.prepare_startup(&mut tasks, true));
+        plan.get_mut(1).unwrap().start_on_launch = true;
+        assert!(plan.prepare_startup(&mut tasks, true));
+        assert_eq!(plan.dispatch_candidates(&tasks), [record.id]);
+        let mut running = http_record(&dir.join("running.bin"), Status::Running);
+        running.id += 1;
+        plan.assign(running.id, 1);
+        tasks.push(running);
+        assert!(plan.dispatch_candidates(&tasks).is_empty());
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

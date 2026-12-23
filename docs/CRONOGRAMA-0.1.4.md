@@ -14,7 +14,7 @@
 | 08 | Conferir se velocidade, progresso e tempo restante refletem corretamente o estado do download | ✅ Concluído |
 | 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | ✅ Concluído |
 | 09B | Implementar e testar a cota de volume de downloads antes da regressão | ✅ Concluído |
-| 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | 🔴 Pendente |
+| 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | ✅ Concluído |
 | 11 | Atualizar os links internos do programa para o repositório FlowDM e renomear o repositório na publicação da 0.1.4 | 🔴 Pendente |
 
 
@@ -31,6 +31,8 @@
 **Evidências e limitações do item 09:** prioridade fixa conforme a ordem salva das filas; limites por fila e global respeitados também no início manual; retry ocupa vaga; erro libera vaga sem reinício automático; fila marcada para iniciar ao abrir retoma tarefa pausada com parcial e respeita os limites. 18 testes focados de filas e suíte completa aprovados. Teste manual aprovado com limite de uma tarefa: `Windows11-teste-32.iso` recebeu a 1,000 MB/seg; ao pará-la em 42,51%, a próxima tarefa começou automaticamente e avançou para 9,69%, também a 1,000 MB/seg. A cota de 200 MB a cada 5 horas é salva, mas ainda não é aplicada pelo motor; fica para a etapa 09B, que deve ser implementada e testada antes da regressão do item 10.
 
 **Evidências e limitações do item 09B:** janela deslizante com ledger persistido de forma atômica; saldo reservado antes da leitura, com ultrapassagem zero no teste de duas tarefas; pausa e retomada automáticas somente das tarefas pausadas pela cota; aviso único quando marcado; escopo HTTP/HTTPS. Suíte completa aprovada. Teste manual aprovado com cota temporária de 1 MB a cada 1 hora: `Windows11-teste-32.iso` pausou em 42,52% e retomou automaticamente após restaurar a cota para 200 MB a cada 5 horas, avançando a 0,935 MB/seg; tarefa pausada manualmente permaneceu pausada.
+
+**Evidências e limitações do item 10:** suíte completa fora do isolamento aprovada: 338 testes passaram, zero falharam e dois testes de torrent preexistentes foram ignorados (45,88 s no último resultado); cinco testes de combinação aprovados (1,32 s). A pausa manual que era retomada ao reabrir foi reproduzida e corrigida com catálogo v8 e motivos de pausa manual, cota e encerramento; registros antigos sem motivo são tratados como manuais. Teste manual de desconexão real aprovado: a ISO retomou após reconexão até 44,00% a 0,915 MB/seg; pausa manual permaneceu em 44,72% após reabrir com a fila automática marcada. Sete avisos de compilação preexistentes, sem avisos novos. O item 11 continua sendo a trava final para publicação, incluindo atualização dos links internos e renomeação do repositório.
 
 ## Sequência de trabalho e publicação
 

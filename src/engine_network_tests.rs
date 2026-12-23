@@ -481,3 +481,5 @@ fn network_two_workers_share_one_exact_quota_budget() {
     }
     fs::remove_dir_all(quota_dir).unwrap();
 }
+
+include!("engine_combination_tests.rs");

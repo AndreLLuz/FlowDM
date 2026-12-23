@@ -81,7 +81,8 @@ unsafe fn queue_load() {
     let startup_resumed = if (*APP).queue_blocked {
         false
     } else {
-        plan.prepare_startup(&mut (*APP).downloads)
+        let quota_available = (*APP).volume_quota.status().is_ok_and(|status| !status.full);
+        plan.prepare_startup(&mut (*APP).downloads, quota_available)
     };
     let reconciled = if (*APP).queue_blocked {
         false
@@ -132,10 +133,10 @@ unsafe fn queue_start(queue_id: u64) {
     } else {
         return;
     };
-    // An explicit or scheduled "Iniciar fila" also resumes paused tasks.
-    // Failed tasks are never restarted automatically.
+    // Starting a queue must preserve individual manual pauses.
+    let quota_available = (*APP).volume_quota.status().is_ok_and(|status| !status.full);
     for d in &mut (*APP).downloads {
-        if d.real && !crate::torrent::is_torrent_source(&d.url) && tasks.contains(&d.id) && d.status == Status::Paused {
+        if d.real && !crate::torrent::is_torrent_source(&d.url) && tasks.contains(&d.id) && QueuePlan::auto_resume_allowed(d, quota_available) {
             d.status = Status::Queued;
             (*APP).persistence_dirty = true;
         }
@@ -165,7 +166,7 @@ unsafe fn queue_stop(queue_id: u64) {
         .collect();
     for (idx, id) in ids {
         (*APP).requeue_after_stop.insert(id);
-        stop_real(idx, false);
+        stop_real_with_reason(idx, false, PauseReason::Shutdown);
     }
     queue_ui_update_status();
 }
@@ -220,7 +221,7 @@ unsafe fn quota_resume_tick() {
             continue;
         };
         let d = &mut (&mut (*APP).downloads)[idx];
-        if d.status == Status::Paused {
+        if d.status == Status::Paused && d.pause_reason == PauseReason::Quota {
             let queue_id = (*APP).queue_plan.queue_for(id);
             if (*APP).volume_quota.was_manually_started(id) {
                 start_real(idx);
@@ -230,7 +231,7 @@ unsafe fn quota_resume_tick() {
             } else if queue_id == 0 {
                 start_real(idx);
             }
-        } else if matches!(d.status, Status::Cancelled | Status::Complete | Status::Error) {
+        } else if d.pause_reason != PauseReason::Quota || matches!(d.status, Status::Cancelled | Status::Complete | Status::Error) {
             (*APP).quota_paused.remove(&id);
             let _ = (*APP).volume_quota.clear_paused(id);
         }

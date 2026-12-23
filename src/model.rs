@@ -10,6 +10,13 @@ pub enum Status {
     Stopping,
     Error,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PauseReason {
+    #[default]
+    Manual,
+    Quota,
+    Shutdown,
+}
 #[derive(Clone)]
 pub struct Download {
     pub id: u64,
@@ -36,6 +43,7 @@ pub struct Download {
     pub parts: [u64; 32],
     pub segment_lengths: [u64; 32],
     pub status: Status,
+    pub pause_reason: PauseReason,
     pub limit: Option<u64>,
     /// Requested HTTP connection cap for a new transfer (1, 2, 4, 8, 16 or 32).
     pub connections: u8,
@@ -78,6 +86,7 @@ impl Download {
             }),
             segment_lengths: [0; 32],
             status: Status::Paused,
+            pause_reason: PauseReason::Manual,
             limit: None,
             connections: 8,
         }

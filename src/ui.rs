@@ -6400,6 +6400,10 @@ unsafe fn paint(h: Hwnd) {
     DeleteDC(dc);
     EndPaint(h, &ps);
 }
+fn can_stop_download(d: &Download) -> bool {
+    d.status == Status::Running || (d.real && !torrent_source(&d.url)
+        && d.pause_reason == PauseReason::Quota && matches!(d.status, Status::Paused | Status::Queued))
+}
 unsafe fn update_controls() {
     let h = (*APP).main;
     let d = selected();
@@ -6419,21 +6423,21 @@ unsafe fn update_controls() {
         h,
         102,
         d.as_ref()
-            .map(|d| d.status == Status::Running)
+            .map(can_stop_download)
             .unwrap_or(false),
     );
     enable(h, 104, d.is_some());
     enable(
         h,
         103,
-        (*APP).downloads.iter().any(|d| d.status == Status::Running),
+        (*APP).downloads.iter().any(can_stop_download),
     );
     if !(*APP).file_menu.is_null() {
         let selected = selected();
         let states = [
             selected
                 .as_ref()
-                .is_some_and(|d| d.status == Status::Running),
+                .is_some_and(can_stop_download),
             selected.is_some(),
             selected.as_ref().is_some_and(|d| {
                 matches!(
@@ -6458,7 +6462,7 @@ unsafe fn update_controls() {
         let running = (*APP)
             .downloads
             .iter()
-            .any(|d| matches!(d.status, Status::Running | Status::Queued));
+            .any(|d| can_stop_download(d) || d.status == Status::Queued);
         let completed = (*APP)
             .downloads
             .iter()
@@ -6545,7 +6549,7 @@ unsafe fn context_menu() {
         vec![(ui_text("Abrir"), 140, !file_exists), (ui_text("Abrir com..."), 141, !open_with_enabled), (ui_text("Abrir pasta"), 142, !file_exists)],
         vec![(ui_text("Mover/Renomear"), 143, true)],
         vec![(ui_text("Baixar novamente"), 144, !(d.real && !torrent_source(&d.url) && d.status == Status::Complete))],
-        vec![(ui_text("Continuar download"), 101, matches!(d.status, Status::Running | Status::Complete | Status::Stopping)), (ui_text("Parar download"), 102, d.status != Status::Running)],
+        vec![(ui_text("Continuar download"), 101, matches!(d.status, Status::Running | Status::Complete | Status::Stopping)), (ui_text("Parar download"), 102, !can_stop_download(&d))],
         vec![(ui_text("Atualizar endereço de download"), 145, true)],
         vec![(ui_text("Remover da lista"), 104, false)],
     ];
@@ -8355,12 +8359,21 @@ pub fn run() {
         load_persisted_downloads();
         load_replacement_targets();
         recover_completed_replacements();
-        queue_load();
-        (*APP).quota_paused = (*APP).volume_quota.paused_ids().into_iter().collect();
-        let valid_quota_ids: std::collections::HashSet<u64> = (*APP).downloads.iter().map(|d| d.id).collect();
-        if let Err(error) = (*APP).volume_quota.retain_paused_ids(&valid_quota_ids) {
+        let ledger_pauses: std::collections::HashSet<_> = (*APP).volume_quota.paused_ids().into_iter().collect();
+        for d in &mut (*APP).downloads {
+            if d.pause_reason == PauseReason::Quota && !ledger_pauses.contains(&d.id) {
+                // The ledger may already have recorded an explicit manual stop.
+                d.pause_reason = PauseReason::Manual;
+                (*APP).persistence_dirty = true;
+            }
+        }
+        (*APP).quota_paused = (*APP).downloads.iter()
+            .filter(|d| d.status == Status::Paused && d.pause_reason == PauseReason::Quota)
+            .map(|d| d.id).collect();
+        if let Err(error) = (*APP).volume_quota.retain_paused_ids(&(*APP).quota_paused) {
             (*APP).settings_error = Some(error.to_string());
         }
+        queue_load();
         torrent_load();
         restore_user_settings();
         (*APP).double_click_open = std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt")).ok().as_deref() == Some("open");
@@ -9215,6 +9228,9 @@ unsafe fn start_real(idx: usize) {
         return;
     }
     let saved_state = job.state.take();
+    // Clear the previous pause before starting: a new worker may exhaust the quota immediately.
+    let _ = (*APP).volume_quota.clear_paused(d.id);
+    (*APP).quota_paused.remove(&d.id);
     let worker = if let Some(state) = saved_state {
         if state.bytes > 0
             && state.total != Some(state.bytes)
@@ -9255,14 +9271,13 @@ unsafe fn start_real(idx: usize) {
     };
     match worker {
         Ok(worker) => {
-            let _ = (*APP).volume_quota.clear_paused(d.id);
-            (*APP).quota_paused.remove(&d.id);
             let job = (*APP).jobs.get_mut(&d.id).unwrap();
             job.rate_epoch = Instant::now();
             job.rate_window.reset();
             job.worker = Some(worker);
             let item = &mut (&mut (*APP).downloads)[idx];
             item.status = Status::Running;
+            item.pause_reason = PauseReason::Shutdown;
             if d.status == Status::Cancelled {
                 item.cancelled_bytes = 0;
                 item.last_rate = 0;
@@ -9301,6 +9316,12 @@ unsafe fn start_real(idx: usize) {
     sync_all_real_limits();
 }
 unsafe fn stop_real(idx: usize, cancel: bool) {
+    if let Some(d) = (&(*APP).downloads).get(idx) {
+        (*APP).requeue_after_stop.remove(&d.id);
+    }
+    stop_real_with_reason(idx, cancel, PauseReason::Manual);
+}
+unsafe fn stop_real_with_reason(idx: usize, cancel: bool, reason: PauseReason) {
     let Some(d) = (&mut (*APP).downloads).get_mut(idx) else {
         return;
     };
@@ -9312,7 +9333,21 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         }
         return;
     }
-    if (*APP).quota_paused.remove(&d.id) { let _ = (*APP).volume_quota.clear_paused(d.id); }
+    let was_quota_paused = d.pause_reason == PauseReason::Quota || (*APP).quota_paused.contains(&d.id);
+    if !matches!(d.status, Status::Complete | Status::Cancelled) {
+        d.pause_reason = reason;
+    }
+    if was_quota_paused {
+        (*APP).quota_paused.remove(&d.id);
+        let result = if reason == PauseReason::Manual {
+            record_manual_pause(d, &(*APP).volume_quota)
+        } else {
+            (*APP).volume_quota.clear_paused(d.id)
+        };
+        if let Err(error) = result {
+            (*APP).settings_error = Some(error.to_string());
+        }
+    }
     if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
         if d.status == Status::Running {
             d.last_attempt_at = transfer_local_timestamp();
@@ -9361,6 +9396,11 @@ unsafe fn stop_real(idx: usize, cancel: bool) {
         (*APP).persistence_dirty = true;
     }
     sync_all_real_limits();
+    if was_quota_paused && reason == PauseReason::Manual {
+        if let Err(error) = save_persisted_downloads() {
+            (*APP).settings_error = Some(error.to_string());
+        }
+    }
 }
 fn effective_rate_ratio(own: Option<u64>, global: Option<u64>, active: u64) -> (u64, u64) {
     let active = active.max(1);
@@ -9461,15 +9501,18 @@ unsafe fn poll_real() {
                                 } else {
                                     worker.control.resume_capability()
                                 });
+                                let manual_stop = d.status == Status::Stopping && d.pause_reason == PauseReason::Manual;
                                 d.status = match outcome {
                                     TransferOutcome::Completed => Status::Complete,
                                     TransferOutcome::Paused => Status::Paused,
                                     TransferOutcome::QuotaPaused => Status::Paused,
                                     TransferOutcome::Cancelled => Status::Cancelled,
                                 };
-                                if outcome == TransferOutcome::QuotaPaused {
+                                if outcome == TransferOutcome::QuotaPaused && !manual_stop {
+                                    d.pause_reason = PauseReason::Quota;
                                     (*APP).quota_paused.insert(id);
                                 } else {
+                                    if outcome != TransferOutcome::Paused { d.pause_reason = PauseReason::Manual; }
                                     (*APP).quota_paused.remove(&id);
                                     let _ = (*APP).volume_quota.clear_paused(id);
                                 }
@@ -9490,6 +9533,7 @@ unsafe fn poll_real() {
                                 d.set_resume_capability(worker.control.resume_capability());
                                 job.state = Some(state);
                                 d.status = Status::Error;
+                                d.pause_reason = PauseReason::Manual;
                                 d.error = ui_format(
                                     "{e} O parcial foi preservado, se criado.",
                                     &[format!("{}", e)],
@@ -9591,7 +9635,9 @@ unsafe fn request_shutdown() {
         }
     }
     for i in 0..(*APP).downloads.len() {
-        stop_real(i, false);
+        if (&(*APP).downloads)[i].status == Status::Running || torrent_source(&(&(*APP).downloads)[i].url) {
+            stop_real_with_reason(i, false, PauseReason::Shutdown);
+        }
     }
     (*APP).persistence_dirty = true;
     set_text(

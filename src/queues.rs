@@ -142,7 +142,7 @@ impl QueuePlan {
             < queue.concurrency as usize
     }
     /// Applies the approved opt-in startup behavior to recoverable paused tasks.
-    pub fn prepare_startup(&self, downloads: &mut [Download]) -> bool {
+    pub fn prepare_startup(&self, downloads: &mut [Download], quota_available: bool) -> bool {
         use crate::model::Status;
 
         let start_queues: HashSet<u64> = self.queues.iter()
@@ -151,12 +151,20 @@ impl QueuePlan {
             .collect();
         let mut changed = false;
         for d in downloads {
-            if d.status == Status::Paused && start_queues.contains(&self.queue_for(d.id)) {
+            if Self::auto_resume_allowed(d, quota_available) && start_queues.contains(&self.queue_for(d.id)) {
                 d.status = Status::Queued;
                 changed = true;
             }
         }
         changed
+    }
+    pub fn auto_resume_allowed(download: &Download, quota_available: bool) -> bool {
+        use crate::model::{PauseReason, Status};
+        download.status == Status::Paused && match download.pause_reason {
+            PauseReason::Manual => false,
+            PauseReason::Quota => quota_available,
+            PauseReason::Shutdown => true,
+        }
     }
     pub fn queue_for(&self, download_id: u64) -> u64 {
         if self.detached.contains(&download_id) { return 0; }
@@ -659,12 +667,16 @@ mod tests {
         p.get_mut(2).unwrap().start_on_launch = false;
         p.assign(10, 1);
         p.assign(11, 2);
-        let mut downloads = vec![http_download(10, Status::Paused), http_download(11, Status::Paused), http_download(12, Status::Queued)];
+        let mut downloads = vec![http_download(10, Status::Paused), http_download(11, Status::Paused), http_download(12, Status::Queued), http_download(13, Status::Paused)];
         p.assign(12, 1);
-        assert!(p.prepare_startup(&mut downloads));
+        p.assign(13, 1);
+        downloads[0].pause_reason = crate::model::PauseReason::Shutdown;
+        downloads[1].pause_reason = crate::model::PauseReason::Shutdown;
+        assert!(p.prepare_startup(&mut downloads, true));
         assert_eq!(downloads[0].status, Status::Queued);
         assert_eq!(downloads[1].status, Status::Paused);
         assert_eq!(downloads[2].status, Status::Queued);
+        assert_eq!(downloads[3].status, Status::Paused);
         p.get_mut(1).unwrap().active = true;
         assert_eq!(p.dispatch_candidates(&downloads), [10]);
     }
