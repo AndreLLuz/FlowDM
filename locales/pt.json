@@ -484,5 +484,20 @@
   "Mostrar a caixa de diálogo para adicionar um endereço à lista de exceções de um download cancelado": "Mostrar a caixa de diálogo para adicionar um endereço à lista de exceções de um download cancelado",
   "Você pode usar o asterisco para o endereço padrão.": "Você pode usar o asterisco para o endereço padrão.",
   "Limite de 128 padrões atingido.": "Limite de 128 padrões atingido.",
-  "Editar lista...": "Editar lista..."
+  "Editar lista...": "Editar lista...",
+  "Estado real da integração no Registro do Windows:": "Actual integration state in the Windows Registry:",
+  "Brave e Chrome (integração compartilhada)": "Brave and Chrome (shared integration)",
+  "Microsoft Edge": "Microsoft Edge",
+  "Consultando o Registro...": "Checking the Registry...",
+  "Brave e Chrome compartilham a mesma chave do Registro.": "Brave and Chrome share the same Registry key.",
+  "Configurar integração...": "Configure integration...",
+  "Registro encontrado para Brave e Chrome.": "Brave and Chrome registration found.",
+  "Sem registro compartilhado para Brave e Chrome.": "No shared Brave and Chrome registration.",
+  "Registro encontrado para Microsoft Edge.": "Microsoft Edge registration found.",
+  "Sem registro para Microsoft Edge.": "No Microsoft Edge registration.",
+  "Não foi possível consultar o Registro.": "Could not read the Registry.",
+  "Reiniciar": "Reiniciar",
+  "Capturar downloads nos seguintes navegadores:": "Capturar downloads nos seguintes navegadores:",
+  "Adic. navegador...": "Adic. navegador...",
+  "Adicionar navegador manualmente ainda não está disponível nesta versão.": "Adicionar navegador manualmente ainda não está disponível nesta versão."
 }

@@ -34,6 +34,7 @@ fn merge_capture_type_edits(
 unsafe fn load_capture_type_controls(h: Hwnd) {
     match crate::browser_rules::read_for_host() {
         Ok((rules, _)) => {
+            for id in [5102, 5103, 5105, 5106] { enable(h, id, true); }
             set_text(item(h, 5102), &rules.file_extensions.join(" ").to_ascii_uppercase());
             set_text(item(h, 5105), &rules.excluded_hosts.join(" "));
             (*APP).capture_rules_baseline = Some(rules);

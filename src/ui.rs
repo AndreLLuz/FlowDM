@@ -1373,16 +1373,10 @@ fn write_tray_style(dir: &std::path::Path, style: u8) -> std::io::Result<()> {
     std::fs::write(tray_style_path(dir), [style])
 }
 fn startup_is_enabled() -> bool {
-    std::process::Command::new("reg.exe")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-            "/v",
-            "FlowDM",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    crate::browser_registration::query_string(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+        Some("FlowDM"),
+    ).is_ok_and(|value| value.is_some())
 }
 fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -4293,56 +4287,58 @@ unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
     ShowWindow(h, 5);
     present_window(h);
 }
-unsafe fn pick_browser_executable(h: Hwnd) {
-    let answer = MessageBoxW(
-        h,
-        wide("Localize o arquivo executável do navegador na próxima janela.").as_ptr(),
-        wide("Adicionar navegador ao FlowDM").as_ptr(),
-        0x40,
-    );
-    if answer != 1 {
+const BROWSER_REGISTRATION_DONE: u32 = 0x8006;
+static BROWSER_REGISTRATION_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+unsafe fn refresh_browser_registration_status(h: Hwnd) {
+    use std::sync::atomic::Ordering;
+    let pending = BROWSER_REGISTRATION_PENDING.load(Ordering::Acquire);
+    let mut failed = false;
+    for (ids, key) in [
+        (&[5020, 5021][..], crate::browser_registration::BRAVE_CHROME_KEY),
+        (&[5022][..], crate::browser_registration::EDGE_KEY),
+    ] {
+        let value = crate::browser_registration::query_default_value(key);
+        failed |= value.is_err();
+        for &id in ids {
+            set_check(h, id, value.as_ref().is_ok_and(|entry| entry.is_some()));
+            enable(h, id, !pending && value.is_ok());
+        }
+    }
+    set_text(item(h, 5026), if failed {
+        ui_text("Não foi possível consultar o Registro.")
+    } else { "" });
+}
+
+unsafe fn change_browser_registration(h: Hwnd, id: i32) {
+    use std::sync::atomic::Ordering;
+    let Some(target) = crate::browser_registration::checkbox_target(id) else { return; };
+    let desired = check(h, id);
+    if BROWSER_REGISTRATION_PENDING.swap(true, Ordering::AcqRel) {
+        refresh_browser_registration_status(h);
         return;
     }
-    let mut filter =
-        wide("Executáveis de navegador (*.exe)\0*.exe\0Todos os arquivos (*.*)\0*.*\0");
-    let mut file = vec![0u16; 32768];
-    let initial_dir = wide("C:\\Program Files");
-    let title = wide("Selecionar navegador");
-    let mut data = OpenFileNameW {
-        size: size_of::<OpenFileNameW>() as u32,
-        owner: h,
-        instance: null_mut(),
-        filter: filter.as_ptr(),
-        custom_filter: null_mut(),
-        max_custom_filter: 0,
-        filter_index: 1,
-        file: file.as_mut_ptr(),
-        max_file: file.len() as u32,
-        file_title: null_mut(),
-        max_file_title: 0,
-        initial_dir: initial_dir.as_ptr(),
-        title: title.as_ptr(),
-        flags: 0x00001000 | 0x00000800 | 0x00080000,
-        file_offset: 0,
-        file_extension: 0,
-        default_extension: null(),
-        custom_data: 0,
-        hook: null_mut(),
-        template_name: null(),
-        reserved: null_mut(),
-        reserved_dword: 0,
-        flags_ex: 0,
-    };
-    if get_open_file_name_native(&mut data) != 0 {
-        let selected = String::from_utf16_lossy(
-            &file[..file.iter().position(|&c| c == 0).unwrap_or(file.len())],
-        );
-        MessageBoxW(
-            h,
-            wide(&format!("Executável selecionado:\\n{selected}")).as_ptr(),
-            wide("FlowDM").as_ptr(),
-            0x40,
-        );
+    refresh_browser_registration_status(h);
+    let action = if desired { "--enable" } else { "--disable" };
+    let result = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe.with_file_name("FluxoDM-Browser.exe"))
+            .args(["--set-registration", action, target]).spawn()
+    });
+    match result {
+        Ok(mut child) => {
+            let main = (*APP).main as usize;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
+                PostMessageW(main as Hwnd, BROWSER_REGISTRATION_DONE, 0, 0);
+            });
+        }
+        Err(error) => {
+            BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
+            refresh_browser_registration_status(h);
+            MessageBoxW(h, wide(&error.to_string()).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        }
     }
 }
 unsafe fn options_tab_visibility(h: Hwnd) {
@@ -5169,7 +5165,7 @@ unsafe fn open_options() {
     );
     button(
         h,
-        ui_text("Reiniciar integração"),
+        ui_text("Reiniciar"),
         5003,
         [354, 119, 134, 26],
     );
@@ -5195,23 +5191,14 @@ unsafe fn open_options() {
         5006,
         [32, 218, 456, 20],
     );
-    // The browser frame is painted by the options window itself. A native
-    // BS_GROUPBOX is transparent and can retain pixels from a previous page.
-    let browser_names = [
-        "Apple Safari",
-        "Brave Browser",
-        "Google Chrome",
-        "Internet Explorer",
-        "Microsoft Edge",
-        "Microsoft Edge Legacy",
-        "Mozilla Firefox",
-        "Opera",
-    ];
-    for (i, name) in browser_names.iter().enumerate() {
-        checkbox(h, name, 5020 + i as i32, [44, 251 + i as i32 * 21, 420, 19]);
-        set_check(h, 5020 + i as i32, i == 1);
-        enable(h, 5020 + i as i32, i == 1);
+    for (index, name) in [
+        "Brave Browser", "Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Opera",
+    ].iter().enumerate() {
+        let id = 5020 + index as i32;
+        checkbox(h, name, id, [44, 250 + index as i32 * 23, 420, 20]);
+        enable(h, id, false);
     }
+    label(h, "", 5026, [44, 373, 430, 20]);
     button(h, ui_text("Adic. navegador..."), 5008, [348, 436, 140, 27]);
     label(
         h,
@@ -5293,7 +5280,6 @@ unsafe fn open_options() {
         [28, 405, 460, 22],
     );
     button(h, ui_text("Editar lista..."), 5107, [28, 431, 166, 27]);
-    load_capture_type_controls(h);
     for id in [5101, 5102, 5103, 5104, 5105, 5106, 5107, 5108, 5109] {
         set_small_control_font(h, id, 10);
     }
@@ -5609,6 +5595,7 @@ unsafe fn open_options() {
     button(h, ui_text("Ajuda"), 536, [444, 600, 65, 26]);
     enable(h, 536, false);
     options_tab_visibility(h);
+    refresh_browser_registration_status(h);
     theme();
     ShowWindow(h, 5);
     repaint_options(h);
@@ -7127,6 +7114,13 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         590..=598 if h == (*APP).options => {
             (*APP).options_tab = (id - 590) as usize;
             options_tab_visibility(h);
+            if id == 590 {
+                refresh_browser_registration_status(h);
+            } else if id == 591 && (*APP).capture_rules_baseline.is_none() {
+                // Reading or migrating shared rules can wait for another process.
+                // Only do that work when the user opens the file types page.
+                load_capture_type_controls(h);
+            }
         }
         5501 if h == (*APP).options => import_system_proxy_settings(h),
         5535 if h == (*APP).options => open_proxy_advanced_dialog(),
@@ -7246,7 +7240,11 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         1942 if h == (*APP).add_address_exception_window => commit_address_exception(h),
         1943 if h == (*APP).add_address_exception_window => close_window(h),
-        5008 if h == (*APP).options => pick_browser_executable(h),
+        5008 if h == (*APP).options => {
+            MessageBoxW(h, wide(ui_text("Adicionar navegador manualmente ainda não está disponível nesta versão.")).as_ptr(),
+                wide("FlowDM").as_ptr(), 0x40);
+        }
+        5020..=5022 if h == (*APP).options => change_browser_registration(h, id),
         5009 if h == (*APP).options => open_special_keys_dialog(),
         5010 if h == (*APP).options => open_context_menu_dialog(),
         5011 if h == (*APP).options => open_panel_custom_dialog(),
@@ -7670,6 +7668,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         return DefWindowProcW(h, m, w, l);
     }
     match m {
+        0x0006 if h == (*APP).options => {
+            if (w & 0xffff) != 0 && (*APP).options_tab == 0 && !item(h, 5026).is_null() {
+                refresh_browser_registration_status(h);
+            }
+            DefWindowProcW(h, m, w, l)
+        }
         0x02e0 if h == (*APP).main => {
             let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
             apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
@@ -7697,6 +7701,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         RESTORE_INSTANCE_MESSAGE if h == (*APP).main => {
             tray_show_main();
             1
+        }
+        BROWSER_REGISTRATION_DONE if h == (*APP).main => {
+            if !(*APP).options.is_null() {
+                refresh_browser_registration_status((*APP).options);
+            }
+            0
         }
         BROWSE_SOUND_EVENT_MESSAGE if h == (*APP).options => {
             browse_sound_for_row(h, w);

@@ -41,6 +41,16 @@ internal static class NativeHostRegistration {
         return false;
     }
 
+    internal static void ApplyRegistrationCommand(IHostRegistrationStore store, string root, string[] args) {
+        BrowserTarget target;
+        if (args.Length != 3 || args[0] != "--set-registration" ||
+            (args[1] != "--enable" && args[1] != "--disable") ||
+            !TryParseTargetArgument(args[2], out target))
+            throw new ArgumentException("Comando de integração inválido.");
+        if (args[1] == "--enable") Enable(store, target, root);
+        else Disable(store, target, root);
+    }
+
     internal static string TargetName(BrowserTarget target) {
         if (target == BrowserTarget.BraveChrome) return "Brave e Chrome (integração compartilhada)";
         if (target == BrowserTarget.Edge) return "Edge";

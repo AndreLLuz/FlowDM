@@ -5,6 +5,7 @@ mod browser_bridge;
 #[allow(dead_code)]
 mod browser_ipc;
 mod browser_rules;
+mod browser_registration;
 mod engine;
 #[allow(dead_code)]
 mod http_filename;

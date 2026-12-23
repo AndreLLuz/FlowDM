@@ -155,6 +155,10 @@ sealed class BrowserSetup : Form {
     static int Main(string[] args) {
         Application.EnableVisualStyles();
         try {
+            if (HasArg(args, "--set-registration")) {
+                NativeHostRegistration.ApplyRegistrationCommand(Store, Root, args);
+                return 0;
+            }
             if (HasArg(args, "--uninstall")) {
                 int result = 0;
                 foreach (BrowserTarget target in Targets) {

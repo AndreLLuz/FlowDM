@@ -7,9 +7,9 @@ FlowDM — download manager — is an experimental, independent program written 
 - Safe pause/resume of eligible downloads with integrity checks.
 - Categories, destination folders, priorities, queues and start/stop schedules.
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
-- Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.
+- Optional extension integration manually validated in Brave, Chrome and Microsoft Edge for 0.1.5; the unpacked extension is still loaded manually.
 
-FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.4.
+FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.5.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 
@@ -98,11 +98,20 @@ The View menu contains language, fonts, columns and toolbar appearance. The lang
 Disabled menu commands are not yet implemented. Accepted settings are stored locally with validation.
 
 @@10|9|Browser integration
-FlowDM provides an optional experimental extension for Brave, Chrome and Edge. Both extension and Native Messaging host require manual setup by the user.
+## Validated in 0.1.5
+Optional integration was manually validated in Brave, Chrome and Microsoft Edge. Brave and Chrome share the Native Messaging host registration; Edge uses a separate registration. Options → General shows the status read from the Windows Registry. The installer can prepare the shared target or Edge.
 
-After setup the extension can forward HTTP/HTTPS URLs for confirmation inside FlowDM. Optional browser download observation and direct media URL discovery require explicit opt-in.
+## Load the extension manually
+1. In FlowDM, open Options → General and check Brave Browser, Google Chrome or Microsoft Edge. Brave and Chrome are enabled and disabled together; Edge is independent. Uncheck the corresponding box to disable integration.
+2. Open the browser's extension page: brave://extensions in Brave, chrome://extensions in Chrome, or edge://extensions in Edge.
+3. Turn on Developer mode and choose Load unpacked.
+4. Select the browser-extension folder from the FlowDM installation or portable package. Repeat this in each browser and profile where you want to use the extension.
+5. Confirm that the extension is enabled and click Test connection in its popup.
 
-The extension does not automatically replace browser downloads, copy cookies or passwords, or handle DRM/HLS/DASH. Review the README instructions before installing or enabling any integration.
+Brave and Chrome share one host registration, so enabling or disabling that target affects both. Loading the extension itself remains a manual action in each browser.
+
+## Limits
+The extension forwards HTTP/HTTPS URLs and captures downloads according to the options you choose. It does not copy cookies or passwords, bypass DRM, or capture HLS/DASH streams. It does not automatically replace every browser download; confirm its behavior in the browser before relying on it.
 
 @@11|9|Appearance and languages
 Use the View menu for large/small toolbar buttons, fonts, light/dark theme, and languages.

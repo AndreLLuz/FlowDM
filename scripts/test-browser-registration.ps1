@@ -10,10 +10,26 @@ if ($LASTEXITCODE -ne 0) { throw "Registration test compilation failed: $LASTEXI
 & $exe $fixture
 if ($LASTEXITCODE -ne 0) { throw "Registration tests failed: $LASTEXITCODE" }
 $installer = Get-Content -LiteralPath (Join-Path $project 'packaging\FlowDM-v015.iss') -Raw
-foreach ($expected in @('Brave e Chrome (integração compartilhada)', 'Name: "Edge"', 'Parameters: "{code:BrowserArgs}"', '--BraveChrome', '--Edge', 'Parameters: "--uninstall"')) {
+foreach ($expected in @(
+  'Brave e Chrome (integração compartilhada)',
+  'Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"',
+  'Name: "Edge"; Description: "Edge"',
+  'Flags: unchecked',
+  'Parameters: "{code:BrowserArgs}"',
+  'WizardIsTaskSelected(''BraveChrome'')',
+  'WizardIsTaskSelected(''Edge'')',
+  '--BraveChrome',
+  '--Edge',
+  'Parameters: "--uninstall"'
+)) {
   if (-not $installer.Contains($expected)) { throw "Installer browser task mismatch: $expected" }
 }
 $legacyScript = Get-Content -LiteralPath (Join-Path $project 'scripts\Register-NativeHost-v011.ps1') -Raw
 if ($legacyScript.Contains('Software\BraveSoftware\Brave-Browser\NativeMessagingHosts')) { throw 'Legacy registrar still maps Brave to the BraveSoftware key' }
 if (-not $legacyScript.Contains('BraveChrome=') -or -not $legacyScript.Contains('Software\Google\Chrome\NativeMessagingHosts')) { throw 'Legacy registrar is missing the shared Brave/Chrome mapping' }
-Write-Output 'PASS: installer task wiring and legacy registrar mapping checks.'
+$packageScript = Get-Content -LiteralPath (Join-Path $project 'scripts\package-v015.ps1') -Raw
+foreach ($expected in @('build-help-v015.cjs', 'packaging\FlowDM-v015.iss', 'browser-extension', 'LEIA-ME.txt', 'FlowDM-Portable-0.1.5-x64.zip', '--target-dir $cargoTarget', 'if($packageVersion -ne ''0.1.5'')')) {
+  if (-not $packageScript.Contains($expected)) { throw "0.1.5 package flow is missing: $expected" }
+}
+if (-not (Test-Path (Join-Path $project 'scripts\build-help-v015.cjs'))) { throw '0.1.5 help builder is missing' }
+Write-Output 'PASS: installer optional tasks, helper update/uninstall safety, legacy registrar mapping, and 0.1.5 package wiring checks.'

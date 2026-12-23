@@ -6,8 +6,9 @@ using System.Collections.Generic;
 sealed class MemoryRegistrationStore : IHostRegistrationStore {
     readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public Action BeforeRemove;
+    public int Writes;
     public string ReadDefault(string subKey) { string value; return values.TryGetValue(subKey, out value) ? value : null; }
-    public void WriteDefault(string subKey, string manifestPath) { values[subKey] = manifestPath; }
+    public void WriteDefault(string subKey, string manifestPath) { Writes++; values[subKey] = manifestPath; }
     public void RemoveOwnedDefault(string subKey, string expectedManifestPath) {
         if (BeforeRemove != null) BeforeRemove();
         string current = ReadDefault(subKey);
@@ -57,6 +58,10 @@ static class NativeHostRegistrationTests {
         NativeHostRegistration.Enable(store, BrowserTarget.BraveChrome, root);
         string manifestPath = NativeHostRegistration.ManifestPath(root);
         Assert(store.ReadDefault(shared) == manifestPath, "shared target not registered to this installation");
+        Assert(store.Writes == 1, "initial install did not write one shared registration");
+        NativeHostRegistration.Enable(store, BrowserTarget.BraveChrome, root);
+        Assert(store.ReadDefault(shared) == manifestPath && store.Writes == 2,
+            "upgrade for the same installation did not refresh its own registration");
         var manifest = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(manifestPath)) as Dictionary<string, object>;
         Assert(manifest != null, "generated manifest is not JSON object");
         Assert((string)manifest["name"] == NativeHostRegistration.HostName, "host name changed");
@@ -85,6 +90,23 @@ static class NativeHostRegistrationTests {
         store.BeforeRemove = delegate { store.Put(edge, otherInstall); };
         Throws(delegate { NativeHostRegistration.Disable(store, BrowserTarget.Edge, root); }, "registration changed");
         Assert(store.ReadDefault(edge) == otherInstall, "registration changed during removal was deleted");
+
+        var commands = new MemoryRegistrationStore();
+        NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--enable", "--BraveChrome" });
+        Assert(commands.ReadDefault(shared) == manifestPath && commands.ReadDefault(edge) == null, "shared checkbox command changed wrong target");
+        NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--enable", "--Edge" });
+        NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Chrome" });
+        Assert(commands.ReadDefault(shared) == null && commands.ReadDefault(edge) == manifestPath, "shared disable command affected Edge");
+        commands.Put(shared, otherInstall);
+        Throws(delegate { NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--enable", "--Brave" }); }, "outra instalação");
+        Throws(delegate { NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Chrome" }); }, "preservado");
+        Assert(commands.ReadDefault(shared) == otherInstall, "checkbox action overwrote foreign registration");
+        NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Edge" });
+        Assert(commands.ReadDefault(edge) == null && commands.ReadDefault(shared) == otherInstall, "Edge disable command affected shared target");
+        bool rejected = false;
+        try { NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Firefox" }); }
+        catch (ArgumentException) { rejected = true; }
+        Assert(rejected && commands.ReadDefault(shared) == otherInstall, "unsupported target accepted");
 
         Directory.Delete(root, true);
         Console.WriteLine("PASS: " + checks + " registration checks (mapping, manifest, owned removal, foreign-install refusal).");
