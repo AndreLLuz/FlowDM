@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.1.3; a 0.1.4 está em preparação. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente do projeto é a prévia experimental 0.1.4; a 0.1.3 permanece disponível como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.3-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.4-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3) · [Código da 0.1.3](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.3) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.1.4](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4) · [Notas da versão](docs/release-v0.1.4.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -44,15 +44,21 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
+## Versão 0.1.4 — prévia experimental
+
+A versão 0.1.4 revisa o motor HTTP/HTTPS, com conexões configuráveis, limites de velocidade, pausa e retomada verificadas, retry limitado, filas com limites simultâneos e cota de volume com pausa e retomada automáticas. A suíte completa passou (338 aprovados, 2 ignorados de fixtures de Torrent). A instalação por cima da 0.1.3 foi verificada em máquina virtual com uma tarefa pausada preservada. Consulte as [notas da versão](docs/release-v0.1.4.md).
+
+Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
+
 ## Versão 0.1.2 — histórico (experimental)
 
-A versão anterior foi o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 ainda disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). A prévia experimental atual é o **FlowDM 0.1.3**. O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+A versão anterior foi o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 ainda disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). Na época, a prévia experimental sucessora era o **FlowDM 0.1.3**. O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
 
 A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
 
 **Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
 
-## Versão 0.1.3 — prévia experimental
+## Versão 0.1.3 — histórico (prévia experimental)
 
 A prévia experimental FlowDM 0.1.3 traz marca atualizada na interface, instalador, atalhos, extensão e ajuda; novas opções de fila e contexto; controles de pausa/cancelamento; recuperação de downloads; informações de servidor; e melhorias na janela de progresso. O instalador mantém o caminho por usuário em `%LOCALAPPDATA%\Programs\FluxoDM` e inclui o runtime oficial do Visual C++ quando necessário.
 
@@ -80,7 +86,7 @@ O suporte é Windows 10 e 11 (x64). Linux e macOS são planos futuros, sem prazo
 
 ## Código e compilação
 
-O código da prévia experimental **0.1.3** está na tag `v0.1.3`. Para baixar o instalador ou a versão portátil prontos, consulte a [release v0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3). As notas da versão estão em `docs/release-v0.1.3.md`; o release anterior está em `docs/release-v0.1.2.md`.
+O código e os artefatos preparados para a prévia experimental **0.1.4** correspondem à versão documentada na [release v0.1.4](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4). Consulte as [notas da versão](docs/release-v0.1.4.md); o histórico da 0.1.3 está em `docs/release-v0.1.3.md`.
 
 ## Executar
 

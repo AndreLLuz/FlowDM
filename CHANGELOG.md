@@ -1,3 +1,12 @@
+## 0.1.4 — prévia experimental
+
+- Motor HTTP/HTTPS revisado: conexões 1/2/4/8/16/32 (padrão 8), exceções por servidor, limites de velocidade global e por tarefa, respostas validadas e retry limitado de falhas transitórias.
+- Pausa e retomada verificadas byte a byte; reabertura preserva tarefas e motivo da pausa. Velocidade e tempo restante mais estáveis.
+- Filas com limites simultâneos por fila e global; cota de volume por janela deslizante com pausa e retomada automáticas.
+- Marca FlowDM, links internos e metadados de versão do executável atualizados.
+- Validação: suíte completa com 338 aprovados, 0 falhas e 2 testes ignorados de fixtures de Torrent; instalação manual da 0.1.4 por cima da 0.1.3 em máquina virtual preservou uma tarefa pausada.
+- Notas completas: [docs/release-v0.1.4.md](docs/release-v0.1.4.md). Prévia experimental, sem assinatura digital; Windows 10/11 x64. Linux e macOS são planos futuros.
+
 ## Candidato final de empacotamento 0.1.2 (18/12/2026)
 
 - Empacotador alinhado ao build canônico `target/dpi-fix-v012` e com comparação SHA-256 entre executáveis de origem e de estágio. Corrigido LF antes do BOM no arquivo `.iss` que bloqueava a compilação Inno Setup.
