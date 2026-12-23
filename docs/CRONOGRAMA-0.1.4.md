@@ -15,7 +15,7 @@
 | 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | ✅ Concluído |
 | 09B | Implementar e testar a cota de volume de downloads antes da regressão | ✅ Concluído |
 | 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | ✅ Concluído |
-| 11 | Atualizar os links internos do programa para o repositório FlowDM e renomear o repositório na publicação da 0.1.4 | ⏳ Aguardando publicação |
+| 11 | Atualizar os links internos do programa para o repositório FlowDM e renomear o repositório na publicação da 0.1.4 | ✅ Concluído — release v0.1.4 publicada e repositório renomeado para AndreLLuz/FlowDM |
 
 
 **Evidências e limitações do item 02:** opções 1/2/4/8/16/32, padrão 8; download segmentado com 32 conexões validado manualmente; exceção temporária `https://*` = 1 validada manualmente; arquivo pequeno de 65.536 bytes concluído; seis testes focados de escrita aprovados fora do isolamento. Ainda não foram validadas a troca de idioma do combo nem a reabertura completa de descritor antigo com 20 segmentos. Janela redimensionável, travadinha ao arrastar durante conexão única e título principal “Flow Download Manager” ficam fora do item 02.
