@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão 0.1.3 usa a marca FlowDM e está disponível como prévia experimental. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.1.3; a 0.1.4 está em preparação. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -13,7 +13,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
 ![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.3-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3) · [Código da 0.1.3](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.3) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
+[Baixar FlowDM 0.1.3](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.3) · [Código da 0.1.3](https://github.com/AndreLLuz/FluxoDM/tree/v0.1.3) · [Relatar um problema](../../issues)
 
 </div>
 

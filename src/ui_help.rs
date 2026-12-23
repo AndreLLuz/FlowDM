@@ -1,8 +1,8 @@
 // Native, offline help reader for FlowDM. Text is owned by the project.
 // No IDM documentation is copied or loaded at runtime.
-const FLUXODM_GITHUB: &str = "https://github.com/AndreLLuz/FluxoDM";
-const FLUXODM_ISSUES: &str = "https://github.com/AndreLLuz/FluxoDM/issues";
-const FLUXODM_RELEASES: &str = "https://github.com/AndreLLuz/FluxoDM/releases";
+const FLUXODM_GITHUB: &str = "https://github.com/AndreLLuz/FlowDM";
+const FLUXODM_ISSUES: &str = "https://github.com/AndreLLuz/FlowDM/issues";
+const FLUXODM_RELEASES: &str = "https://github.com/AndreLLuz/FlowDM/releases";
 
 #[derive(Debug, Clone)]
 struct HelpArticle {
@@ -275,7 +275,7 @@ unsafe fn help_open(index: usize) {
         help_show_topic(index, false);
         return;
     }
-    let h = window(help_text((*APP).language, "Manual do Flow Download Manager", "Flow Download Manager Manual"),
+    let h = window(help_text((*APP).language, "Manual do FlowDM — gerenciador de downloads", "FlowDM — download manager manual"),
         1300, 760, (*APP).main, false);
     if h.is_null() { return; }
     (*APP).help_window = h;
@@ -325,7 +325,7 @@ unsafe fn help_open(index: usize) {
 unsafe fn help_update_language() {
     if !(*APP).help_window.is_null() {
         set_text((*APP).help_window,
-            help_text((*APP).language, "Manual do Flow Download Manager", "Flow Download Manager Manual"));
+            help_text((*APP).language, "Manual do FlowDM — gerenciador de downloads", "FlowDM — download manager manual"));
         for (id, pt, en) in [
             (901,"Ocultar","Hide"),(902,"Voltar","Back"),(903,"Imprimir","Print"),(904,"Opções","Options")
         ] { set_text(item((*APP).help_window, id), help_text((*APP).language, pt, en)); }
@@ -377,7 +377,7 @@ unsafe fn help_about() {
     (*APP).about_window = h;
     let icon = ctrl(h, "STATIC", "", 920, 3, [30, 34, 60, 60]); // SS_ICON
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
-    label(h, "Flow Download Manager", 921, [98, 32, 407, 32]);
+    label(h, help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"), 921, [98, 32, 407, 32]);
     label(h, &format!("v{} — {}", env!("CARGO_PKG_VERSION"),
         help_text((*APP).language, "Versão experimental", "Experimental release")), 922, [100, 66, 390, 28]);
     label(h, help_text((*APP).language,

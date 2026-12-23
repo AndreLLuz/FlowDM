@@ -1,6 +1,6 @@
 # FlowDM offline help, original content. Structure: @@id|parent|title
 @@0|-1|About FlowDM
-Flow Download Manager (FlowDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.
+FlowDM — download manager — is an experimental, independent program written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.
 
 ## Features
 - Choose a maximum of 1, 2, 4, 8, 16 or 32 HTTP connections per file (8 by default), when allowed by the server and file size.
@@ -9,7 +9,7 @@ Flow Download Manager (FlowDM) is an experimental, independent download manager 
 - Experimental Magnet and Torrent tasks, independent of HTTP queues.
 - Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.
 
-FlowDM is not affiliated with Internet Download Manager. The FlowDM 0.1.3 experimental preview is available on GitHub under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Version: 0.1.3.
+FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.4.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 

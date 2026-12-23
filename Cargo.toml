@@ -1,8 +1,8 @@
 [package]
 name = "fluxodm"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
-description = "Flow Download Manager, an experimental Windows HTTP/HTTPS and BitTorrent download manager"
+description = "FlowDM, an experimental download manager for Windows"
 license = "MIT"
 
 [profile.release]

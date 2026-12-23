@@ -1,4 +1,4 @@
-// Language catalog for Flow Download Manager.
+// Language catalog for FlowDM — download manager.
 // Stable menu/persistence indices. Catalogs are embedded and require no network.
 const LANGUAGES: [(&str, &str); 39] = [
     ("English", "en"),

@@ -11,8 +11,10 @@ pub enum ForwardResult {
 /// com instalações anteriores; diálogos (owned) não são tratados como janela principal.
 #[cfg(windows)]
 fn is_main_window_candidate(class: &str, title: &str, owned: bool) -> bool {
-    let current_brand = title.starts_with("Flow Download Manager v");
-    let legacy_brand = title.starts_with("Flux Download Manager v");
+    let current_brand = title.starts_with("FlowDM — gerenciador de downloads v")
+        || title.starts_with("FlowDM — download manager v");
+    let legacy_brand = title.starts_with("Flow Download Manager v")
+        || title.starts_with("Flux Download Manager v");
     !owned && class == "FluxoDM.Native" && (current_brand || legacy_brand)
 }
 
@@ -127,12 +129,22 @@ mod tests {
     fn main_window_match_accepts_current_and_legacy_titles_and_rejects_dialogs() {
         assert!(is_main_window_candidate(
             "FluxoDM.Native",
-            "Flow Download Manager v0.1.3",
+            "FlowDM — gerenciador de downloads v0.1.4",
+            false
+        ));
+        assert!(is_main_window_candidate(
+            "FluxoDM.Native",
+            "FlowDM — download manager v0.1.4",
             false
         ));
         assert!(is_main_window_candidate(
             "FluxoDM.Native",
             "Flux Download Manager v0.1.2",
+            false
+        ));
+        assert!(is_main_window_candidate(
+            "FluxoDM.Native",
+            "Flow Download Manager v0.1.3",
             false
         ));
         assert!(!is_main_window_candidate(
@@ -142,12 +154,12 @@ mod tests {
         ));
         assert!(!is_main_window_candidate(
             "FluxoDM.Native",
-            "Flow Download Manager v0.1.3",
+            "FlowDM — gerenciador de downloads v0.1.3",
             true
         ));
         assert!(!is_main_window_candidate(
             "Other.Class",
-            "Flow Download Manager v0.1.3",
+            "FlowDM — gerenciador de downloads v0.1.3",
             false
         ));
     }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flow Download Manager Manual</title><link rel="icon" href="../favicon.ico">
+<title>FlowDM — download manager manual</title><link rel="icon" href="../favicon.ico">
 <style>
 :root{font:15px/1.55 "Segoe UI",Arial,sans-serif;color:#232323;background:white}*{box-sizing:border-box}body{margin:0}
 header{height:53px;display:flex;align-items:center;gap:9px;padding:7px 13px;background:linear-gradient(#fcfcfc,#eaeaea);border-bottom:1px solid #b9b9b9}
@@ -20,7 +20,7 @@ aside.collapsed{display:none}
 @media(max-width:680px){aside{width:180px}main{padding:12px}header strong{max-width:130px}header button{font-size:12px;padding:4px}}
 @media print{header,aside,.info{display:none!important}.wrap{height:auto;display:block}main{padding:0;overflow:visible}.page{display:none!important}.page.active{display:block!important}h1{margin:0 0 18px}}
 </style></head>
-<body><header><img alt="FlowDM" src="../favicon.ico"><strong>Flow Download Manager Manual</strong><button id="toggle" type="button">Hide</button><button id="back" type="button">Back</button><button id="print" type="button">Print</button><div class="spacer"></div><label>Language: <select id="language"><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option></select></label></header>
+<body><header><img alt="FlowDM" src="../favicon.ico"><strong>FlowDM — download manager manual</strong><button id="toggle" type="button">Hide</button><button id="back" type="button">Back</button><button id="print" type="button">Print</button><div class="spacer"></div><label>Language: <select id="language"><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option></select></label></header>
 <div class="wrap"><aside id="nav"><h2>Contents</h2><input type="search" id="search" placeholder="Search help..." aria-label="Contents"><div id="chapters"><button type="button" class="topic depth0" data-id="0" aria-label="About FlowDM">About FlowDM</button>
 <button type="button" class="topic depth0" data-id="1" aria-label="Getting started">Getting started</button>
 <button type="button" class="topic depth0" data-id="2" aria-label="Using FlowDM">Using FlowDM</button>
@@ -39,10 +39,10 @@ aside.collapsed{display:none}
 <button type="button" class="topic depth0" data-id="15" aria-label="Tutorials">Tutorials</button>
 <button type="button" class="topic depth0" data-id="16" aria-label="Troubleshooting">Troubleshooting</button>
 <button type="button" class="topic depth0" data-id="17" aria-label="Frequently asked questions">Frequently asked questions</button>
-<button type="button" class="topic depth0" data-id="18" aria-label="Shortcuts and safety">Shortcuts and safety</button></div></aside><main id="content"><article class="page" data-page="0"><h1><span class="marker">▶</span> About FlowDM</h1><p>Flow Download Manager (FlowDM) is an experimental, independent download manager written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.</p>
+<button type="button" class="topic depth0" data-id="18" aria-label="Shortcuts and safety">Shortcuts and safety</button></div></aside><main id="content"><article class="page" data-page="0"><h1><span class="marker">▶</span> About FlowDM</h1><p>FlowDM — download manager — is an experimental, independent program written in Rust with a native Windows 10/11 interface. It supports HTTP/HTTPS downloads, local queues and scheduling, download history, and experimental BitTorrent tasks.</p>
 <h2>Features</h2>
 <ul><li>Choose a maximum of 1, 2, 4, 8, 16 or 32 HTTP connections per file (8 by default), when allowed by the server and file size.</li><li>Safe pause/resume of eligible downloads with integrity checks.</li><li>Categories, destination folders, priorities, queues and start/stop schedules.</li><li>Experimental Magnet and Torrent tasks, independent of HTTP queues.</li><li>Optional Brave extension and Native Messaging. Loading the extension is manual; Chrome and Edge have not been validated in this version.</li></ul>
-<p>FlowDM is not affiliated with Internet Download Manager. The FlowDM 0.1.3 experimental preview is available on GitHub under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Version: 0.1.3.</p>
+<p>FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.4.</p>
 <p>Use Help &gt; Check for updates to visit the GitHub releases page and compare versions manually.</p></article>
 <article class="page" data-page="1"><h1><span class="marker">▶</span> Getting started</h1><h2>First HTTP download</h2>
 <ol><li>Click Add or press Ctrl+N.</li><li>Paste a direct HTTP or HTTPS file URL.</li><li>Review the suggested file name and choose an existing destination folder.</li><li>Choose Download now or queue the task for later.</li><li>Follow its progress in the main list; double-click to see details.</li></ol>
@@ -63,9 +63,7 @@ aside.collapsed{display:none}
 <p>Select a category and queue. Download now starts immediately; Download later keeps the task queued. Some authenticated URLs, cookies and redirects are not supported yet.</p></article>
 <article class="page" data-page="6"><h1><span class="marker">▶</span> Connections and segmentation</h1><h2>Parallel connections</h2>
 <p>When the server returns a known file length, supports byte Range requests and provides a strong ETag, FlowDM can use up to 32 parallel connections. Select a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individual new download (default: 8). The actual count can be lower when the file is too small to split safely.</p>
-<p>Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. All 32 rows remain visible in the progress dialog; unused rows stay blank. Requesting 32 does not guarantee 32 connections.</p>
-<p>In Options → Connection → Exceptions, choose HTTP or HTTPS and an exact host (example.com), *.example.com for subdomains excluding the base domain, or * for any host. The port is optional: without a port, all ports match; with a port, only the specified effective port matches. More specific rules take precedence and ties use the lower limit. Exceptions apply only to new downloads; existing tasks and redirects retain the limit selected at creation. FTP, RTMP and MMS do not yet affect the HTTP/HTTPS engine.</p>
-<p>The global speed limiter (KB/s) divides its cap equally among active HTTP/HTTPS downloads. The speed limit tab sets a per-task cap; the lower applicable limit wins. The global setting and value, and the option to remember a limit for new tasks, are restored when reopening the program. Changes take effect during a download.</p>
+<p>Servers without safe segmentation support or files too small to split may use fewer connections, possibly only one. All 32 rows remain visible in the progress dialog; unused rows stay blank. Requesting 32 does not guarantee 32 connections.<br>In Options → Connection → Exceptions, choose HTTP or HTTPS and an exact host (example.com), *.example.com for subdomains excluding the base domain, or * for any host. The port is optional: without a port, all ports match; with a port, only the specified effective port matches. More specific rules take precedence and ties use the lower limit. Exceptions apply only to new downloads; existing tasks and redirects retain the limit selected at creation. FTP, RTMP and MMS do not yet affect the HTTP/HTTPS engine.<br>The global speed limiter (KB/s) divides its cap equally among active HTTP/HTTPS downloads. The speed limit tab sets a per-task cap; the lower applicable limit wins. The global setting and value, and the option to remember a limit for new tasks, are restored when reopening the program. Changes take effect during a download.</p>
 <p>When enabled in Schedule → Download limits, the volume quota counts newly written HTTP/HTTPS bytes in a sliding window covering the configured number of hours. At the cap, these transfers pause with their partial files preserved and new transfers are blocked; tasks paused by the quota resume automatically when space becomes available. Torrents are not included.</p>
 <p>Never modify .part or .fluxresume files by hand; they are checked for integrity before safe resume and publication.</p></article>
 <article class="page" data-page="7"><h1><span class="marker">▶</span> Pause and resume</h1><p>Select the transfer and press Stop to pause, then Start to resume. Network operations may need time to stop cleanly.</p>
@@ -129,13 +127,13 @@ aside.collapsed{display:none}
 <p>Ctrl+N: add an HTTP/HTTPS URL.<br>Ctrl+F: search the main list.<br>F3: find the next match.<br>Enter: open the selected transfer's details.<br>Delete: remove the selected list entry with confirmation.</p>
 <h2>Safety</h2>
 <p>Only download files from trusted sources. FlowDM does not scan downloaded content for malware; keep Windows and browser protections active.</p>
-<p>Download URLs, including possible query parameters, can be stored in local history. Avoid links containing secrets. Do not manually reuse the partial directory of a different download.</p></article><p class="info">Original offline FlowDM manual • version 0.1.3</p></main></div>
+<p>Download URLs, including possible query parameters, can be stored in local history. Avoid links containing secrets. Do not manually reuse the partial directory of a different download.</p></article><p class="info">Original offline FlowDM manual • version 0.1.4</p></main></div>
 <script>
 (()=>{'use strict';
 const pages=[...document.querySelectorAll('.page')], buttons=[...document.querySelectorAll('.topic')], lang='en-US';
 const current=()=>{const n=Number(location.hash.slice(1));return Number.isInteger(n)&&n>=0&&n<pages.length?n:0;};
 let previous=[];
-function show(){const id=current();pages.forEach(p=>p.classList.toggle('active',Number(p.dataset.page)===id));buttons.forEach(b=>b.classList.toggle('active',Number(b.dataset.id)===id));document.querySelector('#content').scrollTop=0;document.title=buttons[id].textContent+' — Flow Download Manager Manual';}
+function show(){const id=current();pages.forEach(p=>p.classList.toggle('active',Number(p.dataset.page)===id));buttons.forEach(b=>b.classList.toggle('active',Number(b.dataset.id)===id));document.querySelector('#content').scrollTop=0;document.title=buttons[id].textContent+' — FlowDM — download manager manual';}
 function choose(id){if(id===current())return;previous.push(current());location.hash='#'+id;show();}
 buttons.forEach(b=>b.addEventListener('click',()=>choose(Number(b.dataset.id))));
 document.querySelector('#back').addEventListener('click',()=>{if(previous.length)chooseBack();else history.back();});

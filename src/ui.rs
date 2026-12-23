@@ -842,7 +842,7 @@ unsafe fn choose_application_font() {
                 &[format!("{}", e)],
             ))
             .as_ptr(),
-            wide("Flow Download Manager").as_ptr(),
+            wide("FlowDM — gerenciador de downloads").as_ptr(),
             0x30,
         );
     }
@@ -859,7 +859,7 @@ unsafe fn reset_application_font() {
                 &[format!("{}", e)],
             ))
             .as_ptr(),
-            wide("Flow Download Manager").as_ptr(),
+            wide("FlowDM — gerenciador de downloads").as_ptr(),
             0x30,
         );
         return;
@@ -1332,7 +1332,7 @@ unsafe fn tray_data() -> NotifyIconDataW {
     data.flags = 0x1 | 0x2 | 0x4; // message, icon, tooltip
     data.callback_message = TRAY_CALLBACK_MESSAGE;
     data.icon = (*APP).tray_icon;
-    let tip = wide("FlowDM — Gerenciador de downloads");
+    let tip = wide("FlowDM — gerenciador de downloads");
     let n = tip.len().min(data.tip.len());
     data.tip[..n].copy_from_slice(&tip[..n]);
     data
@@ -1845,11 +1845,11 @@ unsafe fn apply_language_ui() {
     }
     SetWindowTextW(
         (*APP).main,
-        wide(concat!(
-            "Flow Download Manager v",
+        wide(&format!(
+            "{} v{}",
+            help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"),
             env!("CARGO_PKG_VERSION")
-        ))
-        .as_ptr(),
+        )).as_ptr(),
     );
     for (id, key) in [
         (100, "add"),
@@ -2475,8 +2475,13 @@ unsafe fn rebuild_category_tree() {
     );
 }
 unsafe fn create_main() {
+    let main_title = format!(
+        "{} v{}",
+        help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"),
+        env!("CARGO_PKG_VERSION")
+    );
     let h = window(
-        concat!("Flow Download Manager v", env!("CARGO_PKG_VERSION")),
+        &main_title,
         1160,
         720,
         null_mut(),
@@ -5268,7 +5273,7 @@ unsafe fn open_options() {
     );
     checkbox(
         h,
-        ui_text("Iniciar o Flow Download Manager automaticamente"),
+        ui_text("Iniciar o FlowDM — gerenciador de downloads automaticamente"),
         5004,
         [32, 158, 456, 20],
     );
@@ -5669,7 +5674,7 @@ unsafe fn open_options() {
     set_control_font_weight(h, 5800, 12, 700);
     label(
         h,
-        ui_text("Selecionar sons para eventos do Flow Download Manager"),
+        ui_text("Selecionar sons para eventos do FlowDM — gerenciador de downloads"),
         5801,
         [28, 122, 466, 25],
     );
@@ -6870,7 +6875,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                         &[format!("{}", error)],
                     ))
                     .as_ptr(),
-                    wide("Flow Download Manager").as_ptr(),
+                    wide("FlowDM — gerenciador de downloads").as_ptr(),
                     0x30,
                 );
                 return;
@@ -6898,10 +6903,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 MessageBoxW(
                     h,
                     wide(ui_text(
-                        "Não foi possível abrir a página do Flow Download Manager no GitHub.",
+                        "Não foi possível abrir a página do FlowDM — gerenciador de downloads no GitHub.",
                     ))
                     .as_ptr(),
-                    wide("Flow Download Manager").as_ptr(),
+                    wide("FlowDM — gerenciador de downloads").as_ptr(),
                     0x30,
                 );
             }
@@ -8398,7 +8403,7 @@ pub fn run() {
         }
         if let Some(error) = font_preferences_error {
             MessageBoxW((*APP).main, wide(&ui_format("As preferencias de fonte nao puderam ser carregadas; o arquivo foi preservado e a fonte padrao sera usada.\\n{error}", &[format!("{}", error)])).as_ptr(),
-                wide("Flow Download Manager").as_ptr(), 0x30);
+                wide("FlowDM — gerenciador de downloads").as_ptr(), 0x30);
         }
         tray_apply_style();
         if startup_argument("--tray").is_some() && (*APP).tray_style != 0 {
@@ -8622,7 +8627,7 @@ unsafe fn menu_draw(d: &DrawItem) {
         wide(&info.text).as_ptr(),
         -1,
         &mut r,
-        4 | 0x20 | if info.root { 1 } else { 0 } | text_reading_flags(&info.text),
+        4 | 0x20 | 0x40 | if info.root { 1 } else { 0 } | text_reading_flags(&info.text),
     );
     SelectObject(d.dc, old);
 }
