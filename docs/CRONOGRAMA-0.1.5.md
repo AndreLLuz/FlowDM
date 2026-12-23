@@ -1,0 +1,24 @@
+# FlowDM 0.1.5 — cronograma
+
+**Objetivo:** aperfeiçoar as extensões para Brave, Chrome e Edge, a captura automática, o Native Messaging e a compatibilidade entre navegadores.
+
+| Nº | Ajuste | Situação |
+|---:|---|---|
+| 01 | Revisar o funcionamento atual da extensão, do host nativo e do registro em Brave, Chrome e Edge, registrando o que já funciona e o que está quebrado | 🔴 Pendente |
+| 02 | Corrigir o registro do host nativo por navegador, incluindo manifestos, chaves de registro e o erro “Specified native messaging host not found” no Brave | 🔴 Pendente |
+| 03 | Validar no Brave a captura de download com confirmação no FlowDM e o retorno do controle ao navegador em caso de falha | 🔴 Pendente |
+| 04 | Validar o mesmo fluxo de captura e confirmação no Chrome | 🔴 Pendente |
+| 05 | Validar o mesmo fluxo de captura e confirmação no Edge | 🔴 Pendente |
+| 06 | Revisar as regras de captura automática, incluindo tamanhos mínimos, extensões de arquivo, exceções por site e opção de desligar | 🔴 Pendente |
+| 07 | Revisar a janela de confirmação, o cancelamento devolvendo o download ao navegador e o comportamento quando o FlowDM está fechado | 🔴 Pendente |
+| 08 | Revisar a preparação opcional por navegador no instalador, o carregamento e a atualização da extensão e as instruções na ajuda | 🔴 Pendente |
+| 09 | Revisar segurança e privacidade da integração, incluindo origens aceitas e validação das mensagens entre extensão e programa | 🔴 Pendente |
+| 10 | Fazer uma rodada de regressão com testes por navegador e roteiro manual em máquina virtual, registrando os resultados da versão 0.1.5 | 🔴 Pendente |
+| 11 | Preparar notas, textos finais, pacote, tag e publicar a 0.1.5 no mesmo padrão da 0.1.4 | 🔴 Pendente |
+
+## Regras de trabalho
+
+- Trabalhar em um item delimitado por vez e fazer diagnóstico antes de implementar.
+- Rodar os testes do item e parar para aprovação ou teste manual antes de avançar ao próximo.
+- Criar um commit local para cada item fechado.
+- Fazer push e publicação somente com autorização explícita do André.
