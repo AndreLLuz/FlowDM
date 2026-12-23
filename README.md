@@ -50,14 +50,6 @@ A versão 0.1.4 revisa o motor HTTP/HTTPS, com conexões configuráveis, limites
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
-## Versão 0.1.2 — histórico (experimental)
-
-A versão anterior foi o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 ainda disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). Na época, a prévia experimental sucessora era o **FlowDM 0.1.3**. O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
-
-A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
-
-**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
-
 ## Versão 0.1.3 — histórico (prévia experimental)
 
 A prévia experimental FlowDM 0.1.3 traz marca atualizada na interface, instalador, atalhos, extensão e ajuda; novas opções de fila e contexto; controles de pausa/cancelamento; recuperação de downloads; informações de servidor; e melhorias na janela de progresso. O instalador mantém o caminho por usuário em `%LOCALAPPDATA%\Programs\FluxoDM` e inclui o runtime oficial do Visual C++ quando necessário.
@@ -66,12 +58,20 @@ Instalação limpa e desinstalação foram verificadas em uma máquina virtual. 
 
 O suporte é Windows 10 e 11 (x64). Linux e macOS são planos futuros, sem prazo anunciado. Esta é uma versão experimental, não a versão estável 1.0.
 
+## Versão 0.1.2 — histórico (experimental)
+
+A versão anterior foi o **FluxoDM 0.1.2**, com instalador e versão portátil para Windows x64 ainda disponíveis na [página da release](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.1.2). Na época, a prévia experimental sucessora era o **FlowDM 0.1.3**. O foco desta versão é a integração com o **Brave** por extensão Manifest V3 e Native Messaging, com confirmação dos downloads no programa e retorno do controle ao navegador em caso de falha. O instalador oferece preparação opcional apenas para o Brave; a extensão precisa ser carregada manualmente pelo usuário. Chrome e Edge continuam com histórico experimental, **sem certificação E2E nesta versão**.
+
+A versão permanece experimental e sem assinatura digital. Windows 10, outros computadores e múltiplos monitores não foram testados nesta rodada. Não desative o Microsoft Defender ou o SmartScreen para executá-la.
+
+**Atenção:** as seções de versões 0.0.x e 0.1.1 abaixo registram o histórico e podem descrever procedimentos antigos que **não devem ser usados para instalar a 0.1.2**. Para a 0.1.2, siga o `LEIA-ME.txt` do pacote. Consulte as [notas da 0.1.2](docs/release-v0.1.2.md).
+
 ## Recursos
 
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** na 0.1.3, o instalador pode preparar a integração com o Brave. O carregamento da extensão continua manual; Chrome e Edge não foram validados integralmente nesta versão.
+- **Extensão para navegador:** o foco da 0.1.5 em preparação é revisar a integração com Brave, Chrome e Edge; cada fluxo ainda será validado antes de ser anunciado como compatível.
 - **Idiomas:** 39 catálogos têm 465 chaves estruturais; alguns textos novos usam fallback em inglês e a revisão linguística humana continua pendente.
 
 ## Prévia visual da versão 0.1.1
