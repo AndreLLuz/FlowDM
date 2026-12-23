@@ -25,7 +25,7 @@ if ((Test-Path -LiteralPath $manifestPath) -and -not $Force) {
 }
 $manifest = [ordered]@{
   name = 'br.com.fluxodm.bridge'
-  description = 'FluxoDM Native Messaging 0.1.1 (opt-in)'
+  description = 'FlowDM Native Messaging host'
   path = $hostExe
   type = 'stdio'
   allowed_origins = @($ids | ForEach-Object { "chrome-extension://$_/" })

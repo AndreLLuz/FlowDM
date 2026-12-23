@@ -75,7 +75,7 @@ Copy-Item (Join-Path $root 'browser-extension') (Join-Path $portable 'browser-ex
 New-Item -ItemType Directory -Force (Join-Path $portable 'assets') | Out-Null
 Copy-Item (Join-Path $root 'assets\fluxodm.ico'),(Join-Path $root 'assets\fluxodm-classic.ico') (Join-Path $portable 'assets')
 $compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /codepage:65001 /target:winexe /reference:System.Web.Extensions.dll "/win32icon:$root\assets\fluxodm.ico" "/out:$portable\FluxoDM-Browser.exe" "$root\packaging\BrowserSetup.cs"
+& $compiler /nologo /codepage:65001 /target:winexe /reference:System.Web.Extensions.dll "/win32icon:$root\assets\fluxodm.ico" "/out:$portable\FluxoDM-Browser.exe" "$root\packaging\BrowserSetup.cs" "$root\packaging\NativeHostRegistration.cs"
 if($LASTEXITCODE -ne 0){throw 'Browser setup compilation failed'}
 $readme=@'
 FlowDM 0.1.4 experimental | Windows x64
@@ -87,13 +87,15 @@ Na versão instalada, o histórico fica no perfil do Windows.
 Se o ZIP portátil não abrir devido a VCRUNTIME140.dll, instale o Visual C++
 Redistributable x64 oficial: https://aka.ms/vc14/vc_redist.x64.exe
 
-Integração opcional com Brave
-1. Em Opções, selecione Brave e clique em Ativar / atualizar.
+Integração opcional com navegadores
+Brave e Chrome compartilham a mesma integração: ativar ou desativar afeta ambos.
+Edge usa uma integração separada.
+1. Em Opções, selecione Brave e Chrome (integração compartilhada) ou Edge e clique em Ativar / atualizar.
 2. Cole o endereço indicado na barra do navegador. Ative Modo do desenvolvedor.
 3. Clique em Carregar sem compactação e escolha a pasta browser-extension.
 4. Clique em Testar conexão na extensão. Use o botão direito sobre um link e
    escolha Baixar com FlowDM. Confirme o destino no aplicativo.
-Antes de mover ou remover o portátil, desative a integração com o Brave.
+Antes de mover ou remover o portátil, desative as integrações que esta cópia registrou.
 Se mudar a pasta de lugar, atualize a integração e carregue a nova pasta da extensão.
 '@
 [IO.File]::WriteAllText((Join-Path $portable 'LEIA-ME.txt'),$readme,[Text.UTF8Encoding]::new($true))

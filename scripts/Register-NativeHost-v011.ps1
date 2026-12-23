@@ -9,17 +9,18 @@ param(
  [string]$TargetDir=''
 )
 $ErrorActionPreference='Stop'
+# -Force permanece por compatibilidade de linha de comando, mas nunca permite substituir ou remover registro de outra instalação.
 if ($Register -and $Unregister) {throw 'Use somente -Register OU -Unregister.'}
 # Powershell -File recebe 'Brave,Chrome,Edge' como string unica; suporte as duas formas.
 $Browsers=@($Browsers | ForEach-Object { $_ -split '[,;]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
-foreach($browser in $Browsers) { if($browser -notin @('Brave','Chrome','Edge')) {throw "Navegador invalido: $browser"} }
+foreach($browser in $Browsers) { if($browser -notin @('Brave','Chrome','BraveChrome','Edge')) {throw "Navegador invalido: $browser"} }
+$Browsers=@($Browsers | ForEach-Object { if($_ -in @('Brave','Chrome','BraveChrome')) {'BraveChrome'} else {'Edge'} } | Select-Object -Unique)
 $project=Split-Path $PSScriptRoot -Parent
 if (-not $TargetDir) { $TargetDir=Join-Path $project '.' }
 $TargetDir=[IO.Path]::GetFullPath($TargetDir)
 $manifestPath=Join-Path $TargetDir 'native-host.json'
 $registry=@{
- Brave='HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\br.com.fluxodm.bridge'
- Chrome='HKCU:\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge'
+ BraveChrome='HKCU:\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge'
  Edge='HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge'
 }
 if ($Register) {
@@ -38,8 +39,8 @@ foreach ($browser in $Browsers) {
   $exists=Test-Path -LiteralPath $key
   $current=if($exists){(Get-Item -LiteralPath $key).GetValue('')}else{$null}
   if ($Register) {
-    if ($current -and $current -ne $manifestPath -and -not $Force) {
-      throw "$browser ja possui um registro para o FluxoDM em outro local. Use -Force somente se conferir."
+    if ($current -and -not [string]::Equals([IO.Path]::GetFullPath($current), [IO.Path]::GetFullPath($manifestPath), [StringComparison]::OrdinalIgnoreCase)) {
+      throw "$browser ja aponta para outra instalacao; registro preservado: $current"
     }
     if ($PSCmdlet.ShouldProcess($key,"Registrar host: $manifestPath")) {
       if (-not $exists) { New-Item -Path $key -Force | Out-Null }
@@ -48,9 +49,15 @@ foreach ($browser in $Browsers) {
     }
   } elseif ($Unregister) {
     if (-not $exists) {Write-Output "Nao registrado: $browser";continue}
-    if ($current -ne $manifestPath -and -not $Force) {throw "$browser aponta para outro manifesto; recusei apagar."}
-    if ($PSCmdlet.ShouldProcess($key,'Remover somente a chave NativeMessagingHosts do FluxoDM')) {
-      Remove-Item -LiteralPath $key
+    if ([string]::IsNullOrWhiteSpace($current)) {Write-Output "Sem valor default: $browser";continue}
+    if (-not [string]::Equals([IO.Path]::GetFullPath($current), [IO.Path]::GetFullPath($manifestPath), [StringComparison]::OrdinalIgnoreCase)) {throw "$browser aponta para outra instalacao; registro preservado: $current"}
+    if ($PSCmdlet.ShouldProcess($key,'Remover somente o valor default proprio de NativeMessagingHosts')) {
+      $registryKey=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(($key -replace '^HKCU:\\',''),$true)
+      if ($registryKey) {
+        try { $registryKey.DeleteValue('', $false); $removeKey=($registryKey.ValueCount -eq 0 -and $registryKey.SubKeyCount -eq 0) }
+        finally { $registryKey.Dispose() }
+        if ($removeKey) { Remove-Item -LiteralPath $key -Force }
+      }
       Write-Output "Desregistrado: $browser"
     }
   } else {

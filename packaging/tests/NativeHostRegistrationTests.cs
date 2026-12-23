@@ -1,0 +1,93 @@
+using System;
+using System.IO;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+
+sealed class MemoryRegistrationStore : IHostRegistrationStore {
+    readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    public Action BeforeRemove;
+    public string ReadDefault(string subKey) { string value; return values.TryGetValue(subKey, out value) ? value : null; }
+    public void WriteDefault(string subKey, string manifestPath) { values[subKey] = manifestPath; }
+    public void RemoveOwnedDefault(string subKey, string expectedManifestPath) {
+        if (BeforeRemove != null) BeforeRemove();
+        string current = ReadDefault(subKey);
+        if (!NativeHostRegistration.PathsEqual(current, expectedManifestPath))
+            throw new IOException("registration changed to another installation");
+        values.Remove(subKey);
+    }
+    public void Put(string subKey, string value) { values[subKey] = value; }
+}
+
+static class NativeHostRegistrationTests {
+    static int checks;
+    static void Assert(bool condition, string message) {
+        checks++;
+        if (!condition) throw new Exception(message);
+    }
+    static void Throws(Action action, string messagePart) {
+        checks++;
+        try { action(); }
+        catch (IOException ex) {
+            if (ex.Message.IndexOf(messagePart, StringComparison.OrdinalIgnoreCase) >= 0) return;
+            throw new Exception("Unexpected refusal: " + ex.Message);
+        }
+        throw new Exception("Expected refusal containing: " + messagePart);
+    }
+
+    static int Main(string[] args) {
+        string root = Path.GetFullPath(args[0]);
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+        Directory.CreateDirectory(Path.Combine(root, "browser-extension"));
+        File.WriteAllText(Path.Combine(root, "fluxodm-native-host.exe"), "host fixture");
+        File.WriteAllText(Path.Combine(root, "fluxodm.exe"), "app fixture");
+        File.WriteAllText(Path.Combine(root, "browser-extension", "manifest.json"), "{}");
+
+        string shared = NativeHostRegistration.RegistrySubKey(BrowserTarget.BraveChrome);
+        string edge = NativeHostRegistration.RegistrySubKey(BrowserTarget.Edge);
+        Assert(shared == @"Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge", "shared key mapping differs");
+        Assert(edge == @"Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge", "Edge key mapping differs");
+        Assert(shared != edge, "browser targets must use distinct keys");
+        BrowserTarget parsed;
+        Assert(NativeHostRegistration.TryParseTargetArgument("--Brave", out parsed) && parsed == BrowserTarget.BraveChrome, "legacy --Brave argument lost compatibility");
+        Assert(NativeHostRegistration.TryParseTargetArgument("--Chrome", out parsed) && parsed == BrowserTarget.BraveChrome, "Chrome argument must use shared target");
+        Assert(NativeHostRegistration.TryParseTargetArgument("--BraveChrome", out parsed) && parsed == BrowserTarget.BraveChrome, "shared target argument not recognized");
+        Assert(NativeHostRegistration.TryParseTargetArgument("--Edge", out parsed) && parsed == BrowserTarget.Edge, "Edge argument not recognized");
+
+        var store = new MemoryRegistrationStore();
+        NativeHostRegistration.Enable(store, BrowserTarget.BraveChrome, root);
+        string manifestPath = NativeHostRegistration.ManifestPath(root);
+        Assert(store.ReadDefault(shared) == manifestPath, "shared target not registered to this installation");
+        var manifest = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(manifestPath)) as Dictionary<string, object>;
+        Assert(manifest != null, "generated manifest is not JSON object");
+        Assert((string)manifest["name"] == NativeHostRegistration.HostName, "host name changed");
+        Assert((string)manifest["description"] == "FlowDM Native Messaging host", "manifest description is stale or incorrect");
+        Assert((string)manifest["path"] == NativeHostRegistration.HostPath(root), "manifest host path is not installation-local");
+        Assert((string)manifest["type"] == "stdio", "protocol type changed");
+        var origins = manifest["allowed_origins"] as object[];
+        Assert(origins != null && origins.Length == 1 && (string)origins[0] == NativeHostRegistration.ExtensionOrigin,
+            "manifest must allow only the exact stable extension origin");
+
+        Assert(NativeHostRegistration.Disable(store, BrowserTarget.BraveChrome, root), "owned registration was not removed");
+        Assert(store.ReadDefault(shared) == null, "owned registration remains");
+        Assert(!NativeHostRegistration.Disable(store, BrowserTarget.BraveChrome, root), "absent registration reported as removed");
+
+        string otherInstall = Path.Combine(root, "another-install", "native-host.json");
+        store.Put(shared, otherInstall);
+        Throws(delegate { NativeHostRegistration.Enable(store, BrowserTarget.BraveChrome, root); }, "outra instalação");
+        Assert(store.ReadDefault(shared) == otherInstall, "foreign registration was overwritten");
+        Throws(delegate { NativeHostRegistration.Disable(store, BrowserTarget.BraveChrome, root); }, "preservado");
+        Assert(store.ReadDefault(shared) == otherInstall, "foreign registration was removed");
+
+        NativeHostRegistration.Enable(store, BrowserTarget.Edge, root);
+        Assert(store.ReadDefault(edge) == manifestPath, "Edge target did not register independently");
+        Assert(store.ReadDefault(shared) == otherInstall, "Edge registration altered shared target");
+        store.Put(edge, manifestPath);
+        store.BeforeRemove = delegate { store.Put(edge, otherInstall); };
+        Throws(delegate { NativeHostRegistration.Disable(store, BrowserTarget.Edge, root); }, "registration changed");
+        Assert(store.ReadDefault(edge) == otherInstall, "registration changed during removal was deleted");
+
+        Directory.Delete(root, true);
+        Console.WriteLine("PASS: " + checks + " registration checks (mapping, manifest, owned removal, foreign-install refusal).");
+        return 0;
+    }
+}
