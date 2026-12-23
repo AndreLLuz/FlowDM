@@ -46,7 +46,7 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ## Versão 0.1.5 — prévia experimental
 
-A 0.1.5 aperfeiçoa a integração com Brave, Chrome e Microsoft Edge, com captura automática configurável, tamanho mínimo e regras e exceções compartilhadas. A segurança das mensagens entre a extensão e o FlowDM foi reforçada. A extensão continua sendo carregada manualmente e sem compactação; Firefox e Opera não são suportados nesta edição. A suíte automatizada passou com 376 testes aprovados, 0 falhas e 2 ignorados de fixtures locais de Torrent. Os testes manuais de captura e cancelamento foram aprovados nos três navegadores; o cold start e o tamanho mínimo também foram verificados no Brave. A instalação da 0.1.5 por cima da 0.1.4 ainda não foi validada.
+A 0.1.5 aperfeiçoa a integração com Brave, Chrome e Microsoft Edge, com captura automática configurável, tamanho mínimo e regras e exceções compartilhadas. A segurança das mensagens entre a extensão e o FlowDM foi reforçada. A extensão continua sendo carregada manualmente e sem compactação; Firefox e Opera não são suportados nesta edição. A suíte automatizada passou com 376 testes aprovados, 0 falhas e 2 ignorados de fixtures locais de Torrent. Os testes manuais de captura e cancelamento foram aprovados nos três navegadores; o cold start e o tamanho mínimo também foram verificados no Brave. A instalação da 0.1.5 por cima da 0.1.4 foi validada em máquina virtual, preservando uma tarefa pausada.
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
@@ -92,7 +92,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore prepara a prévia experimental **0.1.5**, com notas em [docs/release-v0.1.5.md](docs/release-v0.1.5.md); o pacote e a release ainda aguardam aprovação. A versão 0.1.4 permanece no [histórico](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4), e a 0.1.3 está em `docs/release-v0.1.3.md`.
+Esta árvore contém a prévia experimental **0.1.5**, com notas em [docs/release-v0.1.5.md](docs/release-v0.1.5.md); o pacote e a release experimental já estão publicados. A versão 0.1.4 permanece no [histórico](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.4), e a 0.1.3 está em `docs/release-v0.1.3.md`.
 
 ## Executar
 
