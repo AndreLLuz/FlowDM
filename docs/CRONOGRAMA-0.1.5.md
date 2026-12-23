@@ -7,7 +7,7 @@
 | 01 | Revisar o funcionamento atual da extensão, do host nativo e do registro em Brave, Chrome e Edge, registrando o que já funciona e o que está quebrado | 🟢 Concluído |
 | 02 | Corrigir o registro do host nativo por navegador, incluindo manifestos, chaves de registro e o erro “Specified native messaging host not found” no Brave | 🟢 Concluído |
 | 03 | Validar no Brave a captura de download com confirmação no FlowDM e o retorno do controle ao navegador em caso de falha | 🟢 Concluído |
-| 04 | Validar o mesmo fluxo de captura e confirmação no Chrome | 🔴 Pendente |
+| 04 | Validar o mesmo fluxo de captura e confirmação no Chrome | 🟢 Concluído |
 | 05 | Validar o mesmo fluxo de captura e confirmação no Edge | 🔴 Pendente |
 | 06 | Revisar as regras de captura automática, incluindo tamanhos mínimos, extensões de arquivo, exceções por site e opção de desligar | 🔴 Pendente |
 | 07 | Revisar a janela de confirmação, o cancelamento devolvendo o download ao navegador e o comportamento quando o FlowDM está fechado | 🔴 Pendente |
