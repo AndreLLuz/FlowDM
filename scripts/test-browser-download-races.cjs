@@ -5,7 +5,7 @@ const stateRace="Download must be in progress";
 
 function fixture(options={}){
  const prefs={enabled:true,autoCapture:true,observeDownloads:true,observeMedia:true,excludedHosts:""};
- const session={},calls=[],unchecked=[];
+ const session={},calls=[],unchecked=[],nativeMessages=[];
  let runtimeError=null,errorRead=false,determiningListener=null;
  const current={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress",paused:false};
  const errors={pause:options.pauseError,cancel:options.cancelError,resume:options.resumeError};
@@ -15,7 +15,7 @@ function fixture(options={}){
    id:"race-test",
    get lastError(){if(runtimeError)errorRead=true;return runtimeError},
    onInstalled:{addListener:()=>{}},onStartup:{addListener:()=>{}},onMessage:{addListener:()=>{}},
-   sendNativeMessage(_host,message,callback){calls.push(["sendNativeMessage",message.type]);
+   sendNativeMessage(_host,message,callback){calls.push(["sendNativeMessage",message.type]);nativeMessages.push(message);
     if(message.type==="getCaptureRules")return callback({ok:true,rules:{auto_capture:options.rules?.auto_capture!==false,capture_files:true,capture_media:true,minimum_size_mb:0,excluded_hosts:[],excluded_url_patterns:[],excluded_extensions:[],file_extensions:["pdf"],media_extensions:["mp4"]}});
     if(message.type==="saveCaptureRules")return callback({ok:true});
     callback(options.reply||{ok:true})
@@ -55,7 +55,7 @@ function fixture(options={}){
  const context=vm.createContext({chrome,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
  context.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(extension,name),"utf8"),context);
  vm.runInContext(fs.readFileSync(path.join(extension,"background.js"),"utf8"),context);
- return {context,calls,unchecked,session,current,get determiningListener(){return determiningListener}};
+ return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener}};
 }
 const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress"};
 (async()=>{
@@ -154,6 +154,14 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert.equal(f.calls.some(x=>x[0]==="pause"),false);
  assert.equal((await f.context.sendUrl(item.url,item.filename,false)).ok,true,"manual URL sending remains available when automatic capture is off");
  assert(f.calls.some(x=>x[0]==="sendNativeMessage"&&x[1]==="download"));
+
+ const signed="https://site.test/file.pdf?token=PRIVATE_TEST";
+ f=fixture({reply:{ok:false,error:"Network error "+signed}});
+ f.current.url=signed;f.current.finalUrl=signed;
+ assert.equal(await f.context.automaticDownload({...item,url:signed,finalUrl:signed}),false);
+ assert.equal(f.nativeMessages.find(x=>x.type==="download").url,signed,"signed URL must reach host intact");
+ assert(!JSON.stringify(f.session).includes("PRIVATE_TEST"),"diagnostics must not retain signed URL");
+ assert.equal(f.current.paused,false,"failed handoff returns download to browser");
 
  console.log("DOWNLOAD_STATE_RACES=PASS: onDeterminingFilename cancel/resume races are silent; real pause/cancel/resume failures remain visible; automatic capture toggle leaves manual send available; unchecked lastError=0");
 })().catch(error=>{console.error(error);process.exitCode=1});

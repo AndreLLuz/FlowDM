@@ -5,19 +5,20 @@ const defaults=FluxCapture.defaults;
 const LIMIT=35;
 async function state(){return chrome.storage.local.get(defaults)}
 const HOST_REPLY_TIMEOUT=15000;
+function diagnostic(value){return String(value||"").replace(/https?:\/\/[^\s<>"\x27]+/gi,"[URL omitida]")}
 function sendToHost(message){return new Promise((resolve,reject)=>{
  let finished=false;
  const timer=setTimeout(()=>{if(finished)return;finished=true;reject(new Error("Tempo esgotado aguardando o aplicativo; o download continua no navegador"))},HOST_REPLY_TIMEOUT);
  chrome.runtime.sendNativeMessage(HOST,message,response=>{
-  if(finished)return;finished=true;clearTimeout(timer);
   const error=chrome.runtime.lastError;
-  if(error)reject(new Error(error.message));else resolve(response||{ok:false,error:"Host sem resposta"});
+  if(finished)return;finished=true;clearTimeout(timer);
+  if(error)reject(new Error(diagnostic(error.message)));else resolve(response?.error?{...response,error:diagnostic(response.error)}:response||{ok:false,error:"Host sem resposta"});
  });
 })}
 async function loadCaptureRules(){
  const response=await sendToHost({version:1,type:"getCaptureRules"});
  if(!response?.ok||!response.rules)throw new Error(response?.error||"Regras indisponíveis");
- const rules=response.rules;
+ let rules=response.rules;
  const old=await chrome.storage.local.get({captureRulesMigrated:false,excludedHosts:"",autoCapture:true,observeDownloads:true,observeMedia:true});
  if(!old.captureRulesMigrated){
   const expected={...rules};
@@ -52,7 +53,7 @@ async function recordCandidate(candidate){
  if(candidate.source==="download"&&(!rules.auto_capture||(candidate.kind==="media"&&!rules.capture_media)||(candidate.kind==="file"&&!rules.capture_files)))return false;
  if(!FluxCapture.minimumSizeAllows(candidate.totalBytes,rules.minimum_size_mb))return false;
  const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
- const kept=(Array.isArray(entries)?entries:[]).filter(x=>x.url!==candidate.url);
+ const kept=(Array.isArray(entries)?entries:[]).filter(x=>x&&FluxCapture.safeCandidateUrl(x.url)&&x.url!==candidate.url);
  kept.unshift({url:candidate.url,kind:candidate.kind,source:candidate.source,seen:Date.now()});
  await chrome.storage.local.set({captureHistory:kept.slice(0,LIMIT)});
  return true;
@@ -71,7 +72,7 @@ chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
  if(info.menuItemId==="fluxodm-options"){if(tab?.id)await chrome.storage.session.set({sourceTabId:tab.id});await chrome.runtime.openOptionsPage();return;}
  if(info.menuItemId!==MENU||!info.linkUrl)return;
  try{await chrome.storage.session.set({lastResult:await sendUrl(info.linkUrl)})}
- catch(e){await chrome.storage.session.set({lastResult:{ok:false,error:e.message}})}
+ catch(e){await chrome.storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}})}
 });
 
 const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set(),retryableIds=new Set(),attemptedIds=new Set();
@@ -102,7 +103,7 @@ function downloadAction(method,id){return new Promise((resolve,reject)=>{
 })}
 function pauseDownload(id){return downloadAction("pause",id)}
 async function reportResumeFailure(error){
- const message="Falha ao devolver o download ao navegador: "+String(error?.message||error);
+ const message="Falha ao devolver o download ao navegador: "+diagnostic(error?.message||error);
  try{await chrome.storage.session.set({lastResult:{ok:false,error:message}})}catch(_){}
  try{
   await chrome.action.setBadgeText({text:"!"});
@@ -156,7 +157,7 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
   return true;
  }catch(e){
   if(allowEarlyRetry&&!hostAttempted){retryableIds.add(item.id);pruneIds(retryableIds);}
-  await chrome.storage.session.set({lastResult:{ok:false,error:e.message}});
+  await chrome.storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}});
   await chrome.action.setBadgeText({text:"!"});
   await chrome.action.setTitle({title:"FlowDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
   return false;
@@ -236,8 +237,11 @@ chrome.runtime.onStartup.addListener(refreshAction);
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.enabled)refreshAction()});
 refreshAction().catch(()=>{});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||!message||typeof message!=="object")return false;
- if(!["hello","download","capture","listCaptures","clearCaptures","getCaptureRules","saveCaptureRules"].includes(message.type))return false;
+ if(sender.id!==chrome.runtime.id||!message||typeof message!=="object"||Array.isArray(message))return false;
+ const fields={hello:[],download:["url"],capture:["url","mime"],listCaptures:[],clearCaptures:[],getCaptureRules:[],saveCaptureRules:["rules","expected"]};
+ if(!Object.hasOwn(fields,message.type)||Object.keys(message).some(key=>key!=="type"&&!fields[message.type].includes(key)))return false;
+ if(["download","capture"].includes(message.type)&&!FluxCapture.safeUrl(message.url))return false;
+ if(message.mime!==undefined&&typeof message.mime!=="string")return false;
  (async()=>{
   try{
    if(message.type==="hello")return await sendToHost({version:1,type:"hello"});
@@ -246,7 +250,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(message.type==="download")return await sendUrl(message.url);
    if(message.type==="listCaptures"){
     const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
-    return {ok:true,entries:Array.isArray(entries)?entries.slice(0,LIMIT):[]};
+    const safe=Array.isArray(entries)?entries.filter(x=>x&&FluxCapture.safeCandidateUrl(x.url)).slice(0,LIMIT):[];
+    if(!Array.isArray(entries)||safe.length!==entries.length)await chrome.storage.local.set({captureHistory:safe});
+    return {ok:true,entries:safe};
    }
    if(message.type==="clearCaptures"){
     await chrome.storage.local.set({captureHistory:[]});return {ok:true};

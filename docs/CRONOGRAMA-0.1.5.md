@@ -12,7 +12,7 @@
 | 06 | Revisar as regras de captura automática, incluindo tamanhos mínimos, extensões de arquivo, exceções por site e opção de desligar | 🟢 Concluído |
 | 07 | Revisar a janela de confirmação, o cancelamento devolvendo o download ao navegador e o comportamento quando o FlowDM está fechado | 🟢 Concluído |
 | 08 | Revisar a preparação opcional por navegador no instalador, o carregamento e a atualização da extensão e as instruções na ajuda | 🟢 Concluído |
-| 09 | Revisar segurança e privacidade da integração, incluindo origens aceitas e validação das mensagens entre extensão e programa | 🔴 Pendente |
+| 09 | Revisar segurança e privacidade da integração, incluindo origens aceitas e validação das mensagens entre extensão e programa | 🟢 Concluído |
 | 10 | Fazer uma rodada de regressão com testes por navegador e roteiro manual em máquina virtual, registrando os resultados da versão 0.1.5 | 🔴 Pendente |
 | 11 | Preparar notas, textos finais, pacote, tag e publicar a 0.1.5 no mesmo padrão da 0.1.4 | 🔴 Pendente |
 

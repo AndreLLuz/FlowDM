@@ -8,6 +8,7 @@ use std::{
 };
 pub const MAX_MESSAGE: usize = 65536;
 pub const MAX_URL: usize = 8192;
+const OFFICIAL_ORIGIN: &str = "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/";
 /// Tempo maximo para o FlowDM recem-iniciado abrir a confirmacao e aceitar a URL.
 /// A extensao so cancela o download do navegador depois de `ok:true`; em timeout o
 /// navegador retoma o download.
@@ -135,7 +136,7 @@ pub fn valid_filename(name: &str) -> bool {
         || name.ends_with(['.', ' '])
         || name
             .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+            .any(|c| c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') || "<>:\"/\\|?*".contains(c))
     {
         return false;
     }
@@ -146,12 +147,11 @@ pub fn valid_filename(name: &str) -> bool {
         .trim_end()
         .to_ascii_uppercase();
     !["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        && !(stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        && !stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|suffix| matches!(suffix, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
 }
 pub fn valid_url(input: &str) -> bool {
-    if input.is_empty() || input.len() > MAX_URL || input.chars().any(char::is_control) {
+    if input.is_empty() || input.len() > MAX_URL || input.chars().any(|c| c.is_control() || c == '\\') || input.trim() != input {
         return false;
     }
     let Ok(url) = url::Url::parse(input) else {
@@ -163,13 +163,25 @@ pub fn valid_url(input: &str) -> bool {
         && url.password().is_none()
         && !url.host_str().is_some_and(|h| h.contains('%'))
 }
+pub fn validate_local_payload(value: &Value) -> Option<(&str, Option<&str>)> {
+    let object = value.as_object()?;
+    if object.keys().any(|key| !matches!(key.as_str(), "url" | "filename")) { return None; }
+    let url = object.get("url")?.as_str()?;
+    if !valid_url(url) { return None; }
+    let filename = match object.get("filename") {
+        Some(value) => Some(value.as_str().filter(|name| valid_filename(name))?),
+        None => None,
+    };
+    Some((url, filename))
+}
+
 pub fn process_message(
     message: &Value,
     origin: &str,
     approved: &[String],
     executable: &Path,
 ) -> Value {
-    if !valid_origin(origin) || !approved.iter().any(|o| o == origin) {
+    if origin != OFFICIAL_ORIGIN || !valid_origin(origin) || !approved.iter().any(|o| o == origin) {
         return json!({"ok":false,"error":"origem nao autorizada"});
     }
     let Some(obj) = message.as_object() else {
@@ -279,11 +291,8 @@ pub fn process_message(
 }
 pub fn read_frame<R: Read>(reader: &mut R) -> io::Result<Option<Value>> {
     let mut len = [0u8; 4];
-    match reader.read_exact(&mut len) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
-    }
+    if reader.read(&mut len[..1])? == 0 { return Ok(None); }
+    reader.read_exact(&mut len[1..])?;
     let size = u32::from_le_bytes(len) as usize;
     if size == 0 || size > MAX_MESSAGE {
         return Err(io::Error::new(
@@ -319,7 +328,7 @@ pub fn run_host() -> io::Result<()> {
         .filter_map(Value::as_str)
         .map(ToOwned::to_owned)
         .collect::<Vec<_>>();
-    if !valid_origin(&origin) || !origins.iter().any(|x| x == &origin) {
+    if origin != OFFICIAL_ORIGIN || !valid_origin(&origin) || !origins.iter().any(|x| x == &origin) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "origem nao autorizada",
@@ -339,7 +348,7 @@ pub fn run_host() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+    const ORIGIN: &str = OFFICIAL_ORIGIN;
     #[test]
     fn filename_rules() {
         assert!(valid_filename("7z2606-x64.exe"));
@@ -366,6 +375,10 @@ mod tests {
     }
     #[test]
     fn url_rules() {
+        let cases: Vec<(String, bool)> = serde_json::from_str(include_str!("../scripts/browser-security-url-cases.json")).unwrap();
+        for (url, expected) in cases {
+            assert_eq!(valid_url(&url), expected, "URL validation fixture");
+        }
         for u in [
             "file:///C:/secret",
             "javascript:alert(1)",
@@ -381,6 +394,9 @@ mod tests {
     }
     #[test]
     fn framing() {
+        assert!(read_frame(&mut &[1u8][..]).is_err());
+        assert!(read_frame(&mut &[4u8, 0, 0, 0, 123][..]).is_err());
+        assert!(read_frame(&mut &[][..]).unwrap().is_none());
         let mut data = Vec::new();
         write_frame(&mut data, &json!({"version":1,"type":"hello"})).unwrap();
         assert_eq!(
@@ -391,6 +407,11 @@ mod tests {
     }
     #[test]
     fn rejects_unauthorized_and_extra_fields() {
+        let foreign = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/";
+        assert!(!process_message(&json!({"version":1,"type":"hello"}), foreign, &[foreign.into()], Path::new("absent.exe"))["ok"].as_bool().unwrap());
+        assert!(validate_local_payload(&json!({"url":"https://example.org/a?token=secret","filename":"a.pdf"})).is_some());
+        assert!(validate_local_payload(&json!({"url":"https://example.org/a","filename":"a.pdf","output":"C:/outside"})).is_none());
+        assert!(validate_local_payload(&json!({"url":"https://example.org/a","filename":"COM¹.txt"})).is_none());
         let approved = vec![ORIGIN.into()];
         let exe = Path::new("absent.exe");
         assert_eq!(

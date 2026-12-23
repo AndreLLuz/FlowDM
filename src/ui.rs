@@ -7569,66 +7569,17 @@ unsafe fn notify(lp: isize) -> isize {
     }
     0
 }
-#[repr(C)]
-struct BrowserCopyData {
-    id: usize,
-    bytes: u32,
-    data: *const c_void,
-}
-unsafe fn receive_browser_link(data: isize) -> isize {
-    if data == 0 || (*APP).closing {
-        return 0;
-    }
-    let packet = &*(data as *const BrowserCopyData);
-    if ![0xF107, 0xF108].contains(&packet.id)
-        || packet.data.is_null()
-        || packet.bytes < 4
-        || packet.bytes > 2 * (crate::browser_bridge::MAX_URL as u32 + 2048)
-        || packet.bytes % 2 != 0
-    {
-        return 0;
-    }
-    let slice = std::slice::from_raw_parts(packet.data as *const u16, (packet.bytes / 2) as usize);
-    if slice.last() != Some(&0) || slice[..slice.len() - 1].contains(&0) {
-        return 0;
-    }
-    let Ok(payload) = String::from_utf16(&slice[..slice.len() - 1]) else {
-        return 0;
-    };
-    let (url, filename) = if packet.id == 0xF108 {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
-            return 0;
-        };
-        let Some(url) = value.get("url").and_then(|v| v.as_str()) else {
-            return 0;
-        };
-        let Some(name) = value.get("filename").and_then(|v| v.as_str()) else {
-            return 0;
-        };
-        if !crate::browser_bridge::valid_filename(name) {
-            return 0;
-        }
-        (url.to_owned(), Some(name.to_owned()))
-    } else {
-        (payload, None)
-    };
-    if !crate::browser_bridge::valid_url(&url) {
-        return 0;
-    }
-    // Cada captura abre uma confirmação própria, sem restaurar a janela principal.
-    // Assim, se ela estiver recolhida na bandeja ou minimizada, permanece assim.
+unsafe fn receive_browser_link(value: serde_json::Value) -> bool {
+    if (*APP).closing { return false; }
+    let Some((url, filename)) = crate::browser_bridge::validate_local_payload(&value) else { return false; };
     let confirm = open_confirm(true);
-    if confirm.is_null() {
-        return 0;
-    }
-    if packet.id == 0xF108 {
-        (*APP).auto_capture_windows.insert(confirm);
-    }
-    set_text(item(confirm, 301), &url);
-    refresh_confirmation_metadata(confirm, &url, filename.as_deref());
+    if confirm.is_null() { return false; }
+    if filename.is_some() { (*APP).auto_capture_windows.insert(confirm); }
+    set_text(item(confirm, 301), url);
+    refresh_confirmation_metadata(confirm, url, filename);
     ShowWindow(confirm, 5);
     present_window(confirm);
-    0xF107
+    true
 }
 unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rect) {
     if !suggested.is_null() {
@@ -7697,7 +7648,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x14 => 1,
-        0x4a if h == (*APP).main => receive_browser_link(l),
+        0x4a if h == (*APP).main => 0,
         RESTORE_INSTANCE_MESSAGE if h == (*APP).main => {
             tray_show_main();
             1
@@ -7880,6 +7831,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         0x113 => {
             if h == (*APP).main {
+                crate::browser_ipc::poll(|value| receive_browser_link(value));
                 poll_confirmation_metadata();
                 poll_disabled_tooltip();
                 (*APP).shine = (*APP).shine.wrapping_add(1);
@@ -8318,6 +8270,7 @@ pub fn run() {
         (*APP).tray_style = read_tray_style(&(*APP).persistence_dir);
         (*APP).startup_enabled = startup_is_enabled();
         create_main();
+        crate::browser_ipc::start();
         if let Some(error) = (*APP).volume_quota.error() {
             set_text(item((*APP).main, 13), &error);
         }

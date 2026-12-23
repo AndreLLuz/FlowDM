@@ -1,6 +1,11 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const capture=require("../browser-extension/capture.js");
+for(const [url, expected] of require("./browser-security-url-cases.json")) assert.equal(capture.safeUrl(url),expected,"shared URL validation fixture");
+assert(capture.safeUrl("https://example.test/file.zip?token=signed"));
+assert(!capture.safeCandidateUrl("https://example.test/file.zip?token=signed"));
+assert(!capture.safeCandidateUrl("https://example.test/file.zip#private"));
+for(const filename of ["COM¹.txt","a\u202e.exe","LPT0.txt","a.exe:stream"]) assert.equal(capture.usableDownloadName(filename),"");
 const factoryTypes="3GP 7Z AAC ACE AIF APK ARJ ASF AVI BIN BZ2 DOC DOCX EPUB EXE FLAC GZ GZIP IMG ISO JPEG JPG JXL LZH M4A M4V MKV MOV MP3 MP4 MPA MPE MPEG MPG MSI MSU OGG OGV PDF PLJ PNG PPS PPT PPTX QT R00 R19 RA RAR RM RMVB SEA SIT SITX TAR TIF TIFF WAV WEBM WMA WMV XLS XLSX XZ Z ZIP";
 for(const ext of factoryTypes.split(" "))assert(capture.downloadKind({url:`https://example.test/file.${ext}`,state:"in_progress"}),ext);
 assert.equal(capture.downloadKind({url:"https://example.test/file.r00",state:"in_progress"},{file_extensions:["r0*"],media_extensions:[]}),"file");

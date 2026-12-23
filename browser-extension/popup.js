@@ -2,9 +2,9 @@
 const $=id=>document.getElementById(id);
 $("app-title").textContent="FlowDM "+chrome.runtime.getManifest().version;
 function message(obj){return new Promise(resolve=>chrome.runtime.sendMessage(obj,response=>resolve(chrome.runtime.lastError?{ok:false,error:chrome.runtime.lastError.message}:response)))}
-function show(r){$("status").textContent=r?.ok?"OK: "+(r.status||"Operação concluída"):"Aviso: "+(r?.error||"Sem resposta")}
+function show(r){const text=r?.ok?"OK: "+(r.status||"Operação concluída"):"Aviso: "+(r?.error||"Sem resposta");$("status").textContent=text.replace(/https?:\/\/[^\s<>"\x27]+/gi,"[URL omitida]")}
 function tokens(value){return String(value||"").split(/[\s,;]+/).map(x=>x.trim().replace(/^\./,"").toLowerCase()).filter(Boolean)}
-function validateHosts(value){const list=tokens(value);if(list.length>128)return null;return list.every(x=>{try{const domain=x.startsWith("*.")?x.slice(2):x;return !domain.includes("*")&&!!new URL("https://"+domain).hostname&&new URL("https://"+domain).host===domain}catch{return false}})?list:null}
+function validateHosts(value){const list=tokens(value);if(list.length>128)return null;return list.every(x=>{try{const domain=x.startsWith("*.")?x.slice(2):x;return !domain.includes("*")&&!!new URL("https://"+domain).hostname&&new URL("https://"+domain).hostname.replace(/\.$/,"")===domain.replace(/\.$/,"")&&!new URL("https://"+domain).port&&!domain.includes("@")&&!/[/?#\\]/.test(domain)}catch{return false}})?list:null}
 function validatePatterns(value){const list=String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);return list.length<=128&&list.every(FluxCapture.validateAddressPattern)?list:null}
 let currentRules=null;
 async function settings(){

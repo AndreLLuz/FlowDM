@@ -16,7 +16,7 @@ const FluxCapture=(()=>{
   return String(rules||"").split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(Boolean).some(x=>x===host||(x.startsWith("*.")&&host!==x.slice(2)&&host.endsWith(x.slice(1))));
  }
  function safeUrl(value){
-  if(typeof value!=="string"||value.length>8192||/[\u0000-\u001f\u007f]/.test(value))return false;
+  if(typeof value!=="string"||new TextEncoder().encode(value).length>8192||value.trim()!==value||/[\u0000-\u001f\u007f-\u009f\\]/.test(value))return false;
   try{const u=new URL(value);return ["http:","https:"].includes(u.protocol)&&!!u.hostname&&!u.username&&!u.password}
   catch{return false}
  }
@@ -78,7 +78,7 @@ const FluxCapture=(()=>{
  }
  function excludedByRules(value,rules={}){
   if(!safeUrl(value))return true;
-  const u=new URL(value),host=u.hostname.toLowerCase();
+  const u=new URL(value),host=u.hostname.toLowerCase().replace(/\.$/,"");
   if((rules.excluded_hosts||[]).some(x=>x.startsWith("*.")?host.endsWith("."+x.slice(2)):host===x||host.endsWith("."+x)))return true;
   if((rules.excluded_url_patterns||[]).some(x=>addressPatternMatches(x,value)))return true;
   const ext=extension(value);

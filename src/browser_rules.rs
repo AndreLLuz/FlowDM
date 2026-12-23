@@ -129,7 +129,8 @@ pub fn validate_capture_rules(rules: &BrowserExclusions) -> Result<(), &'static 
         let domain = host.strip_prefix("*.").unwrap_or(host);
         if domain.is_empty() || domain.contains('*') { return Err("dominio invalido"); }
         let Ok(parsed) = Url::parse(&format!("https://{domain}/")) else { return Err("dominio invalido"); };
-        if parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some()
+        if parsed.host_str().is_none() || parsed.host_str().is_some_and(|host| !host.trim_end_matches('.').eq_ignore_ascii_case(domain.trim_end_matches('.')))
+            || !parsed.username().is_empty() || parsed.password().is_some()
             || parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
             return Err("dominio invalido");
         }
@@ -321,12 +322,20 @@ fn read_or_seed_at(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
 }
 
 fn read_validated_from(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
-    if !path.exists() { return Ok((BrowserExclusions::default(), false)); }
-    let metadata = std::fs::metadata(path)?;
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((BrowserExclusions::default(), false)),
+        Err(error) => return Err(error),
+    };
     if metadata.len() > MAX_FILE_BYTES {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "arquivo de regras excede o limite"));
     }
-    let bytes = std::fs::read(path)?;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "arquivo de regras excede o limite"));
+    }
     let rules = serde_json::from_slice::<BrowserExclusions>(&bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     validate_capture_rules(&rules).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
@@ -878,6 +887,20 @@ mod tests {
         rules.auto_capture = false;
         assert!(!rules.auto_capture);
         assert!(!is_excluded_with_rules("https://example.test/file.zip", &rules));
+    }
+
+    #[test]
+    fn malformed_rules_are_not_replaced_during_migration() {
+        let dir = std::env::temp_dir().join(format!("flowdm-invalid-rules-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rules.json");
+        for invalid in [b"{".as_slice(), br#"{"excluded_hosts":["bad/name"]}"#.as_slice()] {
+            std::fs::write(&path, invalid).unwrap();
+            assert!(read_or_seed_at(&path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), invalid);
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     #[test]
