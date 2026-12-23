@@ -4,8 +4,8 @@ $("app-title").textContent="FlowDM "+chrome.runtime.getManifest().version;
 function message(obj){return new Promise(resolve=>chrome.runtime.sendMessage(obj,response=>resolve(chrome.runtime.lastError?{ok:false,error:chrome.runtime.lastError.message}:response)))}
 function show(r){$("status").textContent=r?.ok?"OK: "+(r.status||"Operação concluída"):"Aviso: "+(r?.error||"Sem resposta")}
 function tokens(value){return String(value||"").split(/[\s,;]+/).map(x=>x.trim().replace(/^\./,"").toLowerCase()).filter(Boolean)}
-function validateHosts(value){const list=tokens(value).map(x=>x.replace(/^\*\./,""));if(list.length>128)return null;return list.every(x=>{try{return !!new URL("https://"+x).hostname&&new URL("https://"+x).host===x}catch{return false}})?list:null}
-function validatePatterns(value){const list=String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(list.length>128)return null;return list.every(x=>{const base=x.endsWith("*")?x.slice(0,-1):x;try{return /^https?:\/\//i.test(base)&&new URL(base).protocol.startsWith("http")}catch{return false}})?list:null}
+function validateHosts(value){const list=tokens(value);if(list.length>128)return null;return list.every(x=>{try{const domain=x.startsWith("*.")?x.slice(2):x;return !domain.includes("*")&&!!new URL("https://"+domain).hostname&&new URL("https://"+domain).host===domain}catch{return false}})?list:null}
+function validatePatterns(value){const list=String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);return list.length<=128&&list.every(FluxCapture.validateAddressPattern)?list:null}
 let currentRules=null;
 async function settings(){
  const local=await chrome.storage.local.get({enabled:true});$("enabled").checked=!!local.enabled;
@@ -16,7 +16,7 @@ async function settings(){
  $("observeDownloads").checked=!!r.capture_files;
  $("observeMedia").checked=!!r.capture_media;
  $("minimumSizeMb").value=Number(r.minimum_size_mb)||0;
- $("fileExtensions").value=(r.file_extensions||[]).join(", ");
+ $("fileExtensions").value=(r.file_extensions||[]).join(", ").toUpperCase();
  $("mediaExtensions").value=(r.media_extensions||[]).join(", ");
  $("excludedHosts").value=(r.excluded_hosts||[]).join(", ");
  $("excludedPatterns").value=(r.excluded_url_patterns||[]).join("\n");
@@ -48,15 +48,15 @@ async function findMedia(){
  await captures();show({ok:true,status:accepted+" link(s) direto(s) de mídia detectado(s). Conteúdo protegido ou incompatível é ignorado."});
 }
 $("save").addEventListener("click",async()=>{
- const files=FluxCapture.normalizeExtensionList($("fileExtensions").value),media=FluxCapture.normalizeExtensionList($("mediaExtensions").value),
+ const files=currentRules?.file_extensions,media=FluxCapture.normalizeExtensionList($("mediaExtensions").value),
  hosts=validateHosts($("excludedHosts").value),patterns=validatePatterns($("excludedPatterns").value),
  excluded=FluxCapture.normalizeExtensionList($("excludedExtensions").value),minimum=Number($("minimumSizeMb").value);
  if(!files||!media||!hosts||!patterns||!excluded||!Number.isInteger(minimum)||minimum<0||minimum>1000000){show({ok:false,error:"Revise os nomes de extensão, domínios, padrões de URL e tamanho mínimo."});return}
  const rules={...currentRules,auto_capture:$("autoCapture").checked,capture_files:$("observeDownloads").checked,capture_media:$("observeMedia").checked,
   minimum_size_mb:minimum,file_extensions:files,media_extensions:media,excluded_hosts:hosts,excluded_url_patterns:patterns,excluded_extensions:excluded};
  const localResult=await chrome.storage.local.set({enabled:$("enabled").checked});
- const response=await message({type:"saveCaptureRules",rules});
- if(!response?.ok){show(response);return}currentRules=response.rules;show({ok:true,status:"Preferências salvas"});await captures();
+  const response=await message({type:"saveCaptureRules",expected:currentRules,rules});
+  if(!response?.ok){show(response);return}currentRules=response.rules;show({ok:true,status:"Preferências salvas"});await captures();
 });
 $("ping").addEventListener("click",async()=>show(await message({type:"hello"})));
 $("page").addEventListener("click",async()=>{const tab=await sourceTab();if(!tab?.url){show({ok:false,error:"URL da página indisponível"});return}show(await message({type:"download",url:tab.url}))});

@@ -193,25 +193,42 @@ pub fn process_message(
                 Err(error) => json!({"ok":false,"error":format!("regras de captura indisponiveis: {error}")}),
             }
         }
-        Some("saveCaptureRules") if obj.len() == 3 && obj.contains_key("rules") => {
+        Some("saveCaptureRules") if obj.len() == 4 && obj.contains_key("rules") && obj.contains_key("expected") => {
             const RULE_KEYS: &[&str] = &["excluded_hosts","excluded_url_patterns","excluded_extensions","file_extensions","media_extensions","minimum_size_mb","auto_capture","capture_files","capture_media"];
             if !obj["rules"].as_object().is_some_and(|rules| rules.len() == RULE_KEYS.len() && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))) {
                 return json!({"ok":false,"error":"campos de regras invalidos"});
             }
-            let mut rules: crate::browser_rules::BrowserExclusions = match serde_json::from_value(obj["rules"].clone()) {
+            if !obj["expected"].as_object().is_some_and(|rules| rules.len() == RULE_KEYS.len() && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))) {
+                return json!({"ok":false,"error":"campos de regras de origem invalidos"});
+            }
+            let rules: crate::browser_rules::BrowserExclusions = match serde_json::from_value(obj["rules"].clone()) {
                 Ok(rules) => rules,
                 Err(_) => return json!({"ok":false,"error":"formato de regras invalido"}),
             };
             if let Err(error) = crate::browser_rules::validate_capture_rules(&rules) {
                 return json!({"ok":false,"error":error});
             }
+            let expected: crate::browser_rules::BrowserExclusions = match serde_json::from_value(obj["expected"].clone()) {
+                Ok(expected) => expected,
+                Err(_) => return json!({"ok":false,"error":"formato de regras de origem invalido"}),
+            };
+            if let Err(error) = crate::browser_rules::validate_capture_rules(&expected) {
+                return json!({"ok":false,"error":format!("regras de origem invalidas: {error}")});
+            }
             let (current, _) = match crate::browser_rules::read_for_host() {
                 Ok(current) => current,
                 Err(error) => return json!({"ok":false,"error":format!("regras atuais indisponiveis: {error}")}),
             };
-            rules.suppress_cancel_warning = current.suppress_cancel_warning;
-            match crate::browser_rules::write(&rules) {
-                Ok(()) => json!({"ok":true}),
+            if !crate::browser_rules::capture_settings_equal(&current, &expected) {
+                return json!({"ok":false,"conflict":true,"error":"As regras mudaram em outra janela. Recarregue antes de salvar."});
+            }
+            match crate::browser_rules::write_if_unchanged(&expected, &rules) {
+                Ok(()) => json!({"ok":true,"rules":{
+                    "excluded_hosts":rules.excluded_hosts,"excluded_url_patterns":rules.excluded_url_patterns,
+                    "excluded_extensions":rules.excluded_extensions,"file_extensions":rules.file_extensions,
+                    "media_extensions":rules.media_extensions,"minimum_size_mb":rules.minimum_size_mb,
+                    "auto_capture":rules.auto_capture,"capture_files":rules.capture_files,"capture_media":rules.capture_media
+                }}),
                 Err(error) => json!({"ok":false,"error":format!("nao foi possivel salvar regras: {error}")}),
             }
         }
@@ -406,14 +423,16 @@ mod tests {
         let read = json!({"version":1,"type":"getCaptureRules"});
         assert_eq!(process_message(&read, ORIGIN, &approved, exe)["ok"], true);
         assert_eq!(process_message(&read, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", &approved, exe)["ok"], false);
-        let invalid = json!({"version":1,"type":"saveCaptureRules","rules":{
+        let expected = json!({"minimum_size_mb":0,"auto_capture":true,"capture_files":true,"capture_media":true,
+            "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"]});
+        let invalid = json!({"version":1,"type":"saveCaptureRules","expected":expected.clone(),"rules":{
             "minimum_size_mb":1000001,"auto_capture":true,"capture_files":true,"capture_media":true,
             "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"]
         }});
         let response = process_message(&invalid, ORIGIN, &approved, exe);
         assert_eq!(response["ok"], false);
         assert_eq!(response["error"], "minimum_size_mb fora do limite");
-        let forbidden_rule = json!({"version":1,"type":"saveCaptureRules","rules":{
+        let forbidden_rule = json!({"version":1,"type":"saveCaptureRules","expected":expected,"rules":{
             "minimum_size_mb":0,"auto_capture":true,"capture_files":true,"capture_media":true,
             "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"],"suppress_cancel_warning":true
         }});

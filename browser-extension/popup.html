@@ -21,11 +21,11 @@ small{display:block;color:#b9bcc2;margin:7px 0;line-height:1.4}
 <label><input type="checkbox" id="observeDownloads"> Observar novos downloads de arquivos no navegador</label>
 <label><input type="checkbox" id="observeMedia"> Capturar categoria de mídia</label>
 <label>Tamanho mínimo para captura automática (MB)<input type="number" id="minimumSizeMb" min="0" max="1000000" step="1"></label>
-<label>Extensões de arquivos (separadas por vírgula)<input type="text" id="fileExtensions"></label>
+<label>Extensões de arquivos (edite em Configuração → Tipos de arquivos do FlowDM)<input type="text" id="fileExtensions" readonly></label>
 <label>Extensões de mídia (separadas por vírgula)<input type="text" id="mediaExtensions"></label>
 <h2>Exceções de captura automática</h2>
 <label>Domínios<input type="text" id="excludedHosts" placeholder="exemplo.com, privado.net"></label>
-<label>Padrões de URL (um por linha; * somente no final)<input type="text" id="excludedPatterns"></label>
+<label>Padrões de URL (um por linha; * em qualquer posição)<textarea id="excludedPatterns" rows="5"></textarea></label>
 <label>Extensões excluídas<input type="text" id="excludedExtensions" placeholder="tmp, iso"></label>
 <div class="toolbar"><button id="save">Salvar opções</button><button id="ping" class="secondary">Testar conexão</button></div>
 <div class="toolbar"><button id="page" class="secondary">Enviar URL da aba</button><button id="scan">Procurar mídia nesta aba</button></div>

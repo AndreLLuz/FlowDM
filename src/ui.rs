@@ -285,6 +285,7 @@ struct App {
     auto_capture_windows: HashSet<Hwnd>,
     cancel_warning: Hwnd,
     cancel_warning_parent: Hwnd,
+    capture_rules_baseline: Option<crate::browser_rules::BrowserExclusions>,
     duplicate_window: Hwnd,
     duplicate_parent: Hwnd,
     duplicate_target: Option<u64>,
@@ -316,6 +317,7 @@ struct App {
     add_format_parent: Hwnd,
     exceptions_window: Hwnd,
     address_exceptions_window: Hwnd,
+    address_exceptions_baseline: Option<crate::browser_rules::BrowserExclusions>,
     add_address_exception_window: Hwnd,
     add_save_category_window: Hwnd,
     editing_standard_category: isize,
@@ -3236,6 +3238,7 @@ unsafe fn close_window(h: Hwnd) {
     }
     if h == (*APP).address_exceptions_window {
         (*APP).address_exceptions_window = null_mut();
+        (*APP).address_exceptions_baseline = None;
     }
     if h == (*APP).add_address_exception_window {
         (*APP).add_address_exception_window = null_mut();
@@ -4094,125 +4097,20 @@ unsafe fn commit_added_format(h: Hwnd) {
     enable(parent, 1889, false);
     close_window(h);
 }
-const DEFAULT_ADDRESS_EXCEPTIONS: &[&str] = &[
-    "http://*.akamaihd.net/*.mp3",
-    "http://*.akamaihd.net/*.zip",
-    "http://*.appspot.com/*/audio/*.mp3",
-    "http://*.appspot.com/*/Sounds/*",
-    "http://*.ask.com/*toolbar/*config*.zip",
-    "http://*.cloudfront.net/game/*/res/*.bin",
-    "http://*.cloudfront.net/game/*/res/*.zip",
-    "http://*.cox.com/*.gz",
-    "http://*.download.windowsupdate.com/",
-    "http://*.farmville.com/*.gz",
-    "http://*.farmville.com/*/sounds/*.mp3",
-    "http://*.gstatic.com/*/sounds/*.mp3",
-    "http://*.internetdownloadmanager.com/updates/*/idmupdt.exe*",
-    "http://*.meebo.com/*skin/*/sound/*.mp3",
-    "http://*.skyrock.com/*.img",
-    "http://*.skyrock.net/*.img",
-    "http://*.teletalk.com.bd/admitcard/card.php",
-    "http://*.vk.com/*.zip",
-    "http://*.vkontakte.ru/*.zip",
-    "http://*.wikifortio.com/node-fs/upload/*",
-    "http://*.zgncdn.com/*.gz",
-    "http://*.zgncdn.com/*.mp3",
-    "http://*.zgncdn.com/*.z",
-    "http://*.zynga.com/*.mp3",
-    "http://6rbmasr.egyptany.net/*.ram",
-    "http://aa.voice2page.com/*",
-    "http://ad.*.com/st?ad_type=*",
-    "http://ad.*.net/st?ad_type=*",
-    "http://ad.yieldmanager.com/st?*",
-    "http://ak.imgfarm.com/images/download/spokesperson/html5/audio/*.mp3",
-    "http://api.browser.ya.ru/configs/all_zip?*",
-    "http://assets.*.zynga.com/*.zip",
-    "http://ccbar.ask.com/images/*.bin",
-    "http://cdmdownload.adobe.com/fire.ox/*primetime*.zip",
-    "http://cdn.engine.*/pu.pdf",
-    "http://ciscobinary.openh264.org/*.zip",
-    "http://counters.gigya.com/wildfire/counters/*=.tif",
-    "http://dar.youknowbest.com/Resources/*.img",
-    "http://get*.opera.com/pub/opera/*/autoupdate/*.exe",
-    "http://get*.opera.com/pub/opera/*/autoupdate/*.msi",
-    "http://get.geo.opera.com/res/servicefiles/*.zip",
-    "http://images.apple.com/*/*.mov",
-    "http://img.imgsmail.ru/*/message.bw/",
-    "http://img.tfd.com/hm/mp3/*.mp3",
-    "http://imgfarm.com/images/*.bin",
-    "http://mail.yimg.com/*/i/us/pim/*.mp3",
-    "http://movies.apple.com/*/*.mov",
-    "http://msedge.b.tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/*",
-    "http://o.aolcdn.com/cdn.webmail.aol.com/*/aol/*/sounds/*.mp3",
-    "http://quickaccess-dl.maxthon.com/quickaccess_*.dat*",
-    "http://static.ak.fbcdn.net/*.mp3",
-    "http://static.ak.fbcdn.net/*.ogg",
-    "http://static.playfish.com/game/*.bin",
-    "http://statics.verycd.com/javascripts/*.js.r*",
-    "http://toolbar.live.com/static/sm/*.bin",
-    "http://village*.amazonaws.com/static/sound/*.mp3",
-    "http://widget*.meebo.com/*.mp3",
-    "http://www.6rb.com/*.ram",
-    "http://www.6rbtop.com/library/resources/*.ram",
-    "http://www.cbox.ws/box/click*.wa",
-    "http://www.nseries.com/nseries/*.n.53",
-    "http://www.slimjetbrowser.com/release/*console.exe",
-    "http://www.sonyericsson.com/origin/images/content/*.exe",
-    "http://x.myspacecdn.com/modules/webim/static/audio/*.mp3",
-    "https://*.akamaihd.net/*.gz",
-    "https://*.akamaihd.net/*.mp3",
-    "https://*.gstatic.com/*/sounds/*.mp3",
-    "https://*.gvt1.com/edgedl/widevine-cdm/*win*.zip?*",
-    "https://*.internetdownloadmanager-m/updates/*/idmupdt.exe*",
-    "https://*.nic.in/*/*/*.aspx",
-    "https://*.nic.in/*/*/*.php",
-    "https://ak.imgfarm.com/images/download/spokesperson/html5/audio/*.mp3",
-    "https://cdmdownload.adobe.com/firefox/*primetime*.zip",
-    "https://cdn.thegameawards.com/frontend/video/tga*.mp4",
-    "https://compiles.overleaf.com/project/*/output/output.pdf?*",
-    "https://fpdownload.macromedia.com/get/*.z",
-    "https://i3j3u3u9.ssl.hwcdn.net/common/sounds/interval.mp3",
-    "https://img6.wsimg.com/serpimg/ir-/solutionsimg/*.mp4",
-    "https://lookaside.fbsbx.com/file/*.p&/?token=*",
-    "https://pc.xuexi.cn/points/study-login/asset/*.mp3",
-];
-
-fn address_exceptions_path() -> PathBuf {
-    unsafe { (*APP).persistence_dir.join("address-exceptions-v2.txt") }
-}
-
-unsafe fn load_address_exceptions() -> (bool, Vec<String>) {
-    let path = address_exceptions_path();
-    if let Ok(contents) = std::fs::read_to_string(path) {
-        let mut lines = contents.lines();
-        let show_prompt = lines.next().map(|s| s == "show_prompt=1").unwrap_or(true);
-        let entries = lines
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        (show_prompt, entries)
-    } else {
-        (
-            true,
-            DEFAULT_ADDRESS_EXCEPTIONS.iter().map(|s| (*s).to_owned()).collect(),
-        )
-    }
-}
-
 unsafe fn save_address_exceptions(h: Hwnd) -> bool {
     let list = item(h, 1936);
     let count = SendMessageW(list, 0x18b, 0, 0).max(0) as usize; // LB_GETCOUNT
-    let mut contents = format!("show_prompt={}", if check(h, 1935) { 1 } else { 0 });
-    contents.push(char::from(10));
+    let Some(original) = (*APP).address_exceptions_baseline.clone() else { return false; };
+    let mut edited = original.clone();
+    edited.excluded_url_patterns.clear();
+    edited.suppress_cancel_warning = !check(h, 1935);
     for row in 0..count {
         let len = SendMessageW(list, 0x18a, row, 0).max(0) as usize; // LB_GETTEXTLEN
         let mut buffer = vec![0u16; len.saturating_add(1)];
         SendMessageW(list, 0x189, row, buffer.as_mut_ptr() as isize); // LB_GETTEXT
-        contents.push_str(&String::from_utf16_lossy(&buffer[..len]));
-        contents.push(char::from(10));
+        edited.excluded_url_patterns.push(String::from_utf16_lossy(&buffer[..len]));
     }
-    std::fs::write(address_exceptions_path(), contents).is_ok()
+    crate::browser_rules::write_warning_rules(&original, &edited).is_ok()
 }
 
 unsafe fn open_address_exceptions_dialog() {
@@ -4220,6 +4118,11 @@ unsafe fn open_address_exceptions_dialog() {
         present_window((*APP).address_exceptions_window);
         return;
     }
+    let Ok((rules, _)) = crate::browser_rules::read_for_host() else {
+        MessageBoxW((*APP).options, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        return;
+    };
+    (*APP).address_exceptions_baseline = Some(rules.clone());
     let h = window(
         ui_text("Lista de exceções de endereço"),
         620,
@@ -4230,12 +4133,12 @@ unsafe fn open_address_exceptions_dialog() {
     (*APP).address_exceptions_window = h;
     checkbox_multiline(
         h,
-        ui_text("Mostrar a caixa de diálogo para adicionar um endereço à lista de exceções de um download cancelado duas vezes"),
+        ui_text("Mostrar a caixa de diálogo para adicionar um endereço à lista de exceções de um download cancelado"),
         1935,
         [16, 12, 580, 42],
     );
-    let (show_prompt, entries) = load_address_exceptions();
-    set_check(h, 1935, show_prompt);
+    set_check(h, 1935, !rules.suppress_cancel_warning);
+    let entries = rules.excluded_url_patterns;
     label(
         h,
         ui_text("Não iniciar o download automaticamente dos seguintes endereços:"),
@@ -4246,9 +4149,11 @@ unsafe fn open_address_exceptions_dialog() {
     for entry in entries {
         SendMessageW(list, 0x180, 0, wide(&entry).as_ptr() as isize); // LB_ADDSTRING
     }
-    button(h, ui_text("Adicionar"), 1937, [18, 392, 125, 32]);
-    button(h, ui_text("Apagar"), 1938, [155, 392, 125, 32]);
-    button(h, ui_text("OK"), 1939, [500, 392, 96, 32]);
+    label(h, ui_text("Você pode usar o asterisco para o endereço padrão."), 1944, [16, 370, 580, 22]);
+    button(h, ui_text("Adicionar"), 1937, [18, 400, 110, 32]);
+    button(h, ui_text("Apagar"), 1938, [135, 400, 110, 32]);
+    button(h, ui_text("OK"), 1939, [390, 400, 96, 32]);
+    button(h, ui_text("Cancelar"), 1945, [496, 400, 100, 32]);
     enable(h, 1938, false);
     for id in [1935, 1936, 1940] {
         set_small_control_font(h, id, 10);
@@ -4294,7 +4199,7 @@ unsafe fn open_add_address_exception_dialog() {
 unsafe fn commit_address_exception(h: Hwnd) {
     let parent = (*APP).address_exceptions_window;
     let entry = get_text(item(h, 1941)).trim().to_owned();
-    if entry.is_empty() || entry.chars().any(char::is_whitespace) {
+    if crate::browser_rules::validate_address_pattern(&entry).is_err() {
         MessageBoxW(
             h,
             wide(ui_text("Digite um endereço sem espaços.")).as_ptr(),
@@ -4321,13 +4226,12 @@ unsafe fn commit_address_exception(h: Hwnd) {
             return;
         }
     }
+    if count >= 128 { MessageBoxW(h, wide(ui_text("Limite de 128 padrões atingido.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
     let row = SendMessageW(list, 0x180, 0, wide(&entry).as_ptr() as isize);
     if row >= 0 {
         SendMessageW(list, 0x186, row as usize, 0);
         enable(parent, 1938, true);
-        if !save_address_exceptions(parent) {
-            MessageBoxW(parent, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
-        }
+
     }
     close_window(h);
 }
@@ -4344,9 +4248,7 @@ unsafe fn delete_selected_address_exception(h: Hwnd) {
         SendMessageW(list, 0x186, next as usize, 0);
     }
     enable(h, 1938, next >= 0);
-    if !save_address_exceptions(h) {
-        MessageBoxW(h, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
-    }
+
 }
 
 unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
@@ -5357,7 +5259,7 @@ unsafe fn open_options() {
     ctrl(
         h,
         "EDIT",
-        "3GP 7Z AAC ACE AIF APK ARJ ASF AVI BIN BZ2 EXE GZ GZIP IMG ISO LZH M4A M4V MKV MOV MP3 MP4 MPA MPE MPEG MPG MSI MSU OGG OGV PDF PLJ PPS PPT QT R0* R1* RA RAR RM RMVB SEA SIT SITX TAR TIF TIFF WAV WMA WMV Z ZIP",
+        "",
         5102,
         TABSTOP | 0x00800000 | 0x00200000 | 0x0004 | 0x0040,
         [28, 138, 460, 78],
@@ -5372,7 +5274,7 @@ unsafe fn open_options() {
     ctrl(
         h,
         "EDIT",
-        "*.update.microsoft.com download.windowsupdate.com *.download.windowsupdate.com siteseal.thawte.com ecom.cimetz.com *.voice2page.com",
+        "",
         5105,
         TABSTOP | 0x00800000 | 0x00200000 | 0x0004 | 0x0040,
         [28, 293, 460, 65],
@@ -5391,6 +5293,7 @@ unsafe fn open_options() {
         [28, 405, 460, 22],
     );
     button(h, ui_text("Editar lista..."), 5107, [28, 431, 166, 27]);
+    load_capture_type_controls(h);
     for id in [5101, 5102, 5103, 5104, 5105, 5106, 5107, 5108, 5109] {
         set_small_control_font(h, id, 10);
     }
@@ -7256,8 +7159,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         5584 | 5585 if h == (*APP).proxy_advanced_window => close_window(h),
-        5103 if h == (*APP).options => set_text(item(h, 5102), "3GP 7Z AAC ACE AIF APK ARJ ASF AVI BIN BZ2 EXE GZ GZIP IMG ISO LZH M4A M4V MKV MOV MP3 MP4 MPA MPE MPEG MPG MSI MSU OGG OGV PDF PLJ PPS PPT QT R0* R1* RA RAR RM RMVB SEA SIT SITX TAR TIF TIFF WAV WMA WMV Z ZIP"),
-        5106 if h == (*APP).options => set_text(item(h, 5105), "*.update.microsoft.com download.windowsupdate.com *.download.windowsupdate.com siteseal.thawte.com ecom.cimetz.com *.voice2page.com"),
+        5103 if h == (*APP).options => set_text(item(h, 5102), &crate::browser_rules::default_file_extensions().join(" ").to_ascii_uppercase()),
+        5106 if h == (*APP).options => set_text(item(h, 5105), &crate::browser_rules::default_excluded_hosts().join(" ")),
         5107 if h == (*APP).options => open_address_exceptions_dialog(),
         5207 if h == (*APP).options => {
             let selected = SendMessageW(item(h, 5203), 0x147, 0, 0);
@@ -7337,11 +7240,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 close_window(h);
             }
         }
-        1935 if h == (*APP).address_exceptions_window => {
-            if !save_address_exceptions(h) {
-                MessageBoxW(h, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
-            }
-        }
+        1945 if h == (*APP).address_exceptions_window => close_window(h),
         1936 if h == (*APP).address_exceptions_window && code == 1 => {
             enable(h, 1938, SendMessageW(item(h, 1936), 0x188, 0, 0) >= 0);
         }
@@ -7398,6 +7297,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         1856 | 1857 if h == (*APP).keyboard_window => close_window(h),
         535 if h == (*APP).options => {
+            if !save_capture_type_controls(h) { return; }
             if !save_download_limits(h) { return; }
             let user_agent = get_text(item(h, 5317));
             if user_agent.trim().is_empty() || user_agent.contains(['\r', '\n']) {
@@ -7518,15 +7418,13 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         536 if h == (*APP).options => close_window(h),
         313 if (*APP).auto_capture_windows.contains(&h) => {
-            if crate::browser_rules::read().suppress_cancel_warning {
-                close_window(h);
-            } else {
-                open_browser_cancel_warning(h);
-            }
+            cancel_auto_capture_confirmation(h);
         }
         313 | 413 | 510 => close_window(h),
         1825 if h == (*APP).cancel_warning => finish_browser_cancel_warning(true),
         1826 if h == (*APP).cancel_warning => finish_browser_cancel_warning(false),
+        1827 if h == (*APP).cancel_warning => open_cancel_warning_pattern(),
+        1828 if h == (*APP).cancel_warning => open_cancel_warning_domain(),
         1836 if h == (*APP).duplicate_window => finish_duplicate_dialog(true),
         1837 if h == (*APP).duplicate_window => finish_duplicate_dialog(false),
         414 => {
@@ -7885,6 +7783,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 return GetStockObject(0) as isize; // WHITE_BRUSH
             }
             let (bg, _, _, fg, _) = pal();
+            if h == (*APP).cancel_warning && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)) {
+                SetTextColor(w as Handle, if (*APP).dark { 0x00ffb366 } else { 0x00cc6600 });
+                SetBkColor(w as Handle, bg);
+                return (*APP).bg as isize;
+            }
             let file_types_edit =
                 h == (*APP).options && (l as Hwnd == item(h, 5102) || l as Hwnd == item(h, 5105));
             let is_edit = m == 0x133 || m == 0x134 || file_types_edit;
@@ -8038,7 +7941,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x10 => {
-            close_window(h);
+            if (*APP).auto_capture_windows.contains(&h) {
+                cancel_auto_capture_confirmation(h);
+            } else {
+                close_window(h);
+            }
             0
         }
         2 => {
@@ -8126,6 +8033,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).options {
                 (*APP).options = null_mut();
+                (*APP).capture_rules_baseline = None;
             }
             if h == (*APP).server_exception_window {
                 (*APP).server_exception_window = null_mut();
@@ -8199,6 +8107,7 @@ pub fn run() {
             auto_capture_windows: HashSet::new(),
             cancel_warning: null_mut(),
             cancel_warning_parent: null_mut(),
+            capture_rules_baseline: None,
             duplicate_window: null_mut(),
             duplicate_parent: null_mut(),
             duplicate_target: None,
@@ -8230,6 +8139,7 @@ pub fn run() {
             add_format_parent: null_mut(),
             exceptions_window: null_mut(),
             address_exceptions_window: null_mut(),
+            address_exceptions_baseline: None,
             add_address_exception_window: null_mut(),
             add_save_category_window: null_mut(),
             editing_standard_category: -1,
@@ -9672,6 +9582,7 @@ fn startup_argument(name: &str) -> Option<String> {
 
 include!("ui_file_actions.rs");
 include!("ui_browser_warning.rs");
+include!("ui_browser_rules.rs");
 include!("ui_duplicate.rs");
 include!("ui_delete.rs");
 include!("ui_settings.rs");

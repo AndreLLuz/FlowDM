@@ -20,20 +20,22 @@ async function loadCaptureRules(){
  const rules=response.rules;
  const old=await chrome.storage.local.get({captureRulesMigrated:false,excludedHosts:"",autoCapture:true,observeDownloads:true,observeMedia:true});
  if(!old.captureRulesMigrated){
+  const expected={...rules};
   Object.assign(rules,FluxCapture.mergeLegacyRules(rules,old));
-  const saved=await sendToHost({version:1,type:"saveCaptureRules",rules});
+  const saved=await sendToHost({version:1,type:"saveCaptureRules",expected,rules});
   if(!saved?.ok)throw new Error(saved?.error||"Migração das regras não foi salva");
+  rules=saved.rules||rules;
   await chrome.storage.local.set({captureRulesMigrated:true});
   await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
  }
  return rules;
 }
-async function saveCaptureRules(rules){
- const response=await sendToHost({version:1,type:"saveCaptureRules",rules});
+async function saveCaptureRules(rules,expected){
+ const response=await sendToHost({version:1,type:"saveCaptureRules",expected,rules});
  if(!response?.ok)throw new Error(response?.error||"Não foi possível salvar as regras");
  await chrome.storage.local.set({captureRulesMigrated:true});
  await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
- return rules;
+ return response.rules||rules;
 }
 async function sendUrl(url,filename,automatic=false){
  const cfg=await state();
@@ -240,7 +242,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   try{
    if(message.type==="hello")return await sendToHost({version:1,type:"hello"});
    if(message.type==="getCaptureRules")return {ok:true,rules:await loadCaptureRules()};
-   if(message.type==="saveCaptureRules")return {ok:true,rules:await saveCaptureRules(message.rules)};
+   if(message.type==="saveCaptureRules")return {ok:true,rules:await saveCaptureRules(message.rules,message.expected)};
    if(message.type==="download")return await sendUrl(message.url);
    if(message.type==="listCaptures"){
     const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
