@@ -42,6 +42,32 @@ const FluxCapture=(()=>{
   let decoded=last;try{decoded=decodeURIComponent(last)}catch{}
   return (decoded.match(/\.([a-z0-9]{1,8})$/i)||[])[1]?.toLowerCase()||"";
  }
+ function minimumSizeAllows(totalBytes,minimumMb){
+  if(totalBytes===undefined||totalBytes===null||totalBytes==="")return true;
+  const size=Number(totalBytes),minimum=Number(minimumMb||0)*1000000;
+  return !Number.isFinite(size)||size<0||size>=minimum;
+ }
+ function normalizeExtensionList(value){
+  const list=(Array.isArray(value)?value:String(value||"").split(/[\s,;]+/)).map(x=>String(x).trim().replace(/^\./,"").toLowerCase()).filter(Boolean);
+  return list.length<=128&&list.every(x=>/^[a-z0-9]{1,16}$/.test(x))?[...new Set(list)]:null;
+ }
+ function mergeLegacyRules(rules,legacy={}){
+  const result={...rules};
+  const hosts=String(legacy.excludedHosts||"").split(/[\s,;]+/).map(x=>x.trim().replace(/^\*\./,"").toLowerCase()).filter(Boolean);
+  result.excluded_hosts=[...new Set([...(rules.excluded_hosts||[]),...hosts])];
+  result.auto_capture=rules.auto_capture!==false&&legacy.autoCapture!==false;
+  result.capture_files=rules.capture_files!==false&&legacy.observeDownloads!==false;
+  result.capture_media=rules.capture_media!==false&&legacy.observeMedia!==false;
+  return result;
+ }
+ function excludedByRules(value,rules={}){
+  if(!safeUrl(value))return true;
+  const u=new URL(value),host=u.hostname.toLowerCase();
+  if((rules.excluded_hosts||[]).some(x=>host===x||host.endsWith("."+x)))return true;
+  if((rules.excluded_url_patterns||[]).some(x=>x.endsWith("*")?value.startsWith(x.slice(0,-1)):value===x))return true;
+  const ext=extension(value);
+  return !!ext&&(rules.excluded_extensions||[]).some(x=>x.toLowerCase()===ext);
+ }
  function safeCandidateUrl(value){
   if(!safeUrl(value))return false;
   try{
@@ -51,26 +77,31 @@ const FluxCapture=(()=>{
    return !u.search && !u.hash;
   }catch{return false}
  }
- function mediaKind(url,mime,filename){
+ function mediaKind(url,mime,filename,rules={}){
   if(!safeUrl(url))return null;
   const m=String(mime||"").split(";")[0].trim().toLowerCase(),ext=extension(url),nameExt=filenameExtension(filename);
+  const media=new Set(Array.isArray(rules.media_extensions)?rules.media_extensions:mediaExtensions);
   // HLS/DASH manifests and DRM are not direct files supported by the current HTTP engine.
   if(playlists.has(ext)||playlists.has(nameExt)||/mpegurl|dash\+xml|smoothstreaming/.test(m))return null;
-  if(mediaTypes.has(m)||mediaExtensions.has(ext)||mediaExtensions.has(nameExt))return "media";
+  if(mediaTypes.has(m)||media.has(ext)||media.has(nameExt))return "media";
   return null;
  }
- function downloadKind(item){
+ function downloadKind(item,rules={}){
   if(!item||!safeCandidateUrl(item.url))return null;
   if(item.byExtensionId||item.byExtensionName)return null;
   if(item.state==="complete"||item.state==="interrupted")return null;
   const m=String(item.mime||"").split(";")[0].toLowerCase().trim(),ext=extension(item.url),nameExt=filenameExtension(item.filename);
+  const media=new Set(Array.isArray(rules.media_extensions)?rules.media_extensions:mediaExtensions);
+  const files=new Set(Array.isArray(rules.file_extensions)?rules.file_extensions:downloadsExtensions);
   if(playlists.has(ext)||playlists.has(nameExt)||/mpegurl|dash\+xml|smoothstreaming/.test(m))return null;
   // URLs sem extensao (ou com extensao neutra, ex. /download.php) usam o nome
   // sugerido pelo Content-Disposition/tentativa do navegador em item.filename.
-  if(mediaTypes.has(m)||mediaExtensions.has(ext)||mediaExtensions.has(nameExt))return "media";
-  if(downloadsExtensions.has(ext)||downloadsExtensions.has(nameExt)||mimeDownload.has(m))return "file";
+  if(media.has(ext)||media.has(nameExt))return "media";
+  if(files.has(ext)||files.has(nameExt))return "file";
+  if(!ext&&!nameExt&&mediaTypes.has(m))return "media";
+  if(!ext&&!nameExt&&mimeDownload.has(m))return "file";
   return null;
  }
- return Object.freeze({defaults,hostname,blocked,safeUrl,safeCandidateUrl,usableDownloadName,mediaKind,downloadKind});
+ return Object.freeze({defaults,hostname,blocked,excludedByRules,minimumSizeAllows,normalizeExtensionList,mergeLegacyRules,safeUrl,safeCandidateUrl,usableDownloadName,mediaKind,downloadKind});
 })();
 if(typeof module!=="undefined")module.exports=FluxCapture;

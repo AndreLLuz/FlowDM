@@ -14,18 +14,41 @@ function sendToHost(message){return new Promise((resolve,reject)=>{
   if(error)reject(new Error(error.message));else resolve(response||{ok:false,error:"Host sem resposta"});
  });
 })}
+async function loadCaptureRules(){
+ const response=await sendToHost({version:1,type:"getCaptureRules"});
+ if(!response?.ok||!response.rules)throw new Error(response?.error||"Regras indisponíveis");
+ const rules=response.rules;
+ const old=await chrome.storage.local.get({captureRulesMigrated:false,excludedHosts:"",autoCapture:true,observeDownloads:true,observeMedia:true});
+ if(!old.captureRulesMigrated){
+  Object.assign(rules,FluxCapture.mergeLegacyRules(rules,old));
+  const saved=await sendToHost({version:1,type:"saveCaptureRules",rules});
+  if(!saved?.ok)throw new Error(saved?.error||"Migração das regras não foi salva");
+  await chrome.storage.local.set({captureRulesMigrated:true});
+  await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
+ }
+ return rules;
+}
+async function saveCaptureRules(rules){
+ const response=await sendToHost({version:1,type:"saveCaptureRules",rules});
+ if(!response?.ok)throw new Error(response?.error||"Não foi possível salvar as regras");
+ await chrome.storage.local.set({captureRulesMigrated:true});
+ await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
+ return rules;
+}
 async function sendUrl(url,filename,automatic=false){
  const cfg=await state();
  if(!cfg.enabled)return {ok:false,error:"Integração desativada"};
- if(!FluxCapture.safeUrl(url)||FluxCapture.blocked(FluxCapture.hostname(url),cfg.excludedHosts))return {ok:false,error:"URL inválida ou domínio excluído"};
+ if(!FluxCapture.safeUrl(url))return {ok:false,error:"URL inválida"};
  const name=FluxCapture.usableDownloadName(filename);
  return sendToHost({version:1,type:"download",url,...(name?{filename:name}:{}),...(automatic?{automatic:true}:{})});
 }
 let recordQueue=Promise.resolve();
 async function recordCandidate(candidate){
- const cfg=await state();
- if(!cfg.enabled||!FluxCapture.safeCandidateUrl(candidate.url)||FluxCapture.blocked(FluxCapture.hostname(candidate.url),cfg.excludedHosts))return false;
- if(candidate.source==="download"&&((candidate.kind==="media"&&!cfg.observeMedia)||(candidate.kind==="file"&&!cfg.observeDownloads)))return false;
+ const cfg=await state();let rules;
+ try{rules=await loadCaptureRules()}catch(_){return false}
+ if(!cfg.enabled||!FluxCapture.safeCandidateUrl(candidate.url)||FluxCapture.excludedByRules(candidate.url,rules))return false;
+ if(candidate.source==="download"&&(!rules.auto_capture||(candidate.kind==="media"&&!rules.capture_media)||(candidate.kind==="file"&&!rules.capture_files)))return false;
+ if(!FluxCapture.minimumSizeAllows(candidate.totalBytes,rules.minimum_size_mb))return false;
  const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
  const kept=(Array.isArray(entries)?entries:[]).filter(x=>x.url!==candidate.url);
  kept.unshift({url:candidate.url,kind:candidate.kind,source:candidate.source,seen:Date.now()});
@@ -85,15 +108,20 @@ async function reportResumeFailure(error){
  }catch(_){}
 }
 function pruneIds(set){if(set.size>200)for(const id of set){if(set.size<=100)break;set.delete(id)}}
-function automaticKind(item){
+function automaticKind(item,rules){
  if(!item||!FluxCapture.safeUrl(item.url))return null;
  const clean=new URL(item.url);clean.search="";clean.hash="";
- return FluxCapture.downloadKind({...item,url:clean.href});
+ return FluxCapture.downloadKind({...item,url:clean.href},rules);
 }
 async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
- const cfg=await state(),kind=automaticKind(item);
- if(!cfg.enabled||!cfg.autoCapture||!kind||FluxCapture.blocked(FluxCapture.hostname(item.url),cfg.excludedHosts))return false;
- if((kind==="media"&&!cfg.observeMedia)||(kind==="file"&&!cfg.observeDownloads))return false;
+ const cfg=await state();let rules;
+ if(!cfg.enabled)return false;
+ try{rules=await loadCaptureRules()}catch(_){return false}
+ const kind=automaticKind(item,rules);
+ if(!kind)return false
+ if(!rules.auto_capture||FluxCapture.excludedByRules(item.url,rules))return false;
+ if((kind==="media"&&!rules.capture_media)||(kind==="file"&&!rules.capture_files))return false;
+ if(!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))return false;
  if(!Number.isInteger(item.id)||inFlight.has(item.id)||automaticIds.has(item.id)||attemptedIds.has(item.id))return false;
  inFlight.add(item.id);
  let paused=false,handedOff=false,hostAttempted=false;
@@ -109,11 +137,11 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
   }
   const latest=current[0];
   const finalUrl=latest.finalUrl||item.finalUrl||item.url;
-  if(!FluxCapture.safeUrl(finalUrl)||FluxCapture.blocked(FluxCapture.hostname(finalUrl),cfg.excludedHosts))return false;
+  if(!FluxCapture.safeUrl(finalUrl)||FluxCapture.excludedByRules(finalUrl,rules))return false;
   if(new URL(item.url).protocol==="https:"&&new URL(finalUrl).protocol==="http:")return false;
   const filename=FluxCapture.usableDownloadName(latest.filename)||FluxCapture.usableDownloadName(item.filename);
   hostAttempted=true; attemptedIds.add(item.id); pruneIds(attemptedIds); const response=await sendUrl(finalUrl,filename,true);
-  if(response.excluded){automaticIds.add(item.id);pruneIds(automaticIds);return true;}
+  if(response.excluded)return false;
   if(!response.ok)throw Error(response.error||"FlowDM não aceitou o download");
   // Chromium's suggest() sends determineFilename internally without a callback.
   // Complete the filename decision while the browser download is still paused
@@ -136,7 +164,8 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
  }
 }
 async function observeItem(item){
- const kind=FluxCapture.downloadKind(item);if(kind)await record({url:item.url,kind,source:"download"});
+ let rules;try{rules=await loadCaptureRules()}catch(_){return}
+ const kind=FluxCapture.downloadKind(item,rules);if(kind)await record({url:item.url,kind,source:"download",totalBytes:item.totalBytes});
 }
 if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilename.addListener){
  // A captura automatica roda na definicao do nome, sem concorrer com o dialogo
@@ -206,10 +235,12 @@ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes
 refreshAction().catch(()=>{});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||!message||typeof message!=="object")return false;
- if(!["hello","download","capture","listCaptures","clearCaptures"].includes(message.type))return false;
+ if(!["hello","download","capture","listCaptures","clearCaptures","getCaptureRules","saveCaptureRules"].includes(message.type))return false;
  (async()=>{
   try{
    if(message.type==="hello")return await sendToHost({version:1,type:"hello"});
+   if(message.type==="getCaptureRules")return {ok:true,rules:await loadCaptureRules()};
+   if(message.type==="saveCaptureRules")return {ok:true,rules:await saveCaptureRules(message.rules)};
    if(message.type==="download")return await sendUrl(message.url);
    if(message.type==="listCaptures"){
     const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
@@ -220,7 +251,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    }
    if(message.type==="capture"){
     // Candidates are submitted explicitly by the extension popup, never by arbitrary webpages.
-    const kind=FluxCapture.mediaKind(message.url,message.mime);
+    const rules=await loadCaptureRules();
+    const kind=FluxCapture.mediaKind(message.url,message.mime,undefined,rules);
     if(!kind)return {ok:false,error:"Não é uma URL de mídia direta suportada"};
     const accepted=await record({url:message.url,kind,source:"page"});
     return {ok:accepted,error:accepted?undefined:"Detecção de mídia desativada ou domínio excluído"};

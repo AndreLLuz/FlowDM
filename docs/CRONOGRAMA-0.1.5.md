@@ -9,7 +9,7 @@
 | 03 | Validar no Brave a captura de download com confirmação no FlowDM e o retorno do controle ao navegador em caso de falha | 🟢 Concluído |
 | 04 | Validar o mesmo fluxo de captura e confirmação no Chrome | 🟢 Concluído |
 | 05 | Validar o mesmo fluxo de captura e confirmação no Edge | 🟢 Concluído |
-| 06 | Revisar as regras de captura automática, incluindo tamanhos mínimos, extensões de arquivo, exceções por site e opção de desligar | 🔴 Pendente |
+| 06 | Revisar as regras de captura automática, incluindo tamanhos mínimos, extensões de arquivo, exceções por site e opção de desligar | 🟢 Concluído |
 | 07 | Revisar a janela de confirmação, o cancelamento devolvendo o download ao navegador e o comportamento quando o FlowDM está fechado | 🔴 Pendente |
 | 08 | Revisar a preparação opcional por navegador no instalador, o carregamento e a atualização da extensão e as instruções na ajuda | 🔴 Pendente |
 | 09 | Revisar segurança e privacidade da integração, incluindo origens aceitas e validação das mensagens entre extensão e programa | 🔴 Pendente |

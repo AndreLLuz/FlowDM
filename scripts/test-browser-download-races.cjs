@@ -15,10 +15,14 @@ function fixture(options={}){
    id:"race-test",
    get lastError(){if(runtimeError)errorRead=true;return runtimeError},
    onInstalled:{addListener:()=>{}},onStartup:{addListener:()=>{}},onMessage:{addListener:()=>{}},
-   sendNativeMessage(_host,_message,callback){calls.push(["sendNativeMessage"]);callback(options.reply||{ok:true})}
+   sendNativeMessage(_host,message,callback){calls.push(["sendNativeMessage",message.type]);
+    if(message.type==="getCaptureRules")return callback({ok:true,rules:{auto_capture:options.rules?.auto_capture!==false,capture_files:true,capture_media:true,minimum_size_mb:0,excluded_hosts:[],excluded_url_patterns:[],excluded_extensions:[],file_extensions:["pdf"],media_extensions:["mp4"]}});
+    if(message.type==="saveCaptureRules")return callback({ok:true});
+    callback(options.reply||{ok:true})
+   }
   },
   storage:{
-   local:{get:async defaults=>({...defaults,...prefs}),set:async values=>Object.assign(prefs,values)},
+   local:{get:async defaults=>({...defaults,...prefs,captureRulesMigrated:true}),set:async values=>Object.assign(prefs,values),remove:async keys=>keys.forEach(key=>prefs[key]=undefined)},
    session:{set:async values=>Object.assign(session,values)},
    onChanged:{addListener:()=>{}}
   },
@@ -73,13 +77,13 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert.equal(suggestions,1);
  assert.deepEqual(f.unchecked,[],"internal determineFilename must run before browser cancellation");
  assert.deepEqual(f.calls.filter(x=>["pause","sendNativeMessage","determineFilename","cancel","resume"].includes(x[0])).map(x=>x[0]),
-  ["pause","sendNativeMessage","determineFilename","cancel"]);
+  ["sendNativeMessage","pause","sendNativeMessage","determineFilename","cancel"]);
  assert.equal(f.current.state,"interrupted");
  assert.equal(f.session.lastResult.ok,true);
 
  f=fixture({pauseError:stateRace});
  assert.equal(await f.context.automaticDownload(item),false);
- assert.equal(f.calls.filter(x=>x[0]==="sendNativeMessage").length,0);
+ assert.equal(f.calls.some(x=>x[0]==="sendNativeMessage"&&x[1]==="download"),false);
  assert.deepEqual(f.unchecked,[],"expected pause race must consume runtime.lastError");
 
  f=fixture({cancelError:stateRace});
@@ -145,5 +149,11 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert.equal(f.session.lastResult.error,"Usuário cancelou a confirmação");
  assert.deepEqual(f.unchecked,[],"resume race after user cancellation must not leave lastError unchecked");
 
- console.log("DOWNLOAD_STATE_RACES=PASS: onDeterminingFilename cancel/resume races are silent; real pause/cancel/resume failures remain visible; unchecked lastError=0");
+ f=fixture({rules:{auto_capture:false}});
+ assert.equal(await f.context.automaticDownload(item),false,"automatic capture can be disabled without disabling integration");
+ assert.equal(f.calls.some(x=>x[0]==="pause"),false);
+ assert.equal((await f.context.sendUrl(item.url,item.filename,false)).ok,true,"manual URL sending remains available when automatic capture is off");
+ assert(f.calls.some(x=>x[0]==="sendNativeMessage"&&x[1]==="download"));
+
+ console.log("DOWNLOAD_STATE_RACES=PASS: onDeterminingFilename cancel/resume races are silent; real pause/cancel/resume failures remain visible; automatic capture toggle leaves manual send available; unchecked lastError=0");
 })().catch(error=>{console.error(error);process.exitCode=1});
