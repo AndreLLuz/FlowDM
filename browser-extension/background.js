@@ -50,19 +50,47 @@ chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
 });
 
 const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set(),retryableIds=new Set(),attemptedIds=new Set();
-function pauseDownload(id){return new Promise(resolve=>{
- // The download may finish between onCreated/onDeterminingFilename and pause().
- // Read lastError inside the callback so Chromium does not report an unchecked
- // runtime.lastError on the extensions page.
- chrome.downloads.pause(id,()=>resolve(!chrome.runtime.lastError));
+function expectedDownloadStateRace(error){
+ const message=String(typeof error==="string"?error:error?.message||"").trim();
+ return /^Download must be in progress\.?$/i.test(message);
+}
+function downloadAction(method,id){return new Promise((resolve,reject)=>{
+ let settled=false;
+ const succeed=value=>{if(settled)return;settled=true;resolve(value)};
+ const fail=error=>{
+  if(settled)return;settled=true;
+  if(expectedDownloadStateRace(error)){resolve(false);return}
+  reject(error instanceof Error?error:new Error(error?.message||("chrome.downloads."+method+" failed")));
+ };
+ const callback=()=>{
+  const error=chrome.runtime.lastError;
+  if(settled)return;
+  if(!error){succeed(true);return}
+  fail(error);
+ };
+ try{
+  const result=chrome.downloads[method](id,callback);
+  // Chromium uses either callbacks or Promises. Observe any returned thenable
+  // defensively, while still reading lastError whenever the callback runs.
+  if(result&&typeof result.then==="function")result.then(()=>succeed(true),fail);
+ }catch(error){fail(error)}
 })}
+function pauseDownload(id){return downloadAction("pause",id)}
+async function reportResumeFailure(error){
+ const message="Falha ao devolver o download ao navegador: "+String(error?.message||error);
+ try{await chrome.storage.session.set({lastResult:{ok:false,error:message}})}catch(_){}
+ try{
+  await chrome.action.setBadgeText({text:"!"});
+  await chrome.action.setTitle({title:"FlowDM: não foi possível devolver o download ao navegador. Confira o diagnóstico da extensão."});
+ }catch(_){}
+}
 function pruneIds(set){if(set.size>200)for(const id of set){if(set.size<=100)break;set.delete(id)}}
 function automaticKind(item){
  if(!item||!FluxCapture.safeUrl(item.url))return null;
  const clean=new URL(item.url);clean.search="";clean.hash="";
  return FluxCapture.downloadKind({...item,url:clean.href});
 }
-async function automaticDownload(item,allowEarlyRetry=false){
+async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
  const cfg=await state(),kind=automaticKind(item);
  if(!cfg.enabled||!cfg.autoCapture||!kind||FluxCapture.blocked(FluxCapture.hostname(item.url),cfg.excludedHosts))return false;
  if((kind==="media"&&!cfg.observeMedia)||(kind==="file"&&!cfg.observeDownloads))return false;
@@ -87,7 +115,11 @@ async function automaticDownload(item,allowEarlyRetry=false){
   hostAttempted=true; attemptedIds.add(item.id); pruneIds(attemptedIds); const response=await sendUrl(finalUrl,filename,true);
   if(response.excluded){automaticIds.add(item.id);pruneIds(automaticIds);return true;}
   if(!response.ok)throw Error(response.error||"FlowDM não aceitou o download");
-  await chrome.downloads.cancel(item.id);handedOff=true;
+  // Chromium's suggest() sends determineFilename internally without a callback.
+  // Complete the filename decision while the browser download is still paused
+  // and in progress, before cancel changes it to an interrupted state.
+  if(finishFilename)finishFilename();
+  await downloadAction("cancel",item.id);handedOff=true;
   automaticIds.add(item.id);pruneIds(automaticIds);
   await chrome.storage.session.set({lastResult:{ok:true,status:"Download enviado ao FlowDM"}});
   await refreshAction();
@@ -99,7 +131,7 @@ async function automaticDownload(item,allowEarlyRetry=false){
   await chrome.action.setTitle({title:"FlowDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
   return false;
  }finally{
-  if(paused&&!handedOff){try{await chrome.downloads.resume(item.id)}catch(_){}}
+  if(paused&&!handedOff){try{await downloadAction("resume",item.id)}catch(error){await reportResumeFailure(error)}}
   inFlight.delete(item.id);
  }
 }
@@ -118,7 +150,7 @@ if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilenam
   (async()=>{
    try{
     let handedOff=false;
-    try{handedOff=await automaticDownload(item,true)}catch(_){handedOff=false}
+    try{handedOff=await automaticDownload(item,true,finish)}catch(_){handedOff=false}
     if(!handedOff&&!automaticIds.has(item.id))await observeItem(item);
    }catch(_){}finally{
     finish();

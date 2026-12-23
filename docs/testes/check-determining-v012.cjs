@@ -15,22 +15,22 @@ assert.equal(policy.downloadKind({url:"https://site.test/arquivo.pdf",filename:"
 assert.equal(policy.mediaKind("https://site.test/get-file","", "clip.mp4"),"media");
 assert.equal(policy.mediaKind("https://site.test/get-file","", "clip.bin"),null);
 
-let prefs={},createdListener,determiningListener,native=[],paused=[],resumed=[],cancelled=[],reply={ok:true},current=true,pauseError=false;
+let prefs={},session={},createdListener,determiningListener,native=[],paused=[],resumed=[],cancelled=[],reply={ok:true},current=true,pauseError=false;
 const chrome={
  runtime:{id:"test",lastError:null,onInstalled:{addListener:f=>{}},onStartup:{addListener:f=>{}},onMessage:{addListener:f=>{}},openOptionsPage:async()=>{},sendNativeMessage:(host,payload,cb)=>{native.push(payload);setTimeout(()=>cb(reply),5)}},
  action:{onClicked:{addListener:f=>{}},setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
- storage:{local:{get:async d=>({...d,...prefs}),set:async o=>Object.assign(prefs,o)},session:{set:async()=>{}},onChanged:{addListener:()=>{}}},
+ storage:{local:{get:async d=>({...d,...prefs}),set:async o=>Object.assign(prefs,o)},session:{set:async o=>Object.assign(session,o)},onChanged:{addListener:()=>{}}},
  contextMenus:{removeAll:cb=>cb(),create:()=>{},onClicked:{addListener:()=>{}}},
  downloads:{
   onCreated:{addListener:f=>{createdListener=f}},
   onDeterminingFilename:{addListener:f=>{determiningListener=f}},
-  pause:async id=>{if(pauseError)throw Error("already complete");paused.push(id)},
+  pause:(id,callback)=>{if(pauseError){chrome.runtime.lastError={message:"Download must be in progress"};callback();chrome.runtime.lastError=null;return}paused.push(id);callback()},
   search:async()=>current?[{state:"in_progress",paused:true}]:[],
-  cancel:async id=>cancelled.push(id),
-  resume:async id=>resumed.push(id)
+  cancel:(id,callback)=>{cancelled.push(id);callback()},
+  resume:(id,callback)=>{resumed.push(id);callback()}
  }
 };
-const ctx=vm.createContext({chrome,URL,Promise,Set,Number,Error,console,setTimeout,clearTimeout});
+const ctx=vm.createContext({chrome,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
 ctx.importScripts=f=>vm.runInContext(fs.readFileSync(path.join(dir,f),"utf8"),ctx);
 vm.runInContext(fs.readFileSync(path.join(dir,"background.js"),"utf8"),ctx);
 const wait=t=>new Promise(r=>setTimeout(r,t));
@@ -99,7 +99,7 @@ const base={state:"in_progress",mime:"application/octet-stream"};
 
  // Preserve the filename across a redirect to an opaque asset URL.
  const named={...base,id:21,url:"https://test.example/7z2606-x64.exe",finalUrl:"https://assets.example/opaque-id?signature=x",filename:"C:\\Downloads\\7z2606-x64.exe"};
- const sn=suggestSpy();determiningListener(named,sn);await wait(80);
+ const sn=suggestSpy();determiningListener(named,sn);await wait(300);
  assert.equal(native.at(-1).filename,"7z2606-x64.exe");
  assert.equal(native.at(-1).url,named.finalUrl);assert.equal(sn.count,1);
 
@@ -108,9 +108,9 @@ const base={state:"in_progress",mime:"application/octet-stream"};
  const legacyChrome={
   ...chrome,
   runtime:{...chrome.runtime,sendNativeMessage:(h,p,cb)=>{legacyNative++;cb({ok:true})}},
-  downloads:{onCreated:{addListener:f=>{legacyCreated=f}},pause:async()=>{},search:async()=>[{state:"in_progress",paused:true}],cancel:async()=>{},resume:async()=>{}}
+  downloads:{onCreated:{addListener:f=>{legacyCreated=f}},pause:(_id,callback)=>callback(),search:async()=>[{state:"in_progress",paused:true}],cancel:(_id,callback)=>callback(),resume:(_id,callback)=>callback()}
  };
- const legacy=vm.createContext({chrome:legacyChrome,URL,Promise,Set,Number,Error,console,setTimeout,clearTimeout});
+ const legacy=vm.createContext({chrome:legacyChrome,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
  legacy.importScripts=f=>vm.runInContext(fs.readFileSync(path.join(dir,f),"utf8"),legacy);
  vm.runInContext(fs.readFileSync(path.join(dir,"background.js"),"utf8"),legacy);
  await legacyCreated({...base,id:10,url:"https://test.example/legado.pdf"});
