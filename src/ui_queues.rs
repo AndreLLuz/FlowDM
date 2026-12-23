@@ -78,6 +78,11 @@ unsafe fn queue_load() {
             }
         }
     }
+    let startup_resumed = if (*APP).queue_blocked {
+        false
+    } else {
+        plan.prepare_startup(&mut (*APP).downloads)
+    };
     let reconciled = if (*APP).queue_blocked {
         false
     } else {
@@ -86,6 +91,9 @@ unsafe fn queue_load() {
     (*APP).remembered_paths = plan.category_dirs.clone();
     (*APP).queue_plan = plan;
     (*APP).queue_dirty = reconciled || upgraded_paths;
+    if startup_resumed {
+        (*APP).persistence_dirty = true;
+    }
 }
 unsafe fn queue_save() -> std::io::Result<()> {
     if (*APP).queue_blocked {
@@ -110,21 +118,8 @@ unsafe fn queue_running(queue_id: u64) -> usize {
         })
         .count()
 }
-unsafe fn queue_running_total() -> usize {
-    (*APP)
-        .downloads
-        .iter()
-        .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping))
-        .count()
-}
 unsafe fn queue_slot_available(download_id: u64) -> bool {
-    let id = (*APP).queue_plan.queue_for(download_id);
-    if id == 0 { return queue_running_total() < (*APP).queue_plan.global_concurrency as usize; }
-    let Some(queue) = (*APP).queue_plan.get(id) else {
-        return false;
-    };
-    queue_running_total() < (*APP).queue_plan.global_concurrency as usize
-        && queue_running(id) < queue.concurrency as usize
+    (*APP).queue_plan.slot_available(download_id, &(*APP).downloads)
 }
 unsafe fn queue_start(queue_id: u64) {
     if (*APP).closing {
@@ -178,17 +173,8 @@ unsafe fn queue_dispatch() {
     if (*APP).closing || (*APP).queue_blocked {
         return;
     }
-    let jobs: Vec<_> = (*APP)
-        .queue_plan
-        .queues
-        .iter()
-        .filter(|q| q.active)
-        .flat_map(|q| q.order.iter().copied())
-        .collect();
+    let jobs = (*APP).queue_plan.dispatch_candidates(&(*APP).downloads);
     for id in jobs {
-        if !queue_slot_available(id) {
-            continue;
-        }
         let Some(idx) = (*APP)
             .downloads
             .iter()
@@ -486,8 +472,8 @@ unsafe fn queue_ui_apply() -> bool {
     }
     if (*APP).scheduler_page == 2 { return save_download_limits(h); }
     let name = get_text(item(h, 602)).trim().to_string();
-    let concurrency = get_text(item(h, 603)).trim().parse::<u8>().ok();
-    let global = get_text(item(h, 622)).trim().parse::<u8>().ok();
+    let concurrency = queues::parse_limit(&get_text(item(h, 603)));
+    let global = queues::parse_limit(&get_text(item(h, 622)));
     let start = if check(h, 611) {
         queues::parse_time(&get_text(item(h, 612)))
     } else {

@@ -1,6 +1,6 @@
 //! Versioned, local-only queue settings. No network or Windows side effects.
 use crate::model::Download;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -86,6 +86,77 @@ impl QueuePlan {
     }
     pub fn get_mut(&mut self, id: u64) -> Option<&mut Queue> {
         self.queues.iter_mut().find(|q| q.id == id)
+    }
+    /// Returns the next tasks that may start, in saved queue and task order.
+    /// Running and stopping HTTP tasks both hold a slot.
+    pub fn dispatch_candidates(&self, downloads: &[Download]) -> Vec<u64> {
+        use crate::model::Status;
+
+        let is_http = |d: &&Download| d.real && !crate::torrent::is_torrent_source(&d.url);
+        let mut global = downloads
+            .iter()
+            .filter(is_http)
+            .filter(|d| matches!(d.status, Status::Running | Status::Stopping))
+            .count();
+        let mut per_queue: HashMap<u64, usize> = HashMap::new();
+        for d in downloads.iter().filter(is_http).filter(|d| matches!(d.status, Status::Running | Status::Stopping)) {
+            *per_queue.entry(self.queue_for(d.id)).or_default() += 1;
+        }
+        let mut selected = HashSet::new();
+        let mut candidates = Vec::new();
+        for queue in self.queues.iter().filter(|q| q.active) {
+            let mut queue_count = per_queue.get(&queue.id).copied().unwrap_or(0);
+            for id in &queue.order {
+                if global >= self.global_concurrency as usize || queue_count >= queue.concurrency as usize {
+                    break;
+                }
+                let Some(download) = downloads.iter().find(|d| d.id == *id) else { continue };
+                if !download.real || crate::torrent::is_torrent_source(&download.url)
+                    || download.status != Status::Queued || !selected.insert(*id)
+                {
+                    continue;
+                }
+                candidates.push(*id);
+                global += 1;
+                queue_count += 1;
+            }
+            per_queue.insert(queue.id, queue_count);
+        }
+        candidates
+    }
+    pub fn slot_available(&self, download_id: u64, downloads: &[Download]) -> bool {
+        use crate::model::Status;
+        let running: Vec<_> = downloads.iter().filter(|d| {
+            d.real && !crate::torrent::is_torrent_source(&d.url)
+                && matches!(d.status, Status::Running | Status::Stopping)
+        }).collect();
+        if running.len() >= self.global_concurrency as usize {
+            return false;
+        }
+        let queue_id = self.queue_for(download_id);
+        if queue_id == 0 {
+            return true;
+        }
+        let Some(queue) = self.get(queue_id) else { return false };
+        running.iter().filter(|d| self.queue_for(d.id) == queue_id).count()
+            < queue.concurrency as usize
+    }
+    /// Applies the approved opt-in startup behavior to recoverable paused tasks.
+    pub fn prepare_startup(&self, downloads: &mut [Download]) -> bool {
+        use crate::model::Status;
+
+        let start_queues: HashSet<u64> = self.queues.iter()
+            .filter(|q| q.start_on_launch)
+            .map(|q| q.id)
+            .collect();
+        let mut changed = false;
+        for d in downloads {
+            if d.status == Status::Paused && start_queues.contains(&self.queue_for(d.id)) {
+                d.status = Status::Queued;
+                changed = true;
+            }
+        }
+        changed
     }
     pub fn queue_for(&self, download_id: u64) -> u64 {
         if self.detached.contains(&download_id) { return 0; }
@@ -232,6 +303,9 @@ impl QueuePlan {
         }
         Ok(())
     }
+}
+pub fn parse_limit(value: &str) -> Option<u8> {
+    value.trim().parse::<u8>().ok().filter(|n| (1..=16).contains(n))
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -502,6 +576,127 @@ mod tests {
     }
     fn example() -> QueuePlan {
         QueuePlan::new(&std::env::temp_dir())
+    }
+    fn http_download(id: u64, status: crate::model::Status) -> Download {
+        let mut d = Download::demo();
+        d.id = id;
+        d.real = true;
+        d.status = status;
+        d.url = format!("http://127.0.0.1/{id}");
+        d
+    }
+    #[test]
+    fn dispatch_obeys_queue_limit_order_and_promotes_first_pending() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 3;
+        p.get_mut(1).unwrap().concurrency = 2;
+        p.get_mut(1).unwrap().active = true;
+        for id in 1..=5 { p.assign(id, 1); }
+        let mut downloads: Vec<_> = (1..=5).map(|id| http_download(id, Status::Queued)).collect();
+        assert_eq!(p.dispatch_candidates(&downloads), [1, 2]);
+        downloads[0].status = Status::Running;
+        downloads[1].status = Status::Running;
+        assert!(p.dispatch_candidates(&downloads).is_empty());
+        downloads[0].status = Status::Complete;
+        assert_eq!(p.dispatch_candidates(&downloads), [3]);
+    }
+    #[test]
+    fn dispatch_respects_global_limit_and_saved_queue_priority() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 3;
+        p.get_mut(1).unwrap().concurrency = 2;
+        p.get_mut(2).unwrap().concurrency = 2;
+        p.get_mut(1).unwrap().active = true;
+        p.get_mut(2).unwrap().active = true;
+        for id in [1, 2] { p.assign(id, 1); }
+        for id in [3, 4] { p.assign(id, 2); }
+        let downloads: Vec<_> = (1..=4).map(|id| http_download(id, Status::Queued)).collect();
+        assert_eq!(p.dispatch_candidates(&downloads), [1, 2, 3]);
+    }
+    #[test]
+    fn manual_and_detached_starts_obey_global_slots_and_nonactive_states_release_them() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        p.detach(2);
+        let mut downloads = vec![http_download(1, Status::Running), http_download(2, Status::Queued)];
+        assert!(!p.slot_available(2, &downloads));
+        for status in [Status::Paused, Status::Cancelled, Status::Complete, Status::Error, Status::Queued] {
+            downloads[0].status = status;
+            assert!(p.slot_available(2, &downloads), "{status:?} must release the slot");
+        }
+        downloads[0].status = Status::Stopping;
+        assert!(!p.slot_available(2, &downloads));
+        assert!(!p.slot_available(1, &[http_download(1, Status::Running)]));
+    }
+    #[test]
+    fn stopping_and_retry_hold_slots_but_error_releases_and_is_not_restarted() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.get_mut(1).unwrap().concurrency = 1;
+        p.get_mut(1).unwrap().active = true;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        let mut downloads = vec![http_download(1, Status::Stopping), http_download(2, Status::Queued)];
+        assert!(p.dispatch_candidates(&downloads).is_empty());
+        downloads[0].status = Status::Running; // Retentativa mantém a tarefa ativa.
+        assert!(p.dispatch_candidates(&downloads).is_empty());
+        downloads[0].status = Status::Error;
+        assert_eq!(p.dispatch_candidates(&downloads), [2]);
+        assert_eq!(downloads[0].status, Status::Error);
+    }
+    #[test]
+    fn startup_resumes_recoverable_paused_tasks_only_for_opted_in_queues() {
+        use crate::model::Status;
+        let mut p = example();
+        p.get_mut(1).unwrap().start_on_launch = true;
+        p.get_mut(1).unwrap().concurrency = 1;
+        p.get_mut(2).unwrap().start_on_launch = false;
+        p.assign(10, 1);
+        p.assign(11, 2);
+        let mut downloads = vec![http_download(10, Status::Paused), http_download(11, Status::Paused), http_download(12, Status::Queued)];
+        p.assign(12, 1);
+        assert!(p.prepare_startup(&mut downloads));
+        assert_eq!(downloads[0].status, Status::Queued);
+        assert_eq!(downloads[1].status, Status::Paused);
+        assert_eq!(downloads[2].status, Status::Queued);
+        p.get_mut(1).unwrap().active = true;
+        assert_eq!(p.dispatch_candidates(&downloads), [10]);
+    }
+    #[test]
+    fn startup_persists_queue_order_limits_and_opt_in() {
+        let mut p = example();
+        p.global_concurrency = 4;
+        p.get_mut(1).unwrap().concurrency = 3;
+        p.get_mut(1).unwrap().start_on_launch = true;
+        p.assign(21, 1);
+        p.assign(22, 1);
+        assert!(p.reorder(1, 22, true));
+        let restored = deserialize(&serialize(&p).unwrap()).unwrap();
+        assert_eq!(restored.global_concurrency, 4);
+        assert_eq!(restored.get(1).unwrap().concurrency, 3);
+        assert_eq!(restored.get(1).unwrap().order, [22, 21]);
+        assert!(restored.get(1).unwrap().start_on_launch);
+        assert!(!restored.get(1).unwrap().active);
+        assert!(!restored.get(2).unwrap().start_on_launch);
+    }
+    #[test]
+    fn limit_input_accepts_only_one_through_sixteen_without_changing_saved_value() {
+        assert_eq!(parse_limit("0"), None);
+        assert_eq!(parse_limit("1"), Some(1));
+        assert_eq!(parse_limit("16"), Some(16));
+        assert_eq!(parse_limit("17"), None);
+        assert_eq!(parse_limit(""), None);
+        assert_eq!(parse_limit("abc"), None);
+        let mut p = example();
+        let saved = p.global_concurrency;
+        if let Some(limit) = parse_limit("17") { p.global_concurrency = limit; }
+        assert_eq!(p.global_concurrency, saved);
     }
     #[test]
     fn default_category_directories_are_under_downloads() {

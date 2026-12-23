@@ -12,7 +12,8 @@
 | 06 | Tratar respostas do servidor que mudam ou invalidam uma retomada | ✅ Concluído |
 | 07 | Revisar a estabilidade diante de interrupções de rede e falhas durante a transferência | ✅ Concluído |
 | 08 | Conferir se velocidade, progresso e tempo restante refletem corretamente o estado do download | ✅ Concluído |
-| 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | 🔴 Pendente |
+| 09 | Revisar a interação do motor com filas e limites de downloads simultâneos | ✅ Concluído |
+| 09B | Implementar e testar a cota de volume de downloads antes da regressão | 🔴 Pendente |
 | 10 | Fazer uma rodada de regressão e registrar os resultados da versão 0.1.4 | 🔴 Pendente |
 | 11 | Atualizar os links internos do programa para o repositório FlowDM e renomear o repositório na publicação da 0.1.4 | 🔴 Pendente |
 
@@ -26,6 +27,8 @@
 **Evidências e limitações do item 06:** matriz determinística com servidor HTTP local cobriu respostas 200/416, Content-Range ausente/malformado/divergente, ETag ausente/fraco/diferente, Content-Length ausente/incompatível, codificações, corpos curtos/longos, erros HTTP 401/403/404/410/429/500 e HTML com 200. A retomada única aceitando 206 sem ETag foi reproduzida e corrigida: agora ETag ausente, fraco ou diferente é recusado antes da gravação, preservando `.part` e `.fluxresume`, sem publicar destino nem reiniciar automaticamente. Testes focados de retomada, segmentação, persistência e publicação aprovados (57 testes). Limites: `Content-Type` não é validado sozinho, então 206 com os demais campos exatos pode ser aceito apesar do tipo rotulado incorretamente; erros HTTP preservam o parcial sem retry ou reinício automático; recuperação de rede fica para o item 07.
 **Evidências e limitações do item 07:** retry limitado para falha transitória de rede, pausa e cancelamento vencendo erro de rede, descritor segmentado de zero bytes preservado, 92 testes aprovados. Teste manual de rede real fica para a regressão do item 10.
 **Evidências e limitações do item 08:** média móvel de 2 segundos; rótulos MB/GB mantidos e limitador global em KBytes/seg; valores antigos de taxa/ETA limpos ao pausar, concluir e reabrir; amostra reiniciada após retry e pausa; tempo restante arredondado para cima e coerente na lista, janela de progresso e filas. 19 testes focados aprovados, além dos testes de velocidade e retry repetidos fora do isolamento; teste manual aprovado: ISO sob limite global 1024 KBytes/seg a 0,938 e 1,001 MB/seg, ETA igual na lista e na janela, pausa em 41,09% sem taxa/ETA e retomada em 41,24% sem queda de velocidade pelo tempo parado. Limitações: `cargo fmt --check` já falhava por formatação preexistente; build release emite aviso novo do campo `Event::Snapshot.bytes` não lido.
+
+**Evidências e limitações do item 09:** prioridade fixa conforme a ordem salva das filas; limites por fila e global respeitados também no início manual; retry ocupa vaga; erro libera vaga sem reinício automático; fila marcada para iniciar ao abrir retoma tarefa pausada com parcial e respeita os limites. 18 testes focados de filas e suíte completa aprovados. Teste manual aprovado com limite de uma tarefa: `Windows11-teste-32.iso` recebeu a 1,000 MB/seg; ao pará-la em 42,51%, a próxima tarefa começou automaticamente e avançou para 9,69%, também a 1,000 MB/seg. A cota de 200 MB a cada 5 horas é salva, mas ainda não é aplicada pelo motor; fica para a etapa 09B, que deve ser implementada e testada antes da regressão do item 10.
 
 ## Sequência de trabalho e publicação
 
