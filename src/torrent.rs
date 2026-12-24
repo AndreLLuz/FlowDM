@@ -88,8 +88,39 @@ pub struct FileEntry {
     pub name: String,
     pub length: u64,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerDetails {
+    pub address: std::net::SocketAddr,
+    pub client: Option<String>,
+    pub connection: Option<String>,
+    pub state: String,
+    pub downloaded: u64,
+    pub uploaded: u64,
+    pub checked_pieces: u32,
+}
+#[derive(Debug, Clone)]
+pub struct LiveTransfer {
+    pub sampled_at: std::time::Instant,
+    pub download_bps: u64,
+    pub upload_bps: u64,
+    pub seeds: u64,
+    pub peers: u64,
+    pub connected_peers: Vec<PeerDetails>,
+}
+fn tracker_addresses(metainfo: &[u8]) -> Vec<String> {
+    let Ok(parsed) = librqbit::torrent_from_bytes(metainfo) else { return Vec::new() };
+    let mut urls = parsed.iter_announce()
+        .filter_map(|raw| std::str::from_utf8(raw.as_ref()).ok())
+        .filter_map(|raw| url::Url::parse(raw).ok())
+        .map(|url| url.to_string())
+        .collect::<Vec<_>>();
+    urls.sort();
+    urls.dedup();
+    urls
+}
 pub enum Event {
     Prepared(Vec<FileEntry>),
+    Trackers(Vec<String>),
     Status(String),
     Stats {
         text: String,
@@ -98,6 +129,7 @@ pub enum Event {
         progress_bytes: u64,
         total_bytes: u64,
         uploaded_bytes: u64,
+        live: Option<LiveTransfer>,
     },
     Error(String),
     Stopped,
@@ -445,6 +477,9 @@ async fn run(
             bail!("Torrent não contém arquivos.");
         }
         let count = entries.len();
+        // ListOnly retains the resolved metainfo, including its announce URLs.
+        let trackers = tracker_addresses(&preview.torrent_bytes);
+        let _ = tx.send(Event::Trackers(trackers));
         let _ = tx.send(Event::Prepared(entries));
         let (files, down, up) = loop {
             match commands.recv().await.context("Comando interrompido.")? {
@@ -483,6 +518,9 @@ async fn run(
             .into_handle()
             .context("Torrent não iniciado.")?;
         let mut interval = tokio::time::interval(Duration::from_millis(500));
+        let mut trackers = h.shared().trackers.iter().map(|url| url.to_string()).collect::<Vec<_>>();
+        trackers.sort();
+        let _ = tx.send(Event::Trackers(trackers));
         let mut completed = false;
         loop {
             tokio::select! {
@@ -509,11 +547,35 @@ async fn run(
                             TorrentStatsState::Error=>"Erro"}};
                     let mut text=format!("{state}\r\nVerificado: {} / {} bytes\r\nEnviado: {} bytes",
                         stats.progress_bytes,stats.total_bytes,stats.uploaded_bytes);
-                    if let Some(live)=stats.live {text.push_str(&format!("\r\nDownload: {}   Upload: {}\r\nPeers conectados: {}   Seeds conectados: {}",
+                    if let Some(live)=&stats.live {text.push_str(&format!("\r\nDownload: {}   Upload: {}\r\nPeers conectados: {}   Seeds conectados: {}",
                         live.download_speed,live.upload_speed,live.snapshot.peer_stats.live,live.snapshot.peer_stats.live_seeders));}
+                    let live = if completed || h.is_paused() { None } else {
+                        stats.live.as_ref().and_then(|live| {
+                            let state = h.live()?;
+                            let mut connected_peers = state.per_peer_stats_snapshot(Default::default())
+                                .peers.into_iter().filter_map(|(address, peer)| Some(PeerDetails {
+                                    address: address.parse().ok()?,
+                                    client: peer.client_name,
+                                    connection: peer.conn_kind.map(|kind| kind.to_string()),
+                                    state: peer.state.to_owned(),
+                                    downloaded: peer.counters.fetched_bytes,
+                                    uploaded: peer.counters.uploaded_bytes,
+                                    checked_pieces: peer.counters.downloaded_and_checked_pieces,
+                                })).collect::<Vec<_>>();
+                            connected_peers.sort_by_key(|peer| peer.address);
+                            Some(LiveTransfer {
+                                sampled_at: std::time::Instant::now(),
+                                download_bps: live.download_speed.as_bytes(),
+                                upload_bps: live.upload_speed.as_bytes(),
+                                seeds: live.snapshot.peer_stats.live_seeders as u64,
+                                peers: live.snapshot.peer_stats.live as u64,
+                                connected_peers,
+                            })
+                        })
+                    };
                     if let Some(error)=stats.error {text.push_str(&format!("\r\n{error}"));}
                     let _=tx.send(Event::Stats {text,paused:h.is_paused(),complete:completed,
-                        progress_bytes:stats.progress_bytes,total_bytes:stats.total_bytes,uploaded_bytes:stats.uploaded_bytes});
+                        progress_bytes:stats.progress_bytes,total_bytes:stats.total_bytes,uploaded_bytes:stats.uploaded_bytes,live});
                 }
             }
         }
@@ -583,6 +645,15 @@ mod tests {
     }
     fn valid_torrent_bytes() -> &'static [u8] {
         b"d4:infod6:lengthi1e4:name4:test12:piece lengthi1e6:pieces20:01234567890123456789ee"
+    }
+    #[test]
+    fn tracker_addresses_are_read_from_metainfo_without_network() {
+        let tracker = "http://127.0.0.1:1234/announce";
+        let mut bytes = format!("d8:announce{}:{}13:announce-listll{}:{}el{}:{}ee", tracker.len(), tracker, tracker.len(), tracker, tracker.len(), tracker).into_bytes();
+        bytes.extend_from_slice(&valid_torrent_bytes()[1..]);
+        assert_eq!(tracker_addresses(&bytes), vec![tracker.to_owned()]);
+        assert!(tracker_addresses(valid_torrent_bytes()).is_empty());
+        assert!(tracker_addresses(b"invalid").is_empty());
     }
     #[test]
     fn validates_missing_empty_large_and_malformed_torrent_files() {

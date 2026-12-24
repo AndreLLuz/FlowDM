@@ -326,6 +326,9 @@ struct App {
     torrent_jobs: HashMap<u64, TorrentJob>,
     torrent_focus: Option<u64>,
     torrent_displayed_id: Option<u64>,
+    torrent_rows: Vec<u64>,
+    torrent_history_view: Option<(u64, u64)>,
+    torrent_table_updating: bool,
     torrent_dirty: bool,
     torrent_blocked: bool,
     torrent_error: Option<String>,
@@ -1244,7 +1247,7 @@ unsafe fn theme() {
         DwmSetWindowAttribute(h, 20, &dark as *const _ as *const c_void, 4);
         InvalidateRect(h, null(), 1);
     }
-    for l in [(*APP).list, (*APP).connections, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626)] {
+    for l in [(*APP).list, (*APP).connections, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626), item((*APP).torrent_window, 721), item((*APP).torrent_window, 724), item((*APP).torrent_window, 725), item((*APP).torrent_window, 726)] {
         if l.is_null() {
             continue;
         }
@@ -7443,6 +7446,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
 }
 unsafe fn notify(lp: isize) -> isize {
     let hdr = &*(lp as *const NmHdr);
+    if !(*APP).torrent_window.is_null() && torrent_notify(hdr) {
+        return 0;
+    }
     if !(*APP).scheduler.is_null() && hdr.hwnd == item((*APP).scheduler, 626) && hdr.code == (-101i32) as u32 {
         let row = SendMessageW(hdr.hwnd, 0x100c, usize::MAX, 2);
         let count = SendMessageW(hdr.hwnd, 0x1004, 0, 0);
@@ -8011,6 +8017,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             if h == (*APP).torrent_window {
                 (*APP).torrent_window = null_mut();
                 (*APP).torrent_displayed_id = None;
+                (*APP).torrent_rows.clear();
+                (*APP).torrent_history_view = None;
             }
             if h == (*APP).scheduler {
                 (*APP).scheduler = null_mut();
@@ -8110,6 +8118,9 @@ pub fn run() {
             torrent_jobs: HashMap::new(),
             torrent_focus: None,
             torrent_displayed_id: None,
+            torrent_rows: Vec::new(),
+            torrent_history_view: None,
+            torrent_table_updating: false,
             torrent_dirty: false,
             torrent_blocked: false,
             torrent_error: None,

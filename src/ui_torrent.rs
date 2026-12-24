@@ -7,6 +7,11 @@ struct TorrentJob {
     destination: PathBuf,
     files: Vec<crate::torrent::FileEntry>,
     selected_files: Vec<usize>,
+    draft_files: Option<Vec<usize>>,
+    live: Option<crate::torrent::LiveTransfer>,
+    trackers: Vec<String>,
+    history: TorrentSpeedHistory,
+    uploaded_bytes: Option<u64>,
     down: u32,
     up: u32,
     pending_start: bool,
@@ -24,6 +29,11 @@ impl TorrentJob {
             destination,
             files: Vec::new(),
             selected_files: Vec::new(),
+            draft_files: None,
+            live: None,
+            trackers: Vec::new(),
+            history: TorrentSpeedHistory::new(),
+            uploaded_bytes: None,
             down: 0,
             up: 256 * 1024,
             pending_start: false,
@@ -51,6 +61,7 @@ unsafe fn torrent_entry_name(source: &str, id: u64) -> String {
     }
 }
 unsafe fn torrent_new_view() {
+    torrent_save_selection_draft();
     (*APP).torrent_focus = None;
     (*APP).torrent_displayed_id = None;
     if !(*APP).torrent_window.is_null() {
@@ -75,7 +86,10 @@ unsafe fn torrent_show_entry(id: u64) {
     if !(*APP).torrent_jobs.contains_key(&id) {
         return;
     }
-    (*APP).torrent_focus = Some(id);
+    if (*APP).torrent_focus != Some(id) {
+        torrent_save_selection_draft();
+        (*APP).torrent_focus = Some(id);
+    }
     open_torrent();
     torrent_render_view();
 }
@@ -98,29 +112,32 @@ unsafe fn open_torrent() {
     let title = format!("FlowDM v{} - Torrent / Magnet", env!("CARGO_PKG_VERSION"));
     let h = window(
         &title,
-        850,
-        690,
+        1160,
+        810,
         (*APP).main,
         false,
     );
     (*APP).torrent_window = h;
+    list_create(h, 721, [20, 15, 1100, 191],
+        &[ui_text("Nome"), ui_text("Tamanho"), ui_text("Progresso"), ui_text("Estado"), "Seeds", "Peers", ui_text("Velocidade de download"), ui_text("Velocidade de upload"), ui_text("Tempo restante")],
+        &[220, 95, 90, 130, 60, 60, 155, 150, 130]);
     label(
         h,
         ui_text("Link magnet ou caminho absoluto de um arquivo .torrent:"),
         700,
-        [20, 15, 790, 22],
+        [20, 214, 1100, 22],
     );
     edit(
         h,
         &startup_argument("--torrent").unwrap_or_default(),
         701,
-        [20, 40, 570, 28],
+        [20, 239, 850, 28],
     );
     label(
         h,
         ui_text("Nova pasta de destino (uma por tarefa):"),
         702,
-        [20, 77, 790, 22],
+        [20, 274, 1100, 22],
     );
     let folder = format!(
         "{}\\Torrents-{}-{}",
@@ -135,16 +152,27 @@ unsafe fn open_torrent() {
         h,
         &startup_argument("--torrent-output").unwrap_or(folder),
         703,
-        [20, 102, 790, 28],
+        [20, 298, 1100, 28],
     );
-    button(h, ui_text("Selecionar arquivo .torrent..."), 720, [610, 40, 220, 28]);
-    button(h, ui_text("Ler metadados"), 704, [20, 142, 150, 30]);
-    button(h, ui_text("Nova tarefa"), 705, [190, 142, 150, 30]);
+    button(h, ui_text("Selecionar arquivo .torrent..."), 720, [885, 239, 235, 28]);
+    button(h, ui_text("Ler metadados"), 704, [20, 334, 150, 30]);
+    button(h, ui_text("Nova tarefa"), 705, [190, 334, 150, 30]);
+    let tabs = ctrl(h, "SysTabControl32", "", 722, TABSTOP, [20, 373, 1100, 220]);
+    for (index, title) in [ui_text("Geral"), "Trackers", "Peers", ui_text("Conteúdo"), ui_text("Velocidade")].iter().enumerate() {
+        let mut text = wide(title);
+        let tab = TorrentTabItem { mask: 1, state: 0, state_mask: 0, text: text.as_mut_ptr(), text_max: 0, image: -1, param: 0 };
+        SendMessageW(tabs, 0x133e, index, &tab as *const _ as isize);
+    }
+    label(h, "", 723, [35, 410, 1060, 169]);
+    list_create(h, 724, [35, 410, 1060, 169], &[ui_text("Endereço"), ui_text("Estado")], &[830, 200]);
+    list_create(h, 725, [35, 410, 1060, 169], &[ui_text("Endereço"), ui_text("Cliente"), ui_text("Conexão"), ui_text("Estado"), ui_text("Baixado"), ui_text("Enviado"), ui_text("Peças verificadas")], &[190, 210, 100, 100, 140, 140, 150]);
+    list_create(h, 726, [35, 435, 1060, 144], &[ui_text("Tempo"), "Download", "Upload"], &[200, 220, 220]);
+    label(h, ui_text("Histórico desta sessão; amostras antigas são espaçadas para limitar a memória."), 727, [35, 410, 1060, 22]);
     label(
         h,
         ui_text("Arquivos: Ctrl+clique seleciona individualmente; Shift seleciona intervalo."),
         706,
-        [20, 182, 790, 22],
+        [35, 410, 1060, 22],
     );
     ctrl(
         h,
@@ -152,39 +180,212 @@ unsafe fn open_torrent() {
         "",
         707,
         TABSTOP | 0x00800000 | 0x00200000 | 0x0801,
-        [20, 208, 790, 165],
+        [35, 436, 1060, 142],
     );
     label(
         h,
         ui_text("Limites em KiB/s (0 = ilimitado):"),
         708,
-        [20, 383, 275, 22],
+        [20, 605, 275, 22],
     );
-    label(h, ui_text("Download"), 709, [300, 383, 85, 22]);
-    edit(h, "0", 710, [390, 378, 95, 28]);
-    label(h, ui_text("Upload"), 711, [510, 383, 65, 22]);
-    edit(h, "256", 712, [580, 378, 90, 28]);
-    button(h, ui_text("Aplicar"), 713, [690, 378, 120, 30]);
-    button(h, ui_text("Iniciar selecionados"), 714, [20, 421, 200, 32]);
-    button(h, ui_text("Pausar"), 715, [240, 421, 140, 32]);
-    button(h, ui_text("Continuar"), 716, [400, 421, 140, 32]);
+    label(h, ui_text("Download"), 709, [300, 605, 85, 22]);
+    edit(h, "0", 710, [390, 600, 95, 28]);
+    label(h, ui_text("Upload"), 711, [510, 605, 65, 22]);
+    edit(h, "256", 712, [580, 600, 90, 28]);
+    button(h, ui_text("Aplicar"), 713, [690, 600, 120, 30]);
+    button(h, ui_text("Iniciar selecionados"), 714, [20, 640, 200, 32]);
+    button(h, ui_text("Pausar"), 715, [240, 640, 140, 32]);
+    button(h, ui_text("Continuar"), 716, [400, 640, 140, 32]);
     label(
         h,
         ui_text("BitTorrent envia partes enquanto baixa; ao concluir, o envio e parado."),
         717,
-        [20, 465, 790, 24],
+        [20, 682, 1100, 24],
     );
-    label(h,ui_text("Nova tarefa: informe uma origem e leia os metadados. Cada tarefa aparece na lista principal."),718,[20,496,790,135]);
-    button(h, ui_text("Fechar janela"), 719, [650, 637, 160, 30]);
+    label(h,ui_text("Nova tarefa: informe uma origem e leia os metadados. Cada tarefa aparece na lista principal."),718,[20,710,930,55]);
+    button(h, ui_text("Fechar janela"), 719, [960, 725, 160, 30]);
+    // The page controls are siblings of the native tab strip, above its background.
+    SetWindowPos(tabs, 1isize as Hwnd, 0, 0, 0, 0, 0x13);
+    SendMessageW(tabs, 0x130c, 3, 0);
     torrent_render_view();
     theme();
     ShowWindow(h, 5);
 }
+#[repr(C)]
+struct TorrentTabItem {
+    mask: u32,
+    state: u32,
+    state_mask: u32,
+    text: *mut u16,
+    text_max: i32,
+    image: i32,
+    param: isize,
+}
+
+const TORRENT_SPEED_SAMPLES: usize = 1200;
+struct TorrentSpeedHistory {
+    origin: Instant,
+    revision: u64,
+    samples: std::collections::VecDeque<(std::time::Duration, u64, u64)>,
+}
+impl TorrentSpeedHistory {
+    fn new() -> Self {
+        Self { origin: Instant::now(), revision: 0, samples: std::collections::VecDeque::new() }
+    }
+    fn record(&mut self, live: &crate::torrent::LiveTransfer) {
+        if self.samples.len() == TORRENT_SPEED_SAMPLES {
+            // Retain actual samples across the entire session, with full resolution
+            // for the newest half. No averaged or synthetic points are inserted.
+            let mut index = 0;
+            self.samples.retain(|_| {
+                let keep = index >= TORRENT_SPEED_SAMPLES / 2 || index % 2 == 0;
+                index += 1;
+                keep
+            });
+        }
+        self.samples.push_back((live.sampled_at.saturating_duration_since(self.origin), live.download_bps, live.upload_bps));
+        self.revision += 1;
+    }
+}
+fn torrent_rate(bps: u64) -> String {
+    if bps < 1024 {
+        format!("{bps} B/s")
+    } else if bps < 1048576 {
+        format!("{:.2} KiB/s", bps as f64 / 1024.0)
+    } else {
+        format!("{:.2} MiB/s", bps as f64 / 1048576.0)
+    }
+}
+// Reuse the native list view and only change cells whose contents differ.
+unsafe fn torrent_detail_rows(list: Hwnd, rows: &[Vec<String>]) {
+    let mut count = SendMessageW(list, 0x1004, 0, 0).max(0) as usize;
+    while count > rows.len() {
+        count -= 1;
+        SendMessageW(list, 0x1008, count, 0);
+    }
+    for (row, values) in rows.iter().enumerate() {
+        for (column, value) in values.iter().enumerate() {
+            cell(list, row, column, value, row >= count && column == 0);
+        }
+    }
+}
+fn torrent_speed_row(sample: &(std::time::Duration, u64, u64)) -> Vec<String> {
+    let (elapsed, down, up) = *sample;
+    vec![format!("{:02}:{:02}:{:02}.{:01}", elapsed.as_secs() / 3600, elapsed.as_secs() % 3600 / 60, elapsed.as_secs() % 60, elapsed.subsec_millis() / 100), torrent_rate(down), torrent_rate(up)]
+}
+unsafe fn torrent_render_history(h: Hwnd, id: u64, history: &TorrentSpeedHistory) {
+    let list = item(h, 726);
+    let count = SendMessageW(list, 0x1004, 0, 0).max(0) as usize;
+    let previous = (*APP).torrent_history_view;
+    if let Some((shown_id, revision)) = previous {
+        if shown_id == id && revision == history.revision && count == history.samples.len() { return; }
+        if shown_id == id && revision < history.revision {
+            let added = (history.revision - revision) as usize;
+            if count.checked_add(added) == Some(history.samples.len()) {
+                for sample in history.samples.iter().skip(count) {
+                    for (column, value) in torrent_speed_row(sample).iter().enumerate() {
+                        cell(list, 0, column, value, column == 0);
+                    }
+                }
+                (*APP).torrent_history_view = Some((id, history.revision));
+                return;
+            }
+        }
+    }
+    let rows = history.samples.iter().rev().map(torrent_speed_row).collect::<Vec<_>>();
+    torrent_detail_rows(list, &rows);
+    (*APP).torrent_history_view = Some((id, history.revision));
+}
+
+unsafe fn torrent_save_selection_draft() {
+    let h = (*APP).torrent_window;
+    if h.is_null() { return; }
+    let Some(id) = (*APP).torrent_displayed_id else { return; };
+    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else { return; };
+    if job.files.is_empty() { return; }
+    let list = item(h, 707);
+    if SendMessageW(list, 0x18b, 0, 0) != job.files.len() as isize { return; }
+    job.draft_files = Some((0..job.files.len()).filter(|&i| SendMessageW(list, 0x187, i, 0) > 0).collect());
+}
+
+unsafe fn torrent_render_table(h: Hwnd) {
+    let list = item(h, 721);
+    let mut ids: Vec<_> = (*APP).torrent_jobs.keys().copied().collect();
+    ids.sort_unstable();
+    (*APP).torrent_table_updating = true;
+    let rebuild = ids != (*APP).torrent_rows;
+    if rebuild {
+        SendMessageW(list, 0x1009, 0, 0);
+        (*APP).torrent_rows = ids.clone();
+    }
+    for (row, id) in ids.iter().enumerate() {
+        let Some(index) = torrent_index(*id) else { continue; };
+        let task = &(&(*APP).downloads)[index];
+        let job = &(&(*APP).torrent_jobs)[id];
+        let active = task.status == Status::Running;
+        let live = job.live.as_ref().filter(|_| active);
+        let values = [task.name.clone(),
+            if task.total_known { size(task.total) } else { String::new() },
+            if task.total_known { format!("{:.2}%", task.fraction() * 100.0) } else { String::new() },
+            if active && !job.last_text.is_empty() { job.last_text.lines().next().unwrap_or_default().to_owned() } else { status(task) },
+            live.map(|s| s.seeds.to_string()).unwrap_or_default(),
+            live.map(|s| s.peers.to_string()).unwrap_or_default(),
+            live.map(|s| torrent_rate(s.download_bps)).unwrap_or_default(),
+            live.map(|s| torrent_rate(s.upload_bps)).unwrap_or_default(),
+            task.list_remaining().map(|s| format!("{} h {:02} min {:02} s", s / 3600, s % 3600 / 60, s % 60)).unwrap_or_default()];
+        for (column, value) in values.iter().enumerate() {
+            cell(list, row, column, value, rebuild && column == 0);
+        }
+        let desired = if (*APP).torrent_focus == Some(*id) { 2 } else { 0 };
+        let current = SendMessageW(list, 0x102c, row, 2) as u32;
+        if current != desired {
+            let mut state: LvItem = zeroed();
+            state.state = desired;
+            state.state_mask = 2;
+            SendMessageW(list, 0x102b, row, &state as *const _ as isize);
+        }
+    }
+    (*APP).torrent_table_updating = false;
+}
+
+unsafe fn torrent_notify(hdr: &NmHdr) -> bool {
+    let h = (*APP).torrent_window;
+    if hdr.hwnd == item(h, 722) && hdr.code == (-551i32) as u32 {
+        torrent_render_view();
+        return true;
+    }
+    if hdr.hwnd == item(h, 721) && hdr.code == (-101i32) as u32 {
+        if !(*APP).torrent_table_updating {
+            let row = SendMessageW(hdr.hwnd, 0x100c, usize::MAX, 2);
+            if row >= 0 {
+                if let Some(id) = (&(*APP).torrent_rows).get(row as usize).copied() {
+                    if (*APP).torrent_focus != Some(id) {
+                        torrent_save_selection_draft();
+                        (*APP).torrent_focus = Some(id);
+                        torrent_render_view();
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    false
+}
+
 unsafe fn torrent_render_view() {
     let h = (*APP).torrent_window;
     if h.is_null() {
         return;
     }
+    torrent_render_table(h);
+    let tab = SendMessageW(item(h, 722), 0x130b, 0, 0);
+    show(h, 706, tab == 3);
+    show(h, 707, tab == 3);
+    show(h, 723, tab == 0);
+    show(h, 724, tab == 1);
+    show(h, 725, tab == 2);
+    show(h, 726, tab == 4);
+    show(h, 727, tab == 4);
     let Some(id) = (*APP).torrent_focus else {
         for ctl in [701, 703, 704, 720] {
             enable(h, ctl, true)
@@ -192,11 +393,14 @@ unsafe fn torrent_render_view() {
         for ctl in [713, 714, 715, 716, 707] {
             enable(h, ctl, false)
         }
-        if (*APP).torrent_displayed_id.is_some() {
+        if SendMessageW(item(h, 707), 0x18b, 0, 0) > 0 {
             SendMessageW(item(h, 707), 0x184, 0, 0);
-            (*APP).torrent_displayed_id = None;
         }
+        (*APP).torrent_displayed_id = None;
         set_text(item(h,718),ui_text("Informe a origem e clique em Ler metadados. Downloads existentes continuam em paralelo."));
+        set_text(item(h, 723), "");
+        for id in [724, 725, 726] { torrent_detail_rows(item(h, id), &[]); }
+        (*APP).torrent_history_view = None;
         return;
     };
     let Some(job) = (*APP).torrent_jobs.get(&id) else {
@@ -222,13 +426,39 @@ unsafe fn torrent_render_view() {
         for (i, file) in job.files.iter().enumerate() {
             let line = format!("{} - {}", file.name, size(file.length));
             SendMessageW(list, 0x180, 0, wide(&line).as_ptr() as isize);
-            if job.selected_files.contains(&i) || job.selected_files.is_empty() {
+            if job.draft_files.as_ref().map_or_else(|| job.selected_files.is_empty() || job.selected_files.contains(&i), |draft| draft.contains(&i)) {
                 SendMessageW(list, 0x185, 1, i as isize);
             }
         }
         (*APP).torrent_displayed_id = Some(id);
     }
     let prepared = !job.files.is_empty();
+    match tab {
+        0 => {
+            let total = if task.total_known { size(task.total) } else { String::new() };
+            let progress = if task.total_known { format!("{:.2}%", task.fraction() * 100.0) } else { String::new() };
+            let details = format!("{}\r\n{}: {}\r\nInfohash: {}\r\n{}: {}\r\n{}: {} / {} ({})\r\n{}: {}\r\n{}",
+                task.name, ui_text("Destino"), job.destination.display(), job.info_hash.as_deref().unwrap_or_default(),
+                ui_text("Estado"), status(task), ui_text("Baixado"), size(task.downloaded()), total, progress,
+                ui_text("Enviado"), job.uploaded_bytes.map(size).unwrap_or_default(), job.last_text.lines().next().unwrap_or_default());
+            set_text(item(h, 723), &details);
+        }
+        1 => {
+            let rows = job.trackers.iter().map(|address| vec![address.clone(), String::new()]).collect::<Vec<_>>();
+            torrent_detail_rows(item(h, 724), &rows);
+        }
+        2 => {
+            let rows = job.live.as_ref().filter(|_| task.status == Status::Running).map(|live| live.connected_peers.iter().map(|peer| vec![
+                peer.address.to_string(), peer.client.clone().unwrap_or_default(), peer.connection.clone().unwrap_or_default(), peer.state.clone(),
+                size(peer.downloaded), size(peer.uploaded), peer.checked_pieces.to_string(),
+            ]).collect::<Vec<_>>()).unwrap_or_default();
+            torrent_detail_rows(item(h, 725), &rows);
+        }
+        4 => {
+            torrent_render_history(h, id, &job.history);
+        }
+        _ => {}
+    }
     enable(
         h,
         707,
@@ -326,8 +556,8 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     task.total = 0;
                     task.total_known = false;
                     task.set_resume_capability(Some(true));
-                    task.parts = [0; 20];
-                    task.segment_lengths = [0; 20];
+                    task.parts = [0; 32];
+                    task.segment_lengths = [0; 32];
                     task.limit = None;
                     (*APP).downloads.push(task);
                     (*APP)
@@ -407,6 +637,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     return;
                 }
                 job.selected_files = selected.clone();
+                job.draft_files = None;
                 if let Some(w) = &job.worker {
                     w.send(Command::Start {
                         files: selected,
@@ -440,7 +671,8 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
     }
 }
 unsafe fn torrent_pause_id(id: u64) {
-    if let Some(job) = (*APP).torrent_jobs.get(&id) {
+    if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+        job.live = None;
         if let Some(w) = &job.worker {
             w.send(crate::torrent::Command::Pause);
         }
@@ -475,6 +707,7 @@ unsafe fn torrent_resume_id(id: u64) {
         return;
     }
     if let Some(w) = &job.worker {
+        job.live = None;
         w.send(crate::torrent::Command::Resume);
         let d = &mut (&mut (*APP).downloads)[idx];
         d.status = Status::Running;
@@ -555,6 +788,10 @@ unsafe fn poll_torrent() {
         if let Some(worker) = &job.worker {
             while let Ok(event) = worker.events.try_recv() {
                 match event {
+                    Event::Trackers(trackers) => {
+                        job.trackers = trackers;
+                        refresh = true;
+                    }
                     Event::Prepared(files) => {
                         let total = files.iter().map(|x| x.length).sum::<u64>();
                         job.files = files;
@@ -603,7 +840,11 @@ unsafe fn poll_torrent() {
                         progress_bytes,
                         total_bytes,
                         uploaded_bytes,
+                        live,
                     } => {
+                        job.live = if paused || complete { None } else { live };
+                        if let Some(live) = &job.live { job.history.record(live); }
+                        job.uploaded_bytes = Some(uploaded_bytes);
                         job.last_text = text;
                         let d = &mut (&mut (*APP).downloads)[idx];
                         d.description = ui_format("BitTorrent: enviado {}", &[format!("{}", size(uploaded_bytes))]);
@@ -642,6 +883,7 @@ unsafe fn poll_torrent() {
             }
         }
         if finished {
+            job.live = None;
             if let Some(mut worker) = job.worker.take() {
                 worker.stop();
                 worker.join();
@@ -669,6 +911,25 @@ unsafe fn poll_torrent() {
         update_controls();
         torrent_render_view();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn torrent_speed_history_retains_session_and_recent_real_samples() {
+    let mut history = TorrentSpeedHistory::new();
+    assert!(history.samples.is_empty());
+    for i in 0..=TORRENT_SPEED_SAMPLES {
+        history.record(&crate::torrent::LiveTransfer {
+            sampled_at: history.origin + std::time::Duration::from_millis(i as u64 * 500),
+            download_bps: i as u64, upload_bps: 0, seeds: 2, peers: 5, connected_peers: Vec::new(),
+        });
+    }
+    assert_eq!(history.samples.len(), TORRENT_SPEED_SAMPLES * 3 / 4 + 1);
+    assert_eq!(history.samples.front().unwrap().1, 0);
+    assert_eq!(history.samples[1].1, 2);
+    assert_eq!(history.samples[history.samples.len() - 2].1, TORRENT_SPEED_SAMPLES as u64 - 1);
+    assert_eq!(history.samples.back().unwrap().1, TORRENT_SPEED_SAMPLES as u64);
+    assert_eq!(torrent_rate(1048576), "1.00 MiB/s");
 }
 unsafe fn torrent_save() -> std::io::Result<()> {
     if (*APP).torrent_blocked {
