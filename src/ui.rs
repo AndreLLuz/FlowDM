@@ -3444,7 +3444,7 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
         return;
     }
     let url = get_text(item(h, 301));
-    if url.trim_start().starts_with("magnet:") {
+    if crate::torrent::is_magnet_source(url.trim_start()) {
         close_window(h);
         open_torrent_with_source(&url);
         return;
@@ -6778,7 +6778,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
             apply_language_ui();
         }
-        700..=719 => torrent_command(h, id),
+        700..=720 => torrent_command(h, id),
         112 => support_open(),
         111 => {
             let result = ShellExecuteW(

@@ -3,6 +3,7 @@
 struct TorrentJob {
     worker: Option<crate::torrent::Worker>,
     source: String,
+    info_hash: Option<String>,
     destination: PathBuf,
     files: Vec<crate::torrent::FileEntry>,
     selected_files: Vec<usize>,
@@ -15,10 +16,11 @@ struct TorrentJob {
     last_bytes: u64,
 }
 impl TorrentJob {
-    fn new(source: String, destination: PathBuf, worker: Option<crate::torrent::Worker>) -> Self {
+    fn new(source: String, info_hash: Option<String>, destination: PathBuf, worker: Option<crate::torrent::Worker>) -> Self {
         Self {
             worker,
             source,
+            info_hash,
             destination,
             files: Vec::new(),
             selected_files: Vec::new(),
@@ -33,17 +35,13 @@ impl TorrentJob {
     }
 }
 fn torrent_source(source: &str) -> bool {
-    source.starts_with("magnet:")
-        || (std::path::Path::new(source).is_absolute()
-            && std::path::Path::new(source)
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("torrent")))
+    crate::torrent::is_torrent_source(source)
 }
 unsafe fn torrent_index(id: u64) -> Option<usize> {
     (*APP).downloads.iter().position(|d| d.id == id)
 }
 unsafe fn torrent_entry_name(source: &str, id: u64) -> String {
-    if source.starts_with("magnet:") {
+    if crate::torrent::is_magnet_source(source) {
         format!("Magnet #{id}")
     } else {
         std::path::Path::new(source)
@@ -97,8 +95,9 @@ unsafe fn open_torrent() {
         torrent_render_view();
         return;
     }
+    let title = format!("FlowDM v{} - Torrent / Magnet", env!("CARGO_PKG_VERSION"));
     let h = window(
-        ui_text("FlowDM v0.1.3 - Torrent / Magnet"),
+        &title,
         850,
         690,
         (*APP).main,
@@ -115,7 +114,7 @@ unsafe fn open_torrent() {
         h,
         &startup_argument("--torrent").unwrap_or_default(),
         701,
-        [20, 40, 790, 28],
+        [20, 40, 570, 28],
     );
     label(
         h,
@@ -138,6 +137,7 @@ unsafe fn open_torrent() {
         703,
         [20, 102, 790, 28],
     );
+    button(h, ui_text("Selecionar arquivo .torrent..."), 720, [610, 40, 220, 28]);
     button(h, ui_text("Ler metadados"), 704, [20, 142, 150, 30]);
     button(h, ui_text("Nova tarefa"), 705, [190, 142, 150, 30]);
     label(
@@ -186,7 +186,7 @@ unsafe fn torrent_render_view() {
         return;
     }
     let Some(id) = (*APP).torrent_focus else {
-        for ctl in [701, 703, 704] {
+        for ctl in [701, 703, 704, 720] {
             enable(h, ctl, true)
         }
         for ctl in [713, 714, 715, 716, 707] {
@@ -212,7 +212,7 @@ unsafe fn torrent_render_view() {
         set_text(item(h, 710), &(job.down / 1024).to_string());
         set_text(item(h, 712), &(job.up / 1024).to_string());
     }
-    for ctl in [701, 703, 704] {
+    for ctl in [701, 703, 704, 720] {
         enable(h, ctl, false)
     }
     let list = item(h, 707);
@@ -282,16 +282,32 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             }
             let source = get_text(item(h, 701)).trim().to_owned();
             let dest = PathBuf::from(get_text(item(h, 703)).trim());
+            let info_hash = match crate::torrent::torrent_info_hash(&source) {
+                Ok(hash) => hash,
+                Err(error) => {
+                    set_text(item(h, 718), &format!("{error:#}"));
+                    return;
+                }
+            };
+            let existing_hashes = (*APP)
+                .torrent_jobs
+                .values()
+                .filter_map(|job| job.info_hash.clone())
+                .collect::<Vec<_>>();
+            if crate::torrent::has_duplicate_info_hash(&info_hash, existing_hashes) {
+                set_text(item(h, 718), "Este torrent já está na lista (infohash duplicado).");
+                return;
+            }
+            if let Err(error) = crate::torrent::validate_destination(&dest) {
+                set_text(item(h, 718), &format!("Destino: {error:#}"));
+                return;
+            }
             if (*APP).torrent_jobs.values().any(|j| {
                 j.destination
                     .to_string_lossy()
                     .eq_ignore_ascii_case(&dest.to_string_lossy())
             }) {
                 set_text(item(h, 718), ui_text("Pasta ja usada por outro torrent."));
-                return;
-            }
-            if !source.is_empty() && prepare_download_parent(&dest).is_err() {
-                set_text(item(h,718),ui_text("Pasta de destino inválida."));
                 return;
             }
             match Worker::prepare(source.clone(), dest.clone()) {
@@ -316,7 +332,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     (*APP).downloads.push(task);
                     (*APP)
                         .torrent_jobs
-                        .insert(id, TorrentJob::new(source, dest, Some(worker)));
+                        .insert(id, TorrentJob::new(source, Some(info_hash), dest, Some(worker)));
                     (*APP).torrent_focus = Some(id);
                     (*APP).selection = (*APP).downloads.len() - 1;
                     (*APP).category = -1;
@@ -331,6 +347,41 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             }
         }
         705 => torrent_new_view(),
+        720 => {
+            let filter = wide("Arquivos .torrent (*.torrent)\0*.torrent\0Todos os arquivos (*.*)\0*.*\0");
+            let title = wide("Selecionar arquivo .torrent");
+            let mut file = vec![0u16; 32768];
+            let initial = wide("");
+            let mut dialog = OpenFileNameW {
+                size: size_of::<OpenFileNameW>() as u32,
+                owner: h,
+                instance: null_mut(),
+                filter: filter.as_ptr(),
+                custom_filter: null_mut(),
+                max_custom_filter: 0,
+                filter_index: 1,
+                file: file.as_mut_ptr(),
+                max_file: file.len() as u32,
+                file_title: null_mut(),
+                max_file_title: 0,
+                initial_dir: initial.as_ptr(),
+                title: title.as_ptr(),
+                flags: 0x1000 | 0x800 | 0x80000,
+                file_offset: 0,
+                file_extension: 0,
+                default_extension: null(),
+                custom_data: 0,
+                hook: null_mut(),
+                template_name: null(),
+                reserved: null_mut(),
+                reserved_dword: 0,
+                flags_ex: 0,
+            };
+            if get_open_file_name_native(&mut dialog) != 0 {
+                let end = file.iter().position(|unit| *unit == 0).unwrap_or(file.len());
+                set_text(item(h, 701), &String::from_utf16_lossy(&file[..end]));
+            }
+        },
         713 | 714 => {
             let Some(id_task) = (*APP).torrent_focus else {
                 return;
@@ -708,7 +759,8 @@ unsafe fn torrent_load() {
         if entry.status == "pending" {
             d.status = Status::Queued;
         }
-        let mut job = TorrentJob::new(entry.source, entry.destination, None);
+        let info_hash = crate::torrent::torrent_info_hash(&entry.source).ok();
+        let mut job = TorrentJob::new(entry.source, info_hash, entry.destination, None);
         job.selected_files = entry.files;
         job.down = entry.down;
         job.up = entry.up;

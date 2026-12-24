@@ -41,7 +41,7 @@ fn validate(e: &Entry) -> io::Result<()> {
     {
         return Err(invalid("Registro de torrent invalido"));
     }
-    if e.source.starts_with("magnet:") {
+    if crate::torrent::is_magnet_source(&e.source) {
         if librqbit::Magnet::parse(&e.source)
             .ok()
             .and_then(|magnet| magnet.as_id20())
@@ -250,6 +250,13 @@ mod tests {
         assert!(decode(&changed).is_err());
         assert!(decode(&data[..data.len() - 1]).is_err());
         assert!(encode(&[a.clone(), a]).is_err());
+    }
+    #[test]
+    fn uppercase_magnet_scheme_is_valid_in_saved_registry() {
+        let mut entry = example();
+        entry.source = "MAGNET:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567".into();
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry]);
     }
     #[test]
     fn invalid_entries_are_rejected() {

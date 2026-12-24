@@ -13,12 +13,75 @@ use std::{
 };
 use tokio::sync::{mpsc as channel, watch};
 
+pub fn is_magnet_source(source: &str) -> bool {
+    source
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("magnet:"))
+}
+fn normalized_magnet_source(source: &str) -> String {
+    if is_magnet_source(source) {
+        format!("magnet:{}", &source[7..])
+    } else {
+        source.to_owned()
+    }
+}
 pub fn is_torrent_source(source: &str) -> bool {
-    source.starts_with("magnet:")
+    is_magnet_source(source)
         || (Path::new(source).is_absolute()
             && Path::new(source)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent")))
+}
+
+/// Validate a source and return its v1 infohash in lowercase hexadecimal form.
+pub fn torrent_info_hash(source: &str) -> Result<String> {
+    if source.len() > 8192 || source.chars().any(char::is_control) {
+        bail!("Origem inválida: o link ou caminho contém caracteres inválidos ou excede o limite.");
+    }
+    if is_magnet_source(source) {
+        let normalized = normalized_magnet_source(source);
+        let magnet = librqbit::Magnet::parse(&normalized)
+            .context("Magnet inválido: confira o formato do link e o infohash.")?;
+        return magnet.as_id20().map(|hash| hash.as_string()).ok_or_else(|| {
+            if normalized.to_ascii_lowercase().contains("urn:btmh:") {
+                anyhow::anyhow!("Magnet BitTorrent v2 ainda não é compatível nesta versão; use um link v1 ou híbrido.")
+            } else {
+                anyhow::anyhow!("Magnet inválido: é necessário um infohash BitTorrent v1.")
+            }
+        });
+    }
+    let path = Path::new(source);
+    if !path.is_absolute() {
+        bail!("Origem inválida: o caminho do arquivo .torrent precisa ser absoluto.");
+    }
+    if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("torrent")) {
+        bail!("Origem inválida: selecione um arquivo com extensão .torrent.");
+    }
+    let metadata = std::fs::metadata(path).map_err(|error| {
+        anyhow::anyhow!("Arquivo torrent inválido: não foi possível abrir a origem ({error}).")
+    })?;
+    if !metadata.is_file() {
+        bail!("Arquivo torrent inválido: a origem não é um arquivo.");
+    }
+    const MAX: u64 = 16 * 1024 * 1024;
+    if metadata.len() > MAX {
+        bail!("Metadados inválidos: o arquivo .torrent excede o limite de 16 MiB.");
+    }
+    let bytes = read_torrent_bounded(path)?;
+    if bytes.is_empty() {
+        bail!("Metadados inválidos: o arquivo .torrent está vazio.");
+    }
+    let parsed = librqbit::torrent_from_bytes(&bytes)
+        .context("Metadados inválidos: o arquivo .torrent está malformado ou incompleto.")?;
+    Ok(parsed.info_hash.as_string())
+}
+pub fn has_duplicate_info_hash(
+    candidate_hash: &str,
+    existing_hashes: impl IntoIterator<Item = String>,
+) -> bool {
+    existing_hashes
+        .into_iter()
+        .any(|existing| existing.eq_ignore_ascii_case(candidate_hash))
 }
 #[derive(Debug, Clone)]
 pub struct FileEntry {
@@ -66,30 +129,11 @@ impl Worker {
         Self::prepare_internal(source, destination, true)
     }
     fn prepare_internal(source: String, destination: PathBuf, resume: bool) -> Result<Self> {
+        let _info_hash = torrent_info_hash(&source)?;
         if resume {
             validate_resume_destination(&destination, &source)?;
         } else {
             validate_destination(&destination)?;
-        }
-        if source.len() > 8192 || source.chars().any(char::is_control) {
-            bail!("Origem inválida.");
-        }
-        if source.starts_with("magnet:") {
-            librqbit::Magnet::parse(&source)?
-                .as_id20()
-                .context("Magnet precisa conter um infohash BitTorrent v1.")?;
-        } else {
-            let path = Path::new(&source);
-            if !path.is_absolute()
-                || path
-                    .extension()
-                    .is_none_or(|e| !e.eq_ignore_ascii_case("torrent"))
-            {
-                bail!("Informe um link magnet ou caminho absoluto de arquivo .torrent.");
-            }
-            if std::fs::metadata(path)?.len() > 16 * 1024 * 1024 {
-                bail!("Metadados excedem 16 MiB.");
-            }
         }
         let (tx, events) = mpsc::channel();
         let (commands, rx) = channel::unbounded_channel();
@@ -144,8 +188,11 @@ fn read_torrent_bounded(path: &Path) -> Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     file.take(MAX + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX || bytes.is_empty() {
-        bail!("Invalid torrent metadata size.");
+    if bytes.len() as u64 > MAX {
+        bail!("Metadados inválidos: o arquivo .torrent excede o limite de 16 MiB.");
+    }
+    if bytes.is_empty() {
+        bail!("Metadados inválidos: o arquivo .torrent está vazio.");
     }
     Ok(bytes)
 }
@@ -154,7 +201,7 @@ fn marker_content(source: &str) -> Result<String> {
     // Bind the marker to the source AND the actual bytes of a local .torrent file.
     let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
     digest.update(source.as_bytes());
-    if !source.starts_with("magnet:") {
+    if !is_magnet_source(source) {
         digest.update(&read_torrent_bounded(Path::new(source))?);
     }
     let hash = digest.finish();
@@ -227,10 +274,16 @@ pub fn validate_resume_destination(path: &Path, source: &str) -> Result<()> {
 pub fn validate_destination(path: &Path) -> Result<()> {
     if !path.is_absolute() || path.file_name().is_none() || !path.parent().is_some_and(Path::is_dir)
     {
-        bail!("Informe uma nova subpasta absoluta dentro de uma pasta existente.");
+        if !path.is_absolute() {
+            bail!("Destino inválido: informe um caminho absoluto.");
+        }
+        if path.file_name().is_none() {
+            bail!("Destino inválido: informe o nome da nova pasta de destino.");
+        }
+        bail!("Destino inválido: a pasta-pai não existe ou não é uma pasta.");
     }
     if path.exists() {
-        bail!("A pasta de destino já existe. Escolha uma nova para evitar sobrescritas.");
+        bail!("Destino já existente: escolha uma nova pasta para evitar sobrescritas.");
     }
     Ok(())
 }
@@ -316,7 +369,8 @@ async fn run(
     tx: &mpsc::Sender<Event>,
     resume: bool,
 ) -> Result<()> {
-    let magnet = source.starts_with("magnet:");
+    let magnet = is_magnet_source(&source);
+    let source_for_engine = normalized_magnet_source(&source);
     let opts = SessionOptions {
         dht: if magnet
             && !cfg!(test)
@@ -348,7 +402,7 @@ async fn run(
             .to_owned(),
         ));
         let add = if magnet {
-            AddTorrent::from_url(source.clone())
+            AddTorrent::from_url(source_for_engine.clone())
         } else {
             AddTorrent::from_bytes(read_torrent_bounded(Path::new(&source))?)
         };
@@ -520,34 +574,69 @@ mod tests {
         assert!(validate_component(&"a".repeat(256)).is_err());
         assert!(validate_component(&"a".repeat(255)).is_ok());
     }
+    fn scratch(name: &str) -> PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("flowdm-{name}-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+    fn valid_torrent_bytes() -> &'static [u8] {
+        b"d4:infod6:lengthi1e4:name4:test12:piece lengthi1e6:pieces20:01234567890123456789ee"
+    }
     #[test]
-    fn malformed_torrent_is_rejected_without_creating_destination() {
-        let root = std::env::temp_dir().join(format!("fluxodm-malformed-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let path = root.join("bad.torrent");
-        for (i, data) in [b"not a torrent".as_slice(), b"d4:info", b"de"]
-            .iter()
-            .enumerate()
-        {
-            std::fs::write(&path, data).unwrap();
-            let dest = root.join(format!("output-{i}"));
-            let mut worker =
-                Worker::prepare(path.to_string_lossy().into_owned(), dest.clone()).unwrap();
-            let mut rejected = false;
-            loop {
-                match worker.events.recv_timeout(Duration::from_secs(10)).unwrap() {
-                    Event::Error(_) => rejected = true,
-                    Event::Stopped => break,
-                    Event::Prepared(_) => panic!("Malformed metadata accepted"),
-                    _ => {}
-                }
-            }
-            worker.join();
-            assert!(rejected);
-            assert!(!dest.exists());
-        }
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_dir(root).unwrap();
+    fn validates_missing_empty_large_and_malformed_torrent_files() {
+        let root = scratch("torrent-source-errors");
+        let missing = root.join("missing.torrent");
+        assert!(torrent_info_hash(&missing.to_string_lossy()).unwrap_err().to_string().contains("Arquivo torrent inválido"));
+        let path = root.join("candidate.torrent");
+        std::fs::write(&path, []).unwrap();
+        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("vazio"));
+        let large = std::fs::File::create(&path).unwrap();
+        large.set_len(16 * 1024 * 1024 + 1).unwrap();
+        drop(large);
+        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("16 MiB"));
+        std::fs::write(&path, b"not a torrent").unwrap();
+        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("malformado"));
+        assert!(Worker::prepare(path.to_string_lossy().into_owned(), root.join("out")).is_err());
+        assert!(!root.join("out").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn accepts_v1_hybrid_and_case_insensitive_magnet_prefix_but_rejects_v2_only() {
+        let v1_hash = "0123456789abcdef0123456789abcdef01234567";
+        let v1 = format!("magnet:?xt=urn:btih:{v1_hash}");
+        let upper = format!("MAGNET:?xt=urn:btih:{v1_hash}");
+        let hybrid = format!("{v1}&xt=urn:btmh:1220{}", "a".repeat(64));
+        assert!(is_magnet_source(&upper));
+        assert!(is_torrent_source(&upper));
+        assert_eq!(torrent_info_hash(&v1).unwrap(), torrent_info_hash(&upper).unwrap());
+        assert_eq!(torrent_info_hash(&upper).unwrap(), v1_hash);
+        assert_eq!(torrent_info_hash(&hybrid).unwrap(), v1_hash);
+        let v2 = format!("magnet:?xt=urn:btmh:1220{}", "b".repeat(64));
+        let error = torrent_info_hash(&v2).unwrap_err().to_string();
+        assert!(error.contains("v2 ainda não é compatível"), "{error}");
+    }
+    #[test]
+    fn detects_duplicate_torrent_by_v1_infohash() {
+        let root = scratch("torrent-duplicate");
+        let path = root.join("same.torrent");
+        std::fs::write(&path, valid_torrent_bytes()).unwrap();
+        let hash = torrent_info_hash(&path.to_string_lossy()).unwrap();
+        let magnet = format!("MAGNET:?xt=urn:btih:{hash}");
+        let magnet_hash = torrent_info_hash(&magnet).unwrap();
+        assert!(has_duplicate_info_hash(&magnet_hash, [hash.clone()]));
+        assert!(!has_duplicate_info_hash(&magnet_hash, ["0000000000000000000000000000000000000000".to_string()]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn destination_errors_name_the_concrete_problem() {
+        assert!(validate_destination(Path::new("relative")).unwrap_err().to_string().contains("absoluto"));
+        let root = scratch("torrent-destination");
+        let missing_parent = root.join("missing").join("new");
+        assert!(validate_destination(&missing_parent).unwrap_err().to_string().contains("pasta-pai"));
+        assert!(validate_destination(&root).unwrap_err().to_string().contains("existente"));
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn verifies_resume_marker_and_source_integrity() {
