@@ -9524,7 +9524,7 @@ unsafe fn request_shutdown() {
         }
     }
     for i in 0..(*APP).downloads.len() {
-        if (&(*APP).downloads)[i].status == Status::Running || torrent_source(&(&(*APP).downloads)[i].url) {
+        if (&(*APP).downloads)[i].status == Status::Running && !torrent_source(&(&(*APP).downloads)[i].url) {
             stop_real_with_reason(i, false, PauseReason::Shutdown);
         }
     }

@@ -75,13 +75,24 @@ pub fn torrent_info_hash(source: &str) -> Result<String> {
         .context("Metadados inválidos: o arquivo .torrent está malformado ou incompleto.")?;
     Ok(parsed.info_hash.as_string())
 }
+pub fn is_valid_info_hash(hash: &str) -> bool {
+    hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+/// Resolve a task's v1 infohash using the persisted hash first, falling back to its source.
+pub fn resolve_info_hash(source: &str, cached_hash: Option<&str>) -> Option<String> {
+    cached_hash
+        .filter(|hash| is_valid_info_hash(hash))
+        .map(|hash| hash.to_ascii_lowercase())
+        .or_else(|| torrent_info_hash(source).ok())
+}
 pub fn has_duplicate_info_hash(
     candidate_hash: &str,
     existing_hashes: impl IntoIterator<Item = String>,
 ) -> bool {
-    existing_hashes
-        .into_iter()
-        .any(|existing| existing.eq_ignore_ascii_case(candidate_hash))
+    !candidate_hash.is_empty()
+        && existing_hashes
+            .into_iter()
+            .any(|existing| !existing.is_empty() && existing.eq_ignore_ascii_case(candidate_hash))
 }
 #[derive(Debug, Clone)]
 pub struct FileEntry {
@@ -122,6 +133,11 @@ pub enum Event {
     Prepared(Vec<FileEntry>),
     Trackers(Vec<String>),
     Status(String),
+    PauseConfirmed {
+        progress_bytes: u64,
+        total_bytes: u64,
+        complete: bool,
+    },
     Stats {
         text: String,
         paused: bool,
@@ -195,9 +211,6 @@ impl Worker {
     }
     pub fn stop(&self) {
         let _ = self.cancel.send(true);
-    }
-    pub fn finished(&self) -> bool {
-        self.join.as_ref().is_none_or(|j| j.is_finished())
     }
     pub fn join(&mut self) {
         if let Some(j) = self.join.take() {
@@ -526,7 +539,19 @@ async fn run(
             tokio::select! {
                 c=commands.recv()=> {
                     match c.context("Comando interrompido.")? {
-                        Command::Pause=> {session.pause(&h).await?;}
+                        Command::Pause=> {
+                            if !h.is_paused() {
+                                session.pause(&h).await?;
+                            }
+                            if h.is_paused() {
+                                let stats = h.stats();
+                                let _ = tx.send(Event::PauseConfirmed {
+                                    progress_bytes: stats.progress_bytes,
+                                    total_bytes: stats.total_bytes,
+                                    complete: completed || stats.finished,
+                                });
+                            }
+                        }
                         Command::Resume=> {if !completed {session.unpause(&h).await?;}}
                         Command::Limits {down,up}=>{
                             session.ratelimits.set_download_bps(NonZeroU32::new(down));
@@ -538,7 +563,7 @@ async fn run(
                 _=interval.tick()=>{
                     let stats=h.stats();
                     if stats.finished && !completed {
-                        session.pause(&h).await?;
+                        if !h.is_paused() { session.pause(&h).await?; }
                         completed=true;
                     }
                     let state=if completed {"Concluído — compartilhamento parado"}
@@ -587,6 +612,21 @@ async fn run(
         _=stop.changed()=>Ok(()),
     };
     let _ = tokio::time::timeout(Duration::from_secs(5), session.stop()).await;
+    // The session has stopped accepting transfers. Collect the final verified
+    // counters before Stopped is sent, including when cancellation interrupted
+    // the command or sampling loop.
+    session.with_torrents(|torrents| {
+        for (_, handle) in torrents {
+            let stats = handle.stats();
+            if handle.is_paused() || stats.finished {
+                let _ = tx.send(Event::PauseConfirmed {
+                    progress_bytes: stats.progress_bytes,
+                    total_bytes: stats.total_bytes,
+                    complete: stats.finished,
+                });
+            }
+        }
+    });
     result
 }
 #[cfg(test)]
@@ -688,16 +728,68 @@ mod tests {
         let error = torrent_info_hash(&v2).unwrap_err().to_string();
         assert!(error.contains("v2 ainda não é compatível"), "{error}");
     }
+    fn base32_encode_hex20(hex: &str) -> String {
+        const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let mut out = String::with_capacity(32);
+        let mut buffer = 0u16;
+        let mut bits = 0u8;
+        for byte in bytes {
+            buffer = (buffer << 8) | byte as u16;
+            bits += 8;
+            while bits >= 5 {
+                bits -= 5;
+                out.push(ALPHABET[((buffer >> bits) & 0x1f) as usize] as char);
+            }
+        }
+        if bits > 0 {
+            out.push(ALPHABET[((buffer << (5 - bits)) & 0x1f) as usize] as char);
+        }
+        out
+    }
     #[test]
-    fn detects_duplicate_torrent_by_v1_infohash() {
-        let root = scratch("torrent-duplicate");
+    fn detects_duplicate_between_torrent_file_and_magnet_in_both_directions() {
+        let root = scratch("torrent-duplicate-both");
         let path = root.join("same.torrent");
+        let other_path = root.join("other.torrent");
         std::fs::write(&path, valid_torrent_bytes()).unwrap();
-        let hash = torrent_info_hash(&path.to_string_lossy()).unwrap();
-        let magnet = format!("MAGNET:?xt=urn:btih:{hash}");
-        let magnet_hash = torrent_info_hash(&magnet).unwrap();
-        assert!(has_duplicate_info_hash(&magnet_hash, [hash.clone()]));
-        assert!(!has_duplicate_info_hash(&magnet_hash, ["0000000000000000000000000000000000000000".to_string()]));
+        let other_bytes = b"d4:infod6:lengthi2e4:name4:test12:piece lengthi2e6:pieces20:01234567890123456789ee";
+        std::fs::write(&other_path, other_bytes).unwrap();
+        let torrent_hash = torrent_info_hash(&path.to_string_lossy()).unwrap();
+        let other_hash = torrent_info_hash(&other_path.to_string_lossy()).unwrap();
+        assert_ne!(torrent_hash, other_hash);
+
+        let magnets = [
+            format!("magnet:?xt=urn:btih:{torrent_hash}&dn=Exemplo&tr=http://127.0.0.1:8080/announce"),
+            format!("MAGNET:?xt=urn:btih:{}", torrent_hash.to_ascii_uppercase()),
+            format!("magnet:?xt=urn:btih:{}", base32_encode_hex20(&torrent_hash)),
+        ];
+        for magnet in &magnets {
+            let magnet_hash = torrent_info_hash(magnet).unwrap();
+            assert_eq!(magnet_hash, torrent_hash, "{magnet}");
+            // .torrent cadastrado primeiro, depois magnet
+            assert!(has_duplicate_info_hash(&magnet_hash, [torrent_hash.clone()]), "{magnet}");
+            // magnet cadastrado primeiro, depois .torrent
+            assert!(has_duplicate_info_hash(&torrent_hash, [magnet_hash.clone()]), "{magnet}");
+            // outro torrent nao e duplicado
+            assert!(!has_duplicate_info_hash(&other_hash, [magnet_hash]), "{magnet}");
+        }
+        // Fallback e persistencia: mesmo apos remover o arquivo .torrent, o hash salvo detecta o magnet.
+        std::fs::remove_file(&path).unwrap();
+        assert!(resolve_info_hash(&path.to_string_lossy(), None).is_none());
+        let saved_hash = resolve_info_hash(&path.to_string_lossy(), Some(&torrent_hash.to_ascii_uppercase())).unwrap();
+        assert_eq!(saved_hash, torrent_hash);
+        let magnet_hash = torrent_info_hash(&magnets[0]).unwrap();
+        assert!(has_duplicate_info_hash(&magnet_hash, [saved_hash]));
+        // Hash salvo prevalece se o arquivo no mesmo caminho for trocado por outro torrent.
+        let replaced = resolve_info_hash(&other_path.to_string_lossy(), Some(&torrent_hash)).unwrap();
+        assert_eq!(replaced, torrent_hash);
+        // Hash em cache invalido cai para a origem.
+        assert_eq!(resolve_info_hash(&other_path.to_string_lossy(), Some("invalido")).unwrap(), other_hash);
+        assert!(!has_duplicate_info_hash("", ["".to_string()]));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
@@ -738,6 +830,109 @@ mod tests {
 #[cfg(test)]
 mod transfer_tests {
     use super::*;
+    #[test]
+    fn torrent_pause_shutdown_and_partial_resume_from_catalog() {
+        use std::io::{Read, Write};
+        let root = std::env::temp_dir().join(format!("flowdm-item04-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&root).unwrap();
+        let seed = root.join("seed");
+        std::fs::create_dir(&seed).unwrap();
+        let bytes: Vec<u8> = (0..1048576).map(|i| (i % 251) as u8).collect();
+        std::fs::write(seed.join("a.bin"), &bytes).unwrap();
+        std::fs::write(seed.join("b.bin"), &bytes).unwrap();
+        let tracker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        tracker.set_nonblocking(true).unwrap();
+        let tracker_url = format!("http://{}/announce", tracker.local_addr().unwrap());
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (session, metadata, hash, port) = rt.block_on(async {
+            let torrent = librqbit::create_torrent(&seed, librqbit::CreateTorrentOptions {
+                name: Some("item04"), trackers: vec![tracker_url.clone()], piece_length: Some(32768),
+            }, &librqbit::spawn_utils::BlockingSpawner::new(2)).await.unwrap();
+            let metadata = torrent.as_bytes().unwrap();
+            let session = Session::new_with_opts(seed.clone(), SessionOptions {
+                dht: None, disable_trackers: true, disable_local_service_discovery: true,
+                listen: Some(librqbit::ListenerOptions { listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(), enable_upnp_port_forwarding: false, ..Default::default() }),
+                ..Default::default()
+            }).await.unwrap();
+            let h = session.add_torrent(AddTorrent::from_bytes(metadata.clone()), Some(AddTorrentOptions {
+                overwrite: true, output_folder: Some(seed.to_string_lossy().into_owned()), disable_trackers: true, ..Default::default()
+            })).await.unwrap().into_handle().unwrap();
+            h.wait_until_initialized().await.unwrap();
+            let port = session.listen_addr().unwrap().port();
+            (session, metadata, torrent.info_hash().as_string(), port)
+        });
+        let finish = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = finish.clone();
+        let tracker_thread = std::thread::spawn(move || {
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                let Ok((mut stream, _)) = tracker.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                let mut request = [0; 8192];
+                if stream.read(&mut request).is_err() { continue; }
+                let mut body = b"d8:intervali5e5:peers6:".to_vec();
+                body.extend_from_slice(&[127, 0, 0, 1, (port >> 8) as u8, port as u8]);
+                body.push(b'e');
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(&body);
+            }
+        });
+        let path = root.join("fixture.torrent");
+        std::fs::write(&path, metadata).unwrap();
+        fn wait_event(worker: &Worker, predicate: impl Fn(&Event) -> bool) -> Event {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            loop {
+                assert!(std::time::Instant::now() < deadline, "torrent event timed out");
+                match worker.events.recv_timeout(Duration::from_secs(1)) {
+                    Ok(Event::Error(e)) => panic!("torrent worker: {e}"),
+                    Ok(event) if predicate(&event) => return event,
+                    Ok(Event::Stopped) => panic!("worker stopped prematurely"),
+                    _ => {}
+                }
+            }
+        }
+        for (index, source) in [path.to_string_lossy().into_owned(), format!("magnet:?xt=urn:btih:{hash}&tr={tracker_url}")].into_iter().enumerate() {
+            let dest = root.join(format!("output-{index}"));
+            let mut worker = Worker::prepare(source.clone(), dest.clone()).unwrap();
+            wait_event(&worker, |e| matches!(e, Event::Prepared(files) if files.len() == 2));
+            worker.send(Command::Start { files: vec![0], down: 128 * 1024, up: 0 });
+            wait_event(&worker, |e| matches!(e, Event::Stats { progress_bytes, complete: false, .. } if *progress_bytes > 0));
+            worker.send(Command::Pause);
+            let paused = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { complete: false, .. }));
+            let Event::PauseConfirmed { progress_bytes: before, .. } = paused else { unreachable!() };
+            worker.send(Command::Resume);
+            wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, .. }));
+            worker.stop();
+            let final_event = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { .. }));
+            let Event::PauseConfirmed { progress_bytes, total_bytes, .. } = final_event else { unreachable!() };
+            assert!(progress_bytes >= before);
+            wait_event(&worker, |e| matches!(e, Event::Stopped));
+            worker.join();
+            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone() };
+            crate::torrent_registry::save(&root, &[entry.clone()]).unwrap();
+            let restored = crate::torrent_registry::read(&root).unwrap().remove(0);
+            assert_eq!(restored, entry);
+            let mut resumed = Worker::resume_saved(restored.source, restored.destination).unwrap();
+            wait_event(&resumed, |e| matches!(e, Event::Prepared(_)));
+            resumed.send(Command::Start { files: restored.files, down: 0, up: 0 });
+            wait_event(&resumed, |e| matches!(e, Event::Stats { complete: true, .. }));
+            resumed.stop();
+            resumed.join();
+            assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
+            assert!(!dest.join("b.bin").exists() || std::fs::read(dest.join("b.bin")).unwrap() != bytes);
+            crate::torrent_registry::save(&root, &[]).unwrap();
+            assert!(crate::torrent_registry::read(&root).unwrap().is_empty());
+            assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
+            assert!(dest.join(MARKER).exists());
+            std::fs::write(dest.join(MARKER), "invalid").unwrap();
+            assert!(Worker::resume_saved(source, dest.clone()).is_err());
+            assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
+        }
+        finish.store(true, std::sync::atomic::Ordering::Relaxed);
+        tracker_thread.join().unwrap();
+        rt.block_on(session.stop());
+        drop(rt);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
     fn concurrent_torrent_sessions_resume_exact_pieces() {

@@ -7,7 +7,7 @@
 | 01 | Revisar o funcionamento atual do Torrent/Magnet, registrando o que já funciona e o que está quebrado | 🟢 Concluído |
 | 02 | Revisar adicionar torrent por arquivo .torrent e por link Magnet, incluindo validação e erros | 🟢 Concluído |
 | 03 | Revisar a janela de tarefas Torrent/Magnet, lista de arquivos e seleção do que baixar | 🟢 Concluído |
-| 04 | Revisar pausa, retomada e cancelamento de torrents, incluindo reabertura do programa | 🔴 Pendente |
+| 04 | Revisar pausa, retomada e cancelamento de torrents, incluindo reabertura do programa | 🟢 Concluído |
 | 05 | Revisar filas e prioridades dos torrents junto das filas de download | 🔴 Pendente |
 | 06 | Revisar limites de velocidade e de conexões no Torrent | 🔴 Pendente |
 | 07 | Revisar estabilidade: peers, trackers, DHT e recuperação de falhas de rede | 🔴 Pendente |

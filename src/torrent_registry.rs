@@ -23,6 +23,7 @@ pub struct Entry {
     pub last_attempt_at: String,
     pub last_rate: u64,
     pub last_remaining: u64,
+    pub info_hash: String,
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -63,6 +64,9 @@ fn validate(e: &Entry) -> io::Result<()> {
     if !e.files.iter().all(|n| unique.insert(*n)) {
         return Err(invalid("Arquivo repetido"));
     }
+    if !e.info_hash.is_empty() && !crate::torrent::is_valid_info_hash(&e.info_hash) {
+        return Err(invalid("Infohash invalido"));
+    }
     Ok(())
 }
 pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
@@ -81,11 +85,19 @@ pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
         let mut value = json!({"id":e.id,"source":e.source,"destination":e.destination.to_string_lossy(),
      "files":e.files,"down":e.down,"up":e.up,"status":e.status,
      "progress":e.progress,"total":e.total});
-        if !e.started_at.is_empty() || !e.last_attempt_at.is_empty() || e.last_rate > 0 || e.last_remaining > 0 {
+        if !e.started_at.is_empty()
+            || !e.last_attempt_at.is_empty()
+            || e.last_rate > 0
+            || e.last_remaining > 0
+            || !e.info_hash.is_empty()
+        {
             value["started_at"] = json!(e.started_at);
             value["last_attempt_at"] = json!(e.last_attempt_at);
             value["last_rate"] = json!(e.last_rate);
             value["last_remaining"] = json!(e.last_remaining);
+        }
+        if !e.info_hash.is_empty() {
+            value["info_hash"] = json!(e.info_hash.to_ascii_lowercase());
         }
         values.push(value);
     }
@@ -123,7 +135,7 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for row in list {
         let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
-        if map.len() != 9 && map.len() != 13 {
+        if map.len() != 9 && map.len() != 13 && map.len() != 14 {
             return Err(invalid("Campos inesperados"));
         }
         let str_field = |key: &str| -> io::Result<String> {
@@ -160,10 +172,19 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
             status: str_field("status")?,
             progress: number("progress")?,
             total: number("total")?,
-            started_at: if map.len() == 13 { str_field("started_at")? } else { String::new() },
-            last_attempt_at: if map.len() == 13 { str_field("last_attempt_at")? } else { String::new() },
-            last_rate: if map.len() == 13 { number("last_rate")? } else { 0 },
-            last_remaining: if map.len() == 13 { number("last_remaining")? } else { 0 },
+            started_at: if map.len() >= 13 { str_field("started_at")? } else { String::new() },
+            last_attempt_at: if map.len() >= 13 { str_field("last_attempt_at")? } else { String::new() },
+            last_rate: if map.len() >= 13 { number("last_rate")? } else { 0 },
+            last_remaining: if map.len() >= 13 { number("last_remaining")? } else { 0 },
+            info_hash: if map.len() == 14 {
+                let hash = str_field("info_hash")?;
+                if hash.is_empty() {
+                    return Err(invalid("Infohash invalido"));
+                }
+                hash
+            } else {
+                String::new()
+            },
         };
         validate(&row)?;
         entries.push(row);
@@ -238,6 +259,7 @@ mod tests {
             last_attempt_at: String::new(),
             last_rate: 0,
             last_remaining: 0,
+            info_hash: String::new(),
         }
     }
     #[test]
@@ -272,6 +294,88 @@ mod tests {
         a = example();
         a.progress = 101;
         assert!(encode(&[a]).is_err());
+    }
+    #[test]
+    fn persists_info_hash_and_reads_legacy_records() {
+        let mut entry = example();
+        entry.info_hash = "0123456789abcdef0123456789abcdef01234567".into();
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry.clone()]);
+
+        let mut bad = entry.clone();
+        bad.info_hash = "not-a-hash".into();
+        assert!(encode(&[bad]).is_err());
+
+        // Legacy 9-field and 13-field formats decode with empty info_hash.
+        let legacy9 = serde_json::to_vec(&json!([{
+            "id": 8,
+            "source": "C:\\test\\sample.torrent",
+            "destination": "C:\\downloads\\safe",
+            "files": [0, 2],
+            "down": 0,
+            "up": 262144,
+            "status": "paused",
+            "progress": 7,
+            "total": 100
+        }])).unwrap();
+        let wrap = |body: &[u8]| {
+            let hash = ring::digest::digest(&ring::digest::SHA256, body);
+            let mut out = MAGIC.to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(hash.as_ref());
+            out.extend_from_slice(body);
+            out
+        };
+        assert_eq!(decode(&wrap(&legacy9)).unwrap()[0].info_hash, "");
+
+        let legacy13 = serde_json::to_vec(&json!([{
+            "id": 8,
+            "source": "C:\\test\\sample.torrent",
+            "destination": "C:\\downloads\\safe",
+            "files": [0, 2],
+            "down": 0,
+            "up": 262144,
+            "status": "paused",
+            "progress": 7,
+            "total": 100,
+            "started_at": "2026-12-24",
+            "last_attempt_at": "",
+            "last_rate": 0,
+            "last_remaining": 0
+        }])).unwrap();
+        assert_eq!(decode(&wrap(&legacy13)).unwrap()[0].info_hash, "");
+
+        let empty_hash_14 = serde_json::to_vec(&json!([{
+            "id": 8,
+            "source": "C:\\test\\sample.torrent",
+            "destination": "C:\\downloads\\safe",
+            "files": [0, 2],
+            "down": 0,
+            "up": 262144,
+            "status": "paused",
+            "progress": 7,
+            "total": 100,
+            "started_at": "",
+            "last_attempt_at": "",
+            "last_rate": 0,
+            "last_remaining": 0,
+            "info_hash": ""
+        }])).unwrap();
+        assert!(decode(&wrap(&empty_hash_14)).is_err());
+
+        let unknown_10 = serde_json::to_vec(&json!([{
+            "id": 8,
+            "source": "C:\\test\\sample.torrent",
+            "destination": "C:\\downloads\\safe",
+            "files": [0, 2],
+            "down": 0,
+            "up": 262144,
+            "status": "paused",
+            "progress": 7,
+            "total": 100,
+            "info_hash": "0123456789abcdef0123456789abcdef01234567"
+        }])).unwrap();
+        assert!(decode(&wrap(&unknown_10)).is_err());
     }
     #[test]
     fn unknown_json_fields_fail_closed() {

@@ -519,11 +519,18 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     return;
                 }
             };
-            let existing_hashes = (*APP)
-                .torrent_jobs
-                .values()
-                .filter_map(|job| job.info_hash.clone())
-                .collect::<Vec<_>>();
+            let mut existing_hashes = Vec::new();
+            for job in (*APP).torrent_jobs.values_mut() {
+                if let Some(existing) =
+                    crate::torrent::resolve_info_hash(&job.source, job.info_hash.as_deref())
+                {
+                    if job.info_hash.is_none() {
+                        job.info_hash = Some(existing.clone());
+                        (*APP).torrent_dirty = true;
+                    }
+                    existing_hashes.push(existing);
+                }
+            }
             if crate::torrent::has_duplicate_info_hash(&info_hash, existing_hashes) {
                 set_text(item(h, 718), "Este torrent já está na lista (infohash duplicado).");
                 return;
@@ -671,18 +678,11 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
     }
 }
 unsafe fn torrent_pause_id(id: u64) {
-    if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
-        job.live = None;
-        if let Some(w) = &job.worker {
-            w.send(crate::torrent::Command::Pause);
-        }
-    }
-    if let Some(i) = torrent_index(id) {
-        if (&mut (*APP).downloads)[i].status == Status::Running {
-            let d = &mut (&mut (*APP).downloads)[i];
-            d.last_attempt_at = transfer_local_timestamp();
-            d.status = Status::Paused;
-            (*APP).torrent_dirty = true;
+    if torrent_index(id).is_some_and(|i| (&(*APP).downloads)[i].status == Status::Running) {
+        if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+            if let Some(w) = &job.worker {
+                w.send(crate::torrent::Command::Pause);
+            }
         }
     }
     torrent_render_view();
@@ -786,8 +786,28 @@ unsafe fn poll_torrent() {
         };
         let mut finished = false;
         if let Some(worker) = &job.worker {
-            while let Ok(event) = worker.events.try_recv() {
+            loop {
+                let event = match worker.events.try_recv() {
+                    Ok(event) => event,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => { finished = true; break; }
+                };
                 match event {
+                    Event::PauseConfirmed { progress_bytes, total_bytes, complete } => {
+                        job.live = None;
+                        let d = &mut (&mut (*APP).downloads)[idx];
+                        d.total = total_bytes;
+                        d.total_known = total_bytes > 0;
+                        d.segment_lengths[0] = total_bytes;
+                        d.parts[0] = progress_bytes.min(total_bytes);
+                        d.actual_rate = 0;
+                        d.last_attempt_at = transfer_local_timestamp();
+                        if !job.remove_on_stopped && d.status != Status::Error {
+                            d.status = if complete || d.status == Status::Complete { Status::Complete } else { Status::Paused };
+                        }
+                        (*APP).torrent_dirty = true;
+                        refresh = true;
+                    }
                     Event::Trackers(trackers) => {
                         job.trackers = trackers;
                         refresh = true;
@@ -800,7 +820,7 @@ unsafe fn poll_torrent() {
                         d.total_known = true;
                         d.segment_lengths[0] = total;
                         d.description = ui_format("BitTorrent: {} arquivo(s)", &[format!("{}", job.files.len())]);
-                        if job.pending_start {
+                        if job.pending_start && !(*APP).closing && !job.remove_on_stopped {
                             job.pending_start = false;
                             if job.selected_files.iter().all(|i| *i < job.files.len())
                                 && !job.selected_files.is_empty()
@@ -863,10 +883,12 @@ unsafe fn poll_torrent() {
                         }
                         job.last_bytes = progress_bytes;
                         job.last_time = Instant::now();
-                        d.status = if complete {
+                        d.status = if job.remove_on_stopped {
+                            Status::Stopping
+                        } else if complete {
                             Status::Complete
                         } else if paused {
-                            Status::Paused
+                            d.status
                         } else {
                             Status::Running
                         };
@@ -877,9 +899,6 @@ unsafe fn poll_torrent() {
                         finished = true;
                     }
                 }
-            }
-            if worker.finished() {
-                finished = true;
             }
         }
         if finished {
@@ -892,11 +911,9 @@ unsafe fn poll_torrent() {
                 remove.push(id)
             } else {
                 let d = &mut (&mut (*APP).downloads)[idx];
-                if matches!(
-                    d.status,
-                    Status::Running | Status::Stopping | Status::Queued
-                ) {
-                    d.status = Status::Paused;
+                if !(*APP).closing && matches!(d.status, Status::Running | Status::Stopping) {
+                    d.status = Status::Error;
+                    d.error = "Worker encerrado sem confirmação de pausa.".into();
                 }
             }
             (*APP).torrent_dirty = true;
@@ -947,6 +964,8 @@ unsafe fn torrent_save() -> std::io::Result<()> {
             continue;
         };
         let d = &(&mut (*APP).downloads)[idx];
+        let info_hash = crate::torrent::resolve_info_hash(&job.source, job.info_hash.as_deref())
+            .unwrap_or_default();
         records.push(crate::torrent_registry::Entry {
             id: *id,
             source: job.source.clone(),
@@ -958,6 +977,7 @@ unsafe fn torrent_save() -> std::io::Result<()> {
                 Status::Complete => "complete",
                 Status::Error => "error",
                 Status::Queued => "pending",
+                Status::Running | Status::Stopping => "running",
                 _ => "paused",
             }
             .into(),
@@ -967,6 +987,7 @@ unsafe fn torrent_save() -> std::io::Result<()> {
             last_attempt_at: d.last_attempt_at.clone(),
             last_rate: d.last_rate,
             last_remaining: d.last_remaining,
+            info_hash,
         });
     }
     records.sort_by_key(|r| r.id);
@@ -998,10 +1019,10 @@ unsafe fn torrent_load() {
         d.url = entry.source.clone();
         d.destination = entry.destination.to_string_lossy().into_owned();
         d.total = entry.total;
-        d.parts = [0; 20];
+        d.parts = [0; 32];
         d.parts[0] = entry.progress;
         d.total_known = entry.total > 0;
-        d.segment_lengths = [0; 20];
+        d.segment_lengths = [0; 32];
         d.segment_lengths[0] = entry.total;
         d.set_resume_capability(Some(true));
         d.actual_rate = 0;
@@ -1020,7 +1041,10 @@ unsafe fn torrent_load() {
         if entry.status == "pending" {
             d.status = Status::Queued;
         }
-        let info_hash = crate::torrent::torrent_info_hash(&entry.source).ok();
+        let info_hash = crate::torrent::resolve_info_hash(
+            &entry.source,
+            (!entry.info_hash.is_empty()).then_some(entry.info_hash.as_str()),
+        );
         let mut job = TorrentJob::new(entry.source, info_hash, entry.destination, None);
         job.selected_files = entry.files;
         job.down = entry.down;
