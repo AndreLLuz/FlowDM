@@ -8521,7 +8521,17 @@ unsafe extern "system" fn header_subclass(
 ) -> isize {
     // Right-click anywhere on the header row opens Columns, like IDM.
     if m == 0x205 && h == SendMessageW((*APP).list, 0x101f, 0, 0) as Hwnd {
-        open_columns_dialog();
+        // IDM-style floating "Colunas..." button: a one-item popup menu.
+        let menu = CreatePopupMenu();
+        AppendMenuW(menu, 0, 1, wide(&format!("{}...", ui_text("Colunas"))).as_ptr());
+        let mut point = Point::default();
+        GetCursorPos(&mut point);
+        SetForegroundWindow((*APP).main);
+        let selected = TrackPopupMenu(menu, 0x100 | 0x2, point.x, point.y, 0, (*APP).main, null());
+        DestroyMenu(menu);
+        if selected == 1 {
+            open_columns_dialog();
+        }
         return 0;
     }
     if m == 0x82 {
