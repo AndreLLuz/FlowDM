@@ -148,7 +148,7 @@ Clique em Agendar para abrir o gerenciador de filas. A fila Principal e a fila S
 ## Agendamento
 Defina dias da semana e horários locais de início e parada para cada fila. O FlowDM deve permanecer aberto para executar as ações programadas. Horários perdidos enquanto o aplicativo estava fechado não são recuperados retroativamente.
 
-O agendamento de filas é exclusivo dos downloads HTTP/HTTPS, e não controla os torrents. Consulte o capítulo Agendar filas para exemplos.
+Downloads HTTP/HTTPS e torrents compartilham as mesmas filas, limites de simultâneos, prioridades e agendamento. Um torrent novo entra na fila padrão e só começa depois da seleção de arquivos. Consulte o capítulo Agendar filas para exemplos.
 
 @@13|12|Agendar filas
 ## Exemplo de configuração
@@ -225,7 +225,7 @@ Não nesta versão. O menu Verificar atualizações abre a página de versões d
 Clique no botão Imprimir na janela de ajuda: será aberta a versão HTML offline do manual no navegador padrão, onde você poderá pressionar Ctrl+P.
 
 ## Posso programar torrents?
-O agendador de filas atual atende HTTP/HTTPS; torrents são gerenciados de forma independente.
+Sim. Torrents pertencem às mesmas filas dos downloads HTTP/HTTPS: podem ser movidos de fila, reordenados e respondem a iniciar/parar fila e ao agendamento, respeitando os limites simultâneos da fila e o global.
 
 @@18|-1|Atalhos e segurança
 ## Atalhos

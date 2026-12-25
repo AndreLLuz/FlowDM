@@ -15,6 +15,8 @@ struct TorrentJob {
     down: u32,
     up: u32,
     pending_start: bool,
+    /// Start was already sent to this worker; later resumes use Resume.
+    started: bool,
     remove_on_stopped: bool,
     last_text: String,
     last_time: Instant,
@@ -37,6 +39,7 @@ impl TorrentJob {
             down: 0,
             up: 256 * 1024,
             pending_start: false,
+            started: false,
             remove_on_stopped: false,
             last_text: String::new(),
             last_time: Instant::now(),
@@ -49,6 +52,102 @@ fn torrent_source(source: &str) -> bool {
 }
 unsafe fn torrent_index(id: u64) -> Option<usize> {
     (*APP).downloads.iter().position(|d| d.id == id)
+}
+/// Torrents committed to start (dispatched or manually resumed) that are
+/// still preparing metadata: they hold a queue/global slot.
+unsafe fn torrent_busy_ids() -> std::collections::HashSet<u64> {
+    (*APP)
+        .torrent_jobs
+        .iter()
+        .filter(|(_, job)| job.pending_start && job.worker.is_some())
+        .map(|(id, _)| *id)
+        .collect()
+}
+/// A queued torrent may auto-start only after file selection; HTTP tasks
+/// always may. A pending torrent is already starting.
+unsafe fn torrent_can_dispatch(d: &Download) -> bool {
+    if !torrent_source(&d.url) {
+        return true;
+    }
+    (*APP)
+        .torrent_jobs
+        .get(&d.id)
+        .is_some_and(|job| !job.selected_files.is_empty() && !job.pending_start)
+}
+unsafe fn torrent_slot_available(id: u64) -> bool {
+    (*APP)
+        .queue_plan
+        .slot_available_with_busy(id, &(*APP).downloads, &torrent_busy_ids())
+}
+/// Starts/resumes a torrent whose slot was already reserved by dispatch
+/// or checked by a manual start. Selection must be non-empty.
+unsafe fn torrent_begin_transfer(id: u64) {
+    (*APP).waiting_for_slot.remove(&id);
+    let Some(idx) = torrent_index(id) else { return };
+    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else { return };
+    if job.selected_files.is_empty() || job.pending_start {
+        return;
+    }
+    if let Some(worker) = &job.worker {
+        if job.files.is_empty() {
+            // Metadata still preparing; Prepared will send Start.
+            job.pending_start = true;
+            let d = &mut (&mut (*APP).downloads)[idx];
+            d.status = Status::Queued;
+            d.pause_reason = PauseReason::Shutdown;
+            d.error.clear();
+        } else if job.started {
+            job.live = None;
+            worker.send(crate::torrent::Command::Resume);
+            let d = &mut (&mut (*APP).downloads)[idx];
+            d.status = Status::Running;
+            d.pause_reason = PauseReason::Shutdown;
+            d.error.clear();
+            record_transfer_start(d);
+        } else {
+            worker.send(crate::torrent::Command::Start {
+                files: job.selected_files.clone(),
+                down: job.down,
+                up: job.up,
+            });
+            job.started = true;
+            let d = &mut (&mut (*APP).downloads)[idx];
+            d.status = Status::Running;
+            d.pause_reason = PauseReason::Shutdown;
+            d.error.clear();
+            record_transfer_start(d);
+        }
+    } else {
+        let source = job.source.clone();
+        let dest = job.destination.clone();
+        let result = if dest.exists() {
+            crate::torrent::Worker::resume_saved(source, dest)
+        } else {
+            crate::torrent::Worker::prepare(source, dest)
+        };
+        match result {
+            Ok(worker) => {
+                job.worker = Some(worker);
+                job.pending_start = true;
+                job.started = false;
+                job.last_time = Instant::now();
+                job.last_bytes = 0;
+                let d = &mut (&mut (*APP).downloads)[idx];
+                d.status = Status::Queued;
+                d.pause_reason = PauseReason::Shutdown;
+                d.error.clear();
+            }
+            Err(e) => {
+                let d = &mut (&mut (*APP).downloads)[idx];
+                d.status = Status::Error;
+                d.pause_reason = PauseReason::Manual;
+                d.error = e.to_string();
+                job.last_text =
+                    ui_format("Retomada segura indisponivel: {e:#}", &[format!("{:#}", e)]);
+            }
+        }
+    }
+    (*APP).torrent_dirty = true;
 }
 unsafe fn torrent_entry_name(source: &str, id: u64) -> String {
     if crate::torrent::is_magnet_source(source) {
@@ -470,7 +569,11 @@ unsafe fn torrent_render_view() {
         prepared && matches!(task.status, Status::Queued | Status::Paused) && job.worker.is_some(),
     );
     enable(h, 713, prepared && job.worker.is_some());
-    enable(h, 715, task.status == Status::Running);
+    enable(
+        h,
+        715,
+        matches!(task.status, Status::Running | Status::Queued),
+    );
     enable(
         h,
         716,
@@ -570,6 +673,9 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     (*APP)
                         .torrent_jobs
                         .insert(id, TorrentJob::new(source, Some(info_hash), dest, Some(worker)));
+                    let default_queue = (*APP).queue_plan.default_queue;
+                    (*APP).queue_plan.assign(id, default_queue);
+                    (*APP).queue_dirty = true;
                     (*APP).torrent_focus = Some(id);
                     (*APP).selection = (*APP).downloads.len() - 1;
                     (*APP).category = -1;
@@ -643,21 +749,34 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
                     return;
                 }
-                job.selected_files = selected.clone();
+                if !job.started {
+                    job.selected_files = selected;
+                }
                 job.draft_files = None;
-                if let Some(w) = &job.worker {
-                    w.send(Command::Start {
-                        files: selected,
-                        down,
-                        up,
-                    });
+                (*APP).requeue_after_stop.remove(&id_task);
+                if torrent_slot_available(id_task) {
+                    torrent_begin_transfer(id_task);
+                    if let Some(job) = (*APP).torrent_jobs.get_mut(&id_task) {
+                        job.last_text =
+                            ui_text("Iniciando transferencia e verificando pecas...").into();
+                    }
+                } else {
+                    // No slot: stay queued in its queue, in order, and
+                    // promote automatically when a slot frees.
+                    (*APP).waiting_for_slot.insert(id_task);
+                    if let Some(i) = torrent_index(id_task) {
+                        let d = &mut (&mut (*APP).downloads)[i];
+                        d.status = Status::Queued;
+                        d.pause_reason = PauseReason::Shutdown;
+                    }
+                    if let Some(job) = (*APP).torrent_jobs.get_mut(&id_task) {
+                        job.last_text = ui_text(
+                            "Limite de downloads simultâneos atingido. A tarefa aguarda uma vaga na fila.",
+                        )
+                        .into();
+                    }
+                    (*APP).torrent_dirty = true;
                 }
-                if let Some(i) = torrent_index(id_task) {
-                    let d = &mut (&mut (*APP).downloads)[i];
-                    d.status = Status::Running;
-                    record_transfer_start(d);
-                }
-                job.last_text = ui_text("Iniciando transferencia e verificando pecas...").into();
             } else if let Some(w) = &job.worker {
                 w.send(Command::Limits { down, up });
             }
@@ -678,12 +797,43 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
     }
 }
 unsafe fn torrent_pause_id(id: u64) {
-    if torrent_index(id).is_some_and(|i| (&(*APP).downloads)[i].status == Status::Running) {
-        if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
-            if let Some(w) = &job.worker {
-                w.send(crate::torrent::Command::Pause);
+    torrent_pause_id_with_reason(id, PauseReason::Manual);
+}
+unsafe fn torrent_pause_id_with_reason(id: u64, reason: PauseReason) {
+    let Some(idx) = torrent_index(id) else { return };
+    let status = (&(*APP).downloads)[idx].status;
+    if reason == PauseReason::Manual {
+        (*APP).requeue_after_stop.remove(&id);
+        (*APP).waiting_for_slot.remove(&id);
+    }
+    match status {
+        Status::Running => {
+            (&mut (*APP).downloads)[idx].pause_reason = reason;
+            if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+                if let Some(w) = &job.worker {
+                    w.send(crate::torrent::Command::Pause);
+                }
             }
+            (*APP).torrent_dirty = true;
         }
+        Status::Queued => {
+            // Waiting for a slot or preparing metadata: revoke any
+            // committed start. Queue stop keeps it queued for the next
+            // queue start; manual pause parks it until resumed.
+            if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+                job.pending_start = false;
+            }
+            let d = &mut (&mut (*APP).downloads)[idx];
+            d.pause_reason = reason;
+            d.status = if reason == PauseReason::Shutdown {
+                Status::Queued
+            } else {
+                Status::Paused
+            };
+            d.actual_rate = 0;
+            (*APP).torrent_dirty = true;
+        }
+        _ => {}
     }
     torrent_render_view();
 }
@@ -693,26 +843,25 @@ unsafe fn torrent_resume_id(id: u64) {
     }
     let Some(idx) = torrent_index(id) else { return };
     if matches!(
-        (&mut (*APP).downloads)[idx].status,
-        Status::Complete | Status::Stopping
+        (&(*APP).downloads)[idx].status,
+        Status::Complete | Status::Stopping | Status::Running
     ) {
         return;
     }
-    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else {
+    let Some(job) = (*APP).torrent_jobs.get(&id) else {
         return;
     };
-    if job.selected_files.is_empty() && job.worker.is_some() {
-        // A newly prepared torrent must be started by selecting files in its detail window.
-        torrent_show_entry(id);
+    if job.pending_start {
         return;
     }
-    if let Some(w) = &job.worker {
-        job.live = None;
-        w.send(crate::torrent::Command::Resume);
-        let d = &mut (&mut (*APP).downloads)[idx];
-        d.status = Status::Running;
-        record_transfer_start(d);
-    } else {
+    if job.selected_files.is_empty() {
+        if job.worker.is_some() {
+            // A newly prepared torrent must be started by selecting files in its detail window.
+            torrent_show_entry(id);
+            return;
+        }
+        // No worker and no selection yet: prepare metadata for selection.
+        // It stays queued but can_dispatch keeps it out of auto-start.
         let source = job.source.clone();
         let dest = job.destination.clone();
         let result = if dest.exists() {
@@ -722,24 +871,53 @@ unsafe fn torrent_resume_id(id: u64) {
         };
         match result {
             Ok(worker) => {
+                let job = (*APP).torrent_jobs.get_mut(&id).unwrap();
                 job.worker = Some(worker);
-                job.pending_start = !job.selected_files.is_empty();
+                job.started = false;
                 job.last_time = Instant::now();
                 job.last_bytes = 0;
-                (&mut (*APP).downloads)[idx].status = Status::Queued;
-                (&mut (*APP).downloads)[idx].error.clear();
+                let d = &mut (&mut (*APP).downloads)[idx];
+                d.status = Status::Queued;
+                d.error.clear();
+                torrent_show_entry(id);
             }
             Err(e) => {
-                (&mut (*APP).downloads)[idx].status = Status::Error;
-                (&mut (*APP).downloads)[idx].error = e.to_string();
-                job.last_text = ui_format("Retomada segura indisponivel: {e:#}", &[format!("{:#}", e)]);
+                let d = &mut (&mut (*APP).downloads)[idx];
+                d.status = Status::Error;
+                d.pause_reason = PauseReason::Manual;
+                d.error = e.to_string();
+                if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+                    job.last_text =
+                        ui_format("Retomada segura indisponivel: {e:#}", &[format!("{:#}", e)]);
+                }
             }
         }
+        (*APP).torrent_dirty = true;
+        torrent_render_view();
+        return;
     }
-    (*APP).torrent_dirty = true;
+    (*APP).requeue_after_stop.remove(&id);
+    if torrent_slot_available(id) {
+        torrent_begin_transfer(id);
+    } else {
+        (*APP).waiting_for_slot.insert(id);
+        let d = &mut (&mut (*APP).downloads)[idx];
+        d.status = Status::Queued;
+        d.pause_reason = PauseReason::Shutdown;
+        d.error.clear();
+        set_text(
+            item((*APP).main, 13),
+            ui_text("Limite de downloads simultâneos atingido. A tarefa aguarda uma vaga na fila."),
+        );
+        (*APP).torrent_dirty = true;
+    }
     torrent_render_view();
 }
 unsafe fn torrent_remove_id(id: u64) {
+    (*APP).waiting_for_slot.remove(&id);
+    (*APP).queue_plan.remove(id);
+    (*APP).queue_dirty = true;
+    (*APP).requeue_after_stop.remove(&id);
     if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
         job.remove_on_stopped = true;
         if let Some(w) = &job.worker {
@@ -803,7 +981,15 @@ unsafe fn poll_torrent() {
                         d.actual_rate = 0;
                         d.last_attempt_at = transfer_local_timestamp();
                         if !job.remove_on_stopped && d.status != Status::Error {
-                            d.status = if complete || d.status == Status::Complete { Status::Complete } else { Status::Paused };
+                            d.status = if complete || d.status == Status::Complete {
+                                d.pause_reason = PauseReason::Manual;
+                                Status::Complete
+                            } else if (*APP).requeue_after_stop.remove(&id) {
+                                // Queue stop: wait in queue for next start.
+                                Status::Queued
+                            } else {
+                                Status::Paused
+                            };
                         }
                         (*APP).torrent_dirty = true;
                         refresh = true;
@@ -830,10 +1016,13 @@ unsafe fn poll_torrent() {
                                     down: job.down,
                                     up: job.up,
                                 });
+                                job.started = true;
                                 d.status = Status::Running;
+                                d.pause_reason = PauseReason::Shutdown;
                                 record_transfer_start(d);
                             } else {
                                 d.status = Status::Error;
+                                d.pause_reason = PauseReason::Manual;
                                 d.error = ui_text("Indices de arquivo alterados; escolha novamente.").into();
                                 worker.stop();
                             }
@@ -847,8 +1036,10 @@ unsafe fn poll_torrent() {
                     }
                     Event::Error(text) => {
                         job.last_text = text.clone();
+                        job.pending_start = false;
                         let d = &mut (&mut (*APP).downloads)[idx];
                         d.status = Status::Error;
+                        d.pause_reason = PauseReason::Manual;
                         d.error = text;
                         (*APP).torrent_dirty = true;
                         refresh = true;
@@ -883,6 +1074,10 @@ unsafe fn poll_torrent() {
                         }
                         job.last_bytes = progress_bytes;
                         job.last_time = Instant::now();
+                        if complete {
+                            d.pause_reason = PauseReason::Manual;
+                            job.pending_start = false;
+                        }
                         d.status = if job.remove_on_stopped {
                             Status::Stopping
                         } else if complete {
@@ -903,6 +1098,8 @@ unsafe fn poll_torrent() {
         }
         if finished {
             job.live = None;
+            job.pending_start = false;
+            job.started = false;
             if let Some(mut worker) = job.worker.take() {
                 worker.stop();
                 worker.join();
@@ -988,6 +1185,7 @@ unsafe fn torrent_save() -> std::io::Result<()> {
             last_rate: d.last_rate,
             last_remaining: d.last_remaining,
             info_hash,
+            pause_reason: d.pause_reason,
         });
     }
     records.sort_by_key(|r| r.id);
@@ -1030,6 +1228,7 @@ unsafe fn torrent_load() {
         d.last_attempt_at = entry.last_attempt_at;
         d.last_rate = entry.last_rate;
         d.last_remaining = entry.last_remaining;
+        d.pause_reason = entry.pause_reason;
         d.status = if entry.status == "complete" {
             Status::Complete
         } else if entry.status == "error" {

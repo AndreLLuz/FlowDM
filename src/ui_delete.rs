@@ -53,6 +53,7 @@ unsafe fn finish_pending_delete() {
     close_window((*APP).progress);
     close_window((*APP).complete);
     (*APP).jobs.remove(&id);
+    (*APP).waiting_for_slot.remove(&id);
     (*APP).queue_plan.remove(id);
     (*APP).queue_dirty = true;
     (*APP).downloads.remove(idx);

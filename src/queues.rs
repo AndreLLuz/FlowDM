@@ -88,31 +88,54 @@ impl QueuePlan {
         self.queues.iter_mut().find(|q| q.id == id)
     }
     /// Returns the next tasks that may start, in saved queue and task order.
-    /// Running and stopping HTTP tasks both hold a slot.
+    /// Running and stopping tasks (HTTP and torrent) both hold a slot.
     pub fn dispatch_candidates(&self, downloads: &[Download]) -> Vec<u64> {
+        self.dispatch_candidates_with(downloads, &HashSet::new(), &HashSet::new(), |_| true)
+    }
+    /// `busy` holds ids already committed to start but not yet Running
+    /// (a torrent preparing metadata after dispatch/manual resume): they
+    /// hold a slot and are not candidates again. `can_dispatch` excludes
+    /// queued tasks that must not auto-start yet (a torrent still waiting
+    /// for file selection); skipped tasks do not consume a slot.
+    /// `waiting` holds tasks whose manual start was denied only by a
+    /// concurrency limit: they are promoted as soon as a slot frees, even
+    /// when their queue is not started. Queued tasks that never asked to
+    /// start (start-later, scheduled, stopped by Parar fila) are not in
+    /// `waiting` and still require an active queue.
+    pub fn dispatch_candidates_with(
+        &self,
+        downloads: &[Download],
+        busy: &HashSet<u64>,
+        waiting: &HashSet<u64>,
+        can_dispatch: impl Fn(&Download) -> bool,
+    ) -> Vec<u64> {
         use crate::model::Status;
 
-        let is_http = |d: &&Download| d.real && !crate::torrent::is_torrent_source(&d.url);
-        let mut global = downloads
-            .iter()
-            .filter(is_http)
-            .filter(|d| matches!(d.status, Status::Running | Status::Stopping))
-            .count();
+        let holds_slot = |d: &&Download| {
+            d.real
+                && (matches!(d.status, Status::Running | Status::Stopping)
+                    || busy.contains(&d.id))
+        };
+        let mut global = downloads.iter().filter(holds_slot).count();
         let mut per_queue: HashMap<u64, usize> = HashMap::new();
-        for d in downloads.iter().filter(is_http).filter(|d| matches!(d.status, Status::Running | Status::Stopping)) {
+        for d in downloads.iter().filter(holds_slot) {
             *per_queue.entry(self.queue_for(d.id)).or_default() += 1;
         }
         let mut selected = HashSet::new();
         let mut candidates = Vec::new();
-        for queue in self.queues.iter().filter(|q| q.active) {
+        for queue in &self.queues {
             let mut queue_count = per_queue.get(&queue.id).copied().unwrap_or(0);
             for id in &queue.order {
                 if global >= self.global_concurrency as usize || queue_count >= queue.concurrency as usize {
                     break;
                 }
                 let Some(download) = downloads.iter().find(|d| d.id == *id) else { continue };
-                if !download.real || crate::torrent::is_torrent_source(&download.url)
-                    || download.status != Status::Queued || !selected.insert(*id)
+                if (!queue.active && !waiting.contains(id))
+                    || !download.real
+                    || download.status != Status::Queued
+                    || busy.contains(&download.id)
+                    || !can_dispatch(download)
+                    || !selected.insert(*id)
                 {
                     continue;
                 }
@@ -122,13 +145,40 @@ impl QueuePlan {
             }
             per_queue.insert(queue.id, queue_count);
         }
+        // Detached tasks have no queue limit, only the global one.
+        for download in downloads {
+            if global >= self.global_concurrency as usize {
+                break;
+            }
+            if !waiting.contains(&download.id)
+                || self.queue_for(download.id) != 0
+                || !download.real
+                || download.status != Status::Queued
+                || busy.contains(&download.id)
+                || !can_dispatch(download)
+                || !selected.insert(download.id)
+            {
+                continue;
+            }
+            candidates.push(download.id);
+            global += 1;
+        }
         candidates
     }
     pub fn slot_available(&self, download_id: u64, downloads: &[Download]) -> bool {
+        self.slot_available_with_busy(download_id, downloads, &HashSet::new())
+    }
+    pub fn slot_available_with_busy(
+        &self,
+        download_id: u64,
+        downloads: &[Download],
+        busy: &HashSet<u64>,
+    ) -> bool {
         use crate::model::Status;
         let running: Vec<_> = downloads.iter().filter(|d| {
-            d.real && !crate::torrent::is_torrent_source(&d.url)
-                && matches!(d.status, Status::Running | Status::Stopping)
+            d.real
+                && (matches!(d.status, Status::Running | Status::Stopping)
+                    || busy.contains(&d.id))
         }).collect();
         if running.len() >= self.global_concurrency as usize {
             return false;
@@ -143,6 +193,14 @@ impl QueuePlan {
     }
     /// Applies the approved opt-in startup behavior to recoverable paused tasks.
     pub fn prepare_startup(&self, downloads: &mut [Download], quota_available: bool) -> bool {
+        self.prepare_startup_with(downloads, quota_available, |_| true)
+    }
+    pub fn prepare_startup_with(
+        &self,
+        downloads: &mut [Download],
+        quota_available: bool,
+        can_auto_start: impl Fn(&Download) -> bool,
+    ) -> bool {
         use crate::model::Status;
 
         let start_queues: HashSet<u64> = self.queues.iter()
@@ -151,7 +209,10 @@ impl QueuePlan {
             .collect();
         let mut changed = false;
         for d in downloads {
-            if Self::auto_resume_allowed(d, quota_available) && start_queues.contains(&self.queue_for(d.id)) {
+            if Self::auto_resume_allowed(d, quota_available)
+                && can_auto_start(d)
+                && start_queues.contains(&self.queue_for(d.id))
+            {
                 d.status = Status::Queued;
                 changed = true;
             }
@@ -223,7 +284,7 @@ impl QueuePlan {
     pub fn reconcile(&mut self, downloads: &[Download]) -> bool {
         let valid: HashSet<u64> = downloads
             .iter()
-            .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url))
+            .filter(|d| d.real)
             .map(|d| d.id)
             .collect();
         let before = self.detached.len();
@@ -235,10 +296,7 @@ impl QueuePlan {
             q.order.retain(|id| valid.contains(id) && seen.insert(*id));
             changed |= before != q.order.len();
         }
-        for d in downloads
-            .iter()
-            .filter(|d| d.real && !crate::torrent::is_torrent_source(&d.url))
-        {
+        for d in downloads.iter().filter(|d| d.real) {
             if seen.insert(d.id) {
                 self.get_mut(self.default_queue).unwrap().order.push(d.id);
                 changed = true;
@@ -889,6 +947,124 @@ mod tests {
                 .start_on_launch
         );
     }
+    fn torrent_download(id: u64, status: crate::model::Status) -> Download {
+        let mut d = http_download(id, status);
+        d.url = format!("magnet:?xt=urn:btih:{id:040x}");
+        d
+    }
+    #[test]
+    fn torrents_share_queue_and_global_limits_with_http_in_order() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 2;
+        p.get_mut(1).unwrap().concurrency = 2;
+        p.get_mut(1).unwrap().active = true;
+        for id in 1..=4 { p.assign(id, 1); }
+        // Torrent first in queue order, then HTTP, then torrent: only the
+        // first two may start, regardless of kind.
+        let mut downloads = vec![
+            torrent_download(1, Status::Queued),
+            http_download(2, Status::Queued),
+            torrent_download(3, Status::Queued),
+            http_download(4, Status::Queued),
+        ];
+        assert_eq!(p.dispatch_candidates(&downloads), [1, 2]);
+        downloads[0].status = Status::Running;
+        downloads[1].status = Status::Running;
+        assert!(p.dispatch_candidates(&downloads).is_empty());
+        assert!(!p.slot_available(3, &downloads));
+        // A running torrent holds its slot until it pauses/completes.
+        downloads[0].status = Status::Paused;
+        assert_eq!(p.dispatch_candidates(&downloads), [3]);
+        assert!(p.slot_available(3, &downloads));
+        // Reordering changes which task is promoted next.
+        assert!(p.reorder(1, 4, true));
+        assert!(p.reorder(1, 4, true));
+        downloads[2].status = Status::Paused;
+        assert_eq!(p.dispatch_candidates(&downloads), [4]);
+    }
+    #[test]
+    fn busy_preparing_torrent_holds_slot_and_is_not_redispatched() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.get_mut(1).unwrap().concurrency = 1;
+        p.get_mut(1).unwrap().active = true;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        let downloads = vec![
+            torrent_download(1, Status::Queued),
+            http_download(2, Status::Queued),
+        ];
+        let busy: HashSet<u64> = [1].into_iter().collect();
+        assert!(p.dispatch_candidates_with(&downloads, &busy, &HashSet::new(), |_| true).is_empty());
+        assert!(!p.slot_available_with_busy(2, &downloads, &busy));
+        // Once preparation ends without starting, the slot is free again.
+        assert_eq!(p.dispatch_candidates(&downloads), [1]);
+    }
+    #[test]
+    fn torrent_awaiting_file_selection_is_skipped_without_consuming_slot() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.get_mut(1).unwrap().concurrency = 1;
+        p.get_mut(1).unwrap().active = true;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        let downloads = vec![
+            torrent_download(1, Status::Queued),
+            torrent_download(2, Status::Queued),
+        ];
+        let selected = |d: &Download| d.id == 2;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &HashSet::new(), selected),
+            [2]
+        );
+    }
+    #[test]
+    fn reconcile_assigns_torrents_to_default_and_persists_move_and_detach() {
+        use crate::model::Status;
+        let mut p = example();
+        let downloads = vec![
+            torrent_download(31, Status::Paused),
+            http_download(32, Status::Paused),
+        ];
+        assert!(p.reconcile(&downloads));
+        assert_eq!(p.queue_for(31), p.default_queue);
+        assert_eq!(p.queue_name(31), "Principal");
+        assert!(p.assign(31, 2));
+        let restored = deserialize(&serialize(&p).unwrap()).unwrap();
+        assert_eq!(restored.queue_for(31), 2);
+        let mut p = restored;
+        p.detach(31);
+        assert_eq!(p.queue_for(31), 0);
+        assert_eq!(p.queue_name(31), "");
+        let restored = deserialize(&serialize(&p).unwrap()).unwrap();
+        assert_eq!(restored.queue_for(31), 0);
+        // Reconcile must not resurrect a detached torrent into a queue.
+        let mut p = restored;
+        p.reconcile(&downloads);
+        assert_eq!(p.queue_for(31), 0);
+    }
+    #[test]
+    fn startup_auto_resume_skips_torrent_without_selection() {
+        use crate::model::Status;
+        let mut p = example();
+        p.get_mut(1).unwrap().start_on_launch = true;
+        p.assign(41, 1);
+        p.assign(42, 1);
+        let mut downloads = vec![
+            torrent_download(41, Status::Paused),
+            torrent_download(42, Status::Paused),
+        ];
+        for d in &mut downloads {
+            d.pause_reason = crate::model::PauseReason::Shutdown;
+        }
+        let has_selection = |d: &Download| d.id == 42;
+        assert!(p.prepare_startup_with(&mut downloads, true, has_selection));
+        assert_eq!(downloads[0].status, Status::Paused);
+        assert_eq!(downloads[1].status, Status::Queued);
+    }
     #[test]
     fn reconcile_keeps_valid_order_and_assigns_unknown_to_default() {
         let mut p = example();
@@ -905,5 +1081,126 @@ mod tests {
         assert_eq!(p.get(2).unwrap().order, [25, 24]);
         assert_eq!(p.get(1).unwrap().order, [26]);
         assert!(!p.reconcile(&[mk(24), mk(25), mk(26)]));
+    }
+
+    #[test]
+    fn waiting_task_is_promoted_when_slot_frees_without_queue_started() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.get_mut(1).unwrap().concurrency = 1;
+        // Queue deliberately NOT active: torrent started manually,
+        // HTTP asked to start and was denied by the limit.
+        p.assign(1, 1);
+        p.assign(2, 1);
+        p.assign(3, 1);
+        let mut downloads = vec![
+            torrent_download(1, Status::Running),
+            http_download(2, Status::Queued),
+            http_download(3, Status::Queued),
+        ];
+        let waiting: HashSet<u64> = [2].into_iter().collect();
+        // No free slot yet, and task 3 never asked to start.
+        assert!(p
+            .dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true)
+            .is_empty());
+        // Manual pause of the occupant frees the slot: the waiting
+        // task is promoted without Iniciar fila; task 3 stays queued.
+        downloads[0].status = Status::Paused;
+        downloads[0].pause_reason = crate::model::PauseReason::Manual;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true),
+            [2]
+        );
+        // Completion and error free the slot the same way.
+        downloads[0].status = Status::Complete;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true),
+            [2]
+        );
+        downloads[0].status = Status::Error;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true),
+            [2]
+        );
+        // Removal of the occupant also frees it.
+        downloads.remove(0);
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true),
+            [2]
+        );
+    }
+    #[test]
+    fn stopped_queue_and_manual_pause_are_not_promoted() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 2;
+        p.get_mut(1).unwrap().concurrency = 2;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        p.assign(3, 1);
+        let mut downloads = vec![
+            http_download(1, Status::Queued),
+            torrent_download(2, Status::Paused),
+            http_download(3, Status::Queued),
+        ];
+        downloads[1].pause_reason = crate::model::PauseReason::Manual;
+        // Parar fila clears the waiting set: queued tasks of a stopped
+        // queue and manually paused tasks never auto-start, even with
+        // free slots, until Iniciar fila/schedule.
+        assert!(p
+            .dispatch_candidates_with(&downloads, &HashSet::new(), &HashSet::new(), |_| true)
+            .is_empty());
+        // Even if a manually paused task were marked waiting, its
+        // Paused status keeps it out of dispatch.
+        let waiting: HashSet<u64> = [2].into_iter().collect();
+        assert!(p
+            .dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true)
+            .is_empty());
+        downloads[0].status = Status::Paused;
+        downloads[0].pause_reason = crate::model::PauseReason::Manual;
+        assert!(p
+            .dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true)
+            .is_empty());
+    }
+    #[test]
+    fn waiting_torrent_without_selection_is_skipped_for_next_waiting() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.get_mut(1).unwrap().concurrency = 1;
+        p.assign(1, 1);
+        p.assign(2, 1);
+        let downloads = vec![
+            torrent_download(1, Status::Queued),
+            http_download(2, Status::Queued),
+        ];
+        let waiting: HashSet<u64> = [1, 2].into_iter().collect();
+        let has_selection = |d: &Download| d.id == 2;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, has_selection),
+            [2]
+        );
+    }
+    #[test]
+    fn waiting_detached_task_obeys_global_limit() {
+        use crate::model::Status;
+        let mut p = example();
+        p.global_concurrency = 1;
+        p.assign(1, 1);
+        p.detach(2);
+        let mut downloads = vec![
+            http_download(1, Status::Running),
+            http_download(2, Status::Queued),
+        ];
+        let waiting: HashSet<u64> = [2].into_iter().collect();
+        assert!(p
+            .dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true)
+            .is_empty());
+        downloads[0].status = Status::Paused;
+        assert_eq!(
+            p.dispatch_candidates_with(&downloads, &HashSet::new(), &waiting, |_| true),
+            [2]
+        );
     }
 }

@@ -6,7 +6,7 @@ FlowDM — download manager — is an experimental, independent program written 
 - Choose a maximum of 1, 2, 4, 8, 16 or 32 HTTP connections per file (8 by default), when allowed by the server and file size.
 - Safe pause/resume of eligible downloads with integrity checks.
 - Categories, destination folders, priorities, queues and start/stop schedules.
-- Experimental Magnet and Torrent tasks, independent of HTTP queues.
+- Experimental Magnet and Torrent tasks, sharing the same queues as HTTP downloads.
 - Optional extension integration manually validated in Brave, Chrome and Microsoft Edge for 0.1.5; the unpacked extension is still loaded manually. Firefox and Opera are not supported in this edition.
 
 FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.5.
@@ -150,7 +150,7 @@ Each torrent runs in an independent BitTorrent session and appears in the main l
 
 Resume of existing torrent folders requires the original validated task marker. Unknown destination files are not overwritten.
 
-Torrent scheduling is not integrated with HTTP queues in this experimental version.
+HTTP/HTTPS downloads and torrents share the same queues, concurrency limits, priorities and schedules. A new torrent joins the default queue and only starts after file selection.
 
 @@15|-1|Tutorials
 ## Tutorial 1: Download a PDF
@@ -198,7 +198,7 @@ No. It opens the GitHub releases page for a manual version check.
 Use Print in the help viewer to open the offline HTML manual in your browser, then press Ctrl+P.
 
 ## Can torrents be scheduled?
-The current scheduler handles HTTP/HTTPS queues only.
+Yes. Torrents belong to the same queues as HTTP/HTTPS downloads: they can be moved between queues, reordered, and respond to queue start/stop and scheduling within the queue and global concurrency limits.
 
 @@18|-1|Shortcuts and safety
 ## Shortcuts

@@ -107,7 +107,7 @@ aside.collapsed{display:none}
 <p>É possível controlar prioridade, ordem das tarefas, limite de downloads simultâneos, categoria e pasta padrão. Os botões da barra Iniciar fila e Parar fila atuam sobre a fila principal.</p>
 <h2>Agendamento</h2>
 <p>Defina dias da semana e horários locais de início e parada para cada fila. O FlowDM deve permanecer aberto para executar as ações programadas. Horários perdidos enquanto o aplicativo estava fechado não são recuperados retroativamente.</p>
-<p>O agendamento de filas é exclusivo dos downloads HTTP/HTTPS, e não controla os torrents. Consulte o capítulo Agendar filas para exemplos.</p></article>
+<p>Downloads HTTP/HTTPS e torrents compartilham as mesmas filas, limites de simultâneos, prioridades e agendamento. Um torrent novo entra na fila padrão e só começa depois da seleção de arquivos. Consulte o capítulo Agendar filas para exemplos.</p></article>
 <article class="page" data-page="13"><h1><span class="marker">▶</span> Agendar filas</h1><h2>Exemplo de configuração</h2>
 <ol><li>Clique em Agendar.</li><li>Escolha a fila Principal ou outra fila.</li><li>Configure dias da semana e horários HH:MM de início e parada.</li><li>Defina o máximo de transferências simultâneas.</li><li>Salve e mantenha o FlowDM aberto no horário programado.</li></ol>
 <h2>Particularidades</h2>
@@ -149,7 +149,7 @@ aside.collapsed{display:none}
 <h2>Como imprimir o manual?</h2>
 <p>Clique no botão Imprimir na janela de ajuda: será aberta a versão HTML offline do manual no navegador padrão, onde você poderá pressionar Ctrl+P.</p>
 <h2>Posso programar torrents?</h2>
-<p>O agendador de filas atual atende HTTP/HTTPS; torrents são gerenciados de forma independente.</p></article>
+<p>Sim. Torrents pertencem às mesmas filas dos downloads HTTP/HTTPS: podem ser movidos de fila, reordenados e respondem a iniciar/parar fila e ao agendamento, respeitando os limites simultâneos da fila e o global.</p></article>
 <article class="page" data-page="18"><h1><span class="marker">▶</span> Atalhos e segurança</h1><h2>Atalhos</h2>
 <p>Ctrl+N: adicionar novo download HTTP/HTTPS.<br>Ctrl+F: localizar na lista principal.<br>F3: localizar próximo.<br>Enter: abrir detalhes do download selecionado.<br>Delete: remover o registro selecionado da lista, respeitando a confirmação.</p>
 <h2>Cuidados</h2>

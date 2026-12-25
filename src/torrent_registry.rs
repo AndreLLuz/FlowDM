@@ -1,4 +1,5 @@
 //! Durable torrent task index independent from HTTP catalog.
+use crate::model::PauseReason;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -24,6 +25,10 @@ pub struct Entry {
     pub last_rate: u64,
     pub last_remaining: u64,
     pub info_hash: String,
+    /// Why the task is paused; Manual for legacy records. Queue stop and
+    /// program shutdown record Shutdown so queues can auto-resume it,
+    /// exactly like HTTP tasks. Persisted only when not Manual.
+    pub pause_reason: PauseReason,
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -85,19 +90,28 @@ pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
         let mut value = json!({"id":e.id,"source":e.source,"destination":e.destination.to_string_lossy(),
      "files":e.files,"down":e.down,"up":e.up,"status":e.status,
      "progress":e.progress,"total":e.total});
+        let non_manual_pause = e.pause_reason != PauseReason::Manual;
         if !e.started_at.is_empty()
             || !e.last_attempt_at.is_empty()
             || e.last_rate > 0
             || e.last_remaining > 0
             || !e.info_hash.is_empty()
+            || non_manual_pause
         {
             value["started_at"] = json!(e.started_at);
             value["last_attempt_at"] = json!(e.last_attempt_at);
             value["last_rate"] = json!(e.last_rate);
             value["last_remaining"] = json!(e.last_remaining);
         }
-        if !e.info_hash.is_empty() {
+        if !e.info_hash.is_empty() || non_manual_pause {
             value["info_hash"] = json!(e.info_hash.to_ascii_lowercase());
+        }
+        if non_manual_pause {
+            value["pause_reason"] = json!(match e.pause_reason {
+                PauseReason::Shutdown => "shutdown",
+                PauseReason::Quota => "quota",
+                PauseReason::Manual => unreachable!(),
+            });
         }
         values.push(value);
     }
@@ -135,7 +149,7 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for row in list {
         let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
-        if map.len() != 9 && map.len() != 13 && map.len() != 14 {
+        if map.len() != 9 && map.len() != 13 && map.len() != 14 && map.len() != 15 {
             return Err(invalid("Campos inesperados"));
         }
         let str_field = |key: &str| -> io::Result<String> {
@@ -182,8 +196,20 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
                     return Err(invalid("Infohash invalido"));
                 }
                 hash
+            } else if map.len() == 15 {
+                // May be empty when only the pause reason was recorded.
+                str_field("info_hash")?
             } else {
                 String::new()
+            },
+            pause_reason: if map.len() == 15 {
+                match str_field("pause_reason")?.as_str() {
+                    "shutdown" => PauseReason::Shutdown,
+                    "quota" => PauseReason::Quota,
+                    _ => return Err(invalid("Motivo de pausa invalido")),
+                }
+            } else {
+                PauseReason::Manual
             },
         };
         validate(&row)?;
@@ -260,6 +286,7 @@ mod tests {
             last_rate: 0,
             last_remaining: 0,
             info_hash: String::new(),
+            pause_reason: PauseReason::Manual,
         }
     }
     #[test]
@@ -376,6 +403,22 @@ mod tests {
             "info_hash": "0123456789abcdef0123456789abcdef01234567"
         }])).unwrap();
         assert!(decode(&wrap(&unknown_10)).is_err());
+    }
+    #[test]
+    fn persists_pause_reason_and_reads_legacy_records_as_manual() {
+        let mut entry = example();
+        entry.pause_reason = PauseReason::Shutdown;
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry.clone()]);
+        // With a known infohash both fields coexist (15 fields).
+        entry.info_hash = "0123456789abcdef0123456789abcdef01234567".into();
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry]);
+        // Manual pause keeps the legacy shape: no extra field is written.
+        let manual = example();
+        let encoded = encode(&[manual.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![manual]);
+        assert_eq!(decode(&encoded).unwrap()[0].pause_reason, PauseReason::Manual);
     }
     #[test]
     fn unknown_json_fields_fail_closed() {

@@ -1,5 +1,5 @@
 // Operational queue management and scheduler for the independent FluxoDM copy.
-// Included by ui.rs; only real HTTP/HTTPS tasks participate.
+// Included by ui.rs; real HTTP/HTTPS and torrent tasks share the queues.
 use crate::queues::{self, LocalMinute, QueuePlan};
 use std::collections::HashSet;
 
@@ -53,8 +53,10 @@ unsafe fn queue_load() {
         }
     };
     // A damaged HTTP history must not cause us to rewrite otherwise valid
-    // queue assignments with an empty task list.
-    if (*APP).persistence_blocked {
+    // queue assignments with an empty task list. Same for a damaged
+    // torrent index: its tasks may be missing from the list, and
+    // reconcile would drop their queue assignments on the next save.
+    if (*APP).persistence_blocked || (*APP).torrent_blocked {
         (*APP).queue_blocked = true;
     }
     if !(*APP).queue_blocked {
@@ -82,7 +84,10 @@ unsafe fn queue_load() {
         false
     } else {
         let quota_available = (*APP).volume_quota.status().is_ok_and(|status| !status.full);
-        plan.prepare_startup(&mut (*APP).downloads, quota_available)
+        // Torrents without file selection never auto-start.
+        plan.prepare_startup_with(&mut (*APP).downloads, quota_available, |d| {
+            torrent_can_dispatch(d)
+        })
     };
     let reconciled = if (*APP).queue_blocked {
         false
@@ -94,6 +99,7 @@ unsafe fn queue_load() {
     (*APP).queue_dirty = reconciled || upgraded_paths;
     if startup_resumed {
         (*APP).persistence_dirty = true;
+        (*APP).torrent_dirty = true;
     }
 }
 unsafe fn queue_save() -> std::io::Result<()> {
@@ -109,18 +115,22 @@ unsafe fn queue_save() -> std::io::Result<()> {
     Ok(())
 }
 unsafe fn queue_running(queue_id: u64) -> usize {
+    let busy = torrent_busy_ids();
     (*APP)
         .downloads
         .iter()
         .filter(|d| {
-            d.real && !crate::torrent::is_torrent_source(&d.url)
+            d.real
                 && (*APP).queue_plan.queue_for(d.id) == queue_id
-                && matches!(d.status, Status::Running | Status::Stopping)
+                && (matches!(d.status, Status::Running | Status::Stopping)
+                    || busy.contains(&d.id))
         })
         .count()
 }
 unsafe fn queue_slot_available(download_id: u64) -> bool {
-    (*APP).queue_plan.slot_available(download_id, &(*APP).downloads)
+    (*APP)
+        .queue_plan
+        .slot_available_with_busy(download_id, &(*APP).downloads, &torrent_busy_ids())
 }
 unsafe fn queue_start(queue_id: u64) {
     if (*APP).closing {
@@ -136,9 +146,14 @@ unsafe fn queue_start(queue_id: u64) {
     // Starting a queue must preserve individual manual pauses.
     let quota_available = (*APP).volume_quota.status().is_ok_and(|status| !status.full);
     for d in &mut (*APP).downloads {
-        if d.real && !crate::torrent::is_torrent_source(&d.url) && tasks.contains(&d.id) && QueuePlan::auto_resume_allowed(d, quota_available) {
+        if d.real
+            && tasks.contains(&d.id)
+            && torrent_can_dispatch(d)
+            && QueuePlan::auto_resume_allowed(d, quota_available)
+        {
             d.status = Status::Queued;
             (*APP).persistence_dirty = true;
+            (*APP).torrent_dirty = true;
         }
     }
     (*APP)
@@ -148,6 +163,12 @@ unsafe fn queue_start(queue_id: u64) {
     queue_ui_update_status();
 }
 unsafe fn queue_stop(queue_id: u64) {
+    // Parar fila must not be bypassed by slot promotion: tasks of
+    // this queue stop waiting and only return via Iniciar fila or
+    // schedule.
+    (*APP)
+        .waiting_for_slot
+        .retain(|id| (*APP).queue_plan.queue_for(*id) != queue_id);
     if let Some(q) = (*APP).queue_plan.get_mut(queue_id) {
         q.active = false;
         (*APP).queue_dirty = true;
@@ -155,12 +176,15 @@ unsafe fn queue_stop(queue_id: u64) {
     (*APP)
         .last_queue_stop
         .insert(queue_id, local_minute().stamp);
+    let busy = torrent_busy_ids();
     let ids: Vec<_> = (*APP)
         .downloads
         .iter()
         .enumerate()
         .filter(|(_, d)| {
-            d.real && !crate::torrent::is_torrent_source(&d.url) && d.status == Status::Running && (*APP).queue_plan.queue_for(d.id) == queue_id
+            d.real
+                && (d.status == Status::Running || busy.contains(&d.id))
+                && (*APP).queue_plan.queue_for(d.id) == queue_id
         })
         .map(|(idx, d)| (idx, d.id))
         .collect();
@@ -174,16 +198,39 @@ unsafe fn queue_dispatch() {
     if (*APP).closing || (*APP).queue_blocked {
         return;
     }
-    let jobs = (*APP).queue_plan.dispatch_candidates(&(*APP).downloads);
+    // Drop waiting marks of tasks that no longer exist or left Queued
+    // by another path (manual pause clears its own mark as well).
+    let waiting: std::collections::HashSet<u64> = (*APP)
+        .waiting_for_slot
+        .iter()
+        .copied()
+        .filter(|id| {
+            (*APP)
+                .downloads
+                .iter()
+                .any(|d| d.id == *id && d.real && d.status == Status::Queued)
+        })
+        .collect();
+    (*APP).waiting_for_slot = waiting.clone();
+    let jobs = (*APP).queue_plan.dispatch_candidates_with(
+        &(*APP).downloads,
+        &torrent_busy_ids(),
+        &waiting,
+        |d| torrent_can_dispatch(d),
+    );
     for id in jobs {
         let Some(idx) = (*APP)
             .downloads
             .iter()
-            .position(|d| d.id == id && d.real && !crate::torrent::is_torrent_source(&d.url) && d.status == Status::Queued)
+            .position(|d| d.id == id && d.real && d.status == Status::Queued)
         else {
             continue;
         };
-        start_real(idx);
+        if torrent_source(&(&(*APP).downloads)[idx].url) {
+            torrent_begin_transfer(id);
+        } else {
+            start_real(idx);
+        }
     }
 }
 unsafe fn queue_tick() {
@@ -682,8 +729,11 @@ unsafe fn queue_ui_commands(id: i32, code: u32) -> bool {
         629 => {
             if queue_ui_apply() {
                 if let Some(d) = selected() {
-                    if !d.real || crate::torrent::is_torrent_source(&d.url) || matches!(d.status, Status::Running | Status::Stopping) {
-                        queue_ui_error(ui_text("Selecione na lista principal um download HTTP/HTTPS que não esteja em execução."));
+                    if !d.real
+                        || matches!(d.status, Status::Running | Status::Stopping)
+                        || torrent_busy_ids().contains(&d.id)
+                    {
+                        queue_ui_error(ui_text("Selecione na lista principal um download que não esteja em execução."));
                     } else if (*APP).queue_plan.assign(d.id, (*APP).scheduler_selected) {
                         (*APP).queue_dirty = true;
                         update_list();

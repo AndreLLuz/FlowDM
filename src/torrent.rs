@@ -907,7 +907,7 @@ mod transfer_tests {
             assert!(progress_bytes >= before);
             wait_event(&worker, |e| matches!(e, Event::Stopped));
             worker.join();
-            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone() };
+            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone(), pause_reason: crate::model::PauseReason::Manual };
             crate::torrent_registry::save(&root, &[entry.clone()]).unwrap();
             let restored = crate::torrent_registry::read(&root).unwrap().remove(0);
             assert_eq!(restored, entry);

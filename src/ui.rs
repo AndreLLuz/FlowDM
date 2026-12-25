@@ -429,6 +429,11 @@ struct App {
     queue_context_target: Option<u64>,
     double_click_open: bool,
     requeue_after_stop: HashSet<u64>,
+    /// Tasks whose manual start was denied only by a concurrency
+    /// limit; promoted automatically when a slot frees, even with
+    /// their queue not started. Cleared by manual pause, Parar fila,
+    /// removal and actual start. Session-only by design.
+    waiting_for_slot: HashSet<u64>,
     last_queue_start: HashMap<u64, u64>,
     last_queue_stop: HashMap<u64, u64>,
     closing: bool,
@@ -2413,11 +2418,7 @@ unsafe fn update_list() {
         let queue_name = localized_queue_name((*APP).language, queue_name);
         let vals = [
             d.name.clone(),
-            if torrent_source(&d.url) {
-                "BitTorrent".into()
-            } else {
-                queue_name.into()
-            },
+            queue_name.into(),
             if d.total_known {
                 size(d.total)
             } else {
@@ -2782,6 +2783,15 @@ unsafe fn open_download_properties(d: Download) {
     theme();
     ShowWindow(h, 5);
     present_window(h);
+}
+/// Automatic progress window after an add/start request: only when the
+/// download actually started. A task left "Na fila" waiting for a slot
+/// (or paused/error) stays on the main window; the user can still open
+/// progress explicitly (double-click, Enter, tray).
+unsafe fn open_progress_if_started() {
+    if selected().is_some_and(|d| matches!(d.status, Status::Running | Status::Stopping)) {
+        open_progress();
+    }
 }
 unsafe fn open_progress() {
     if !(*APP).progress.is_null() && (*APP).active != (*APP).selection {
@@ -3559,7 +3569,7 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
     rebuild_list();
     if start {
         start_real((*APP).selection);
-        open_progress();
+        open_progress_if_started();
     }
 }
 unsafe fn open_complete() {
@@ -6299,8 +6309,11 @@ unsafe fn paint(h: Hwnd) {
     EndPaint(h, &ps);
 }
 fn can_stop_download(d: &Download) -> bool {
-    d.status == Status::Running || (d.real && !torrent_source(&d.url)
-        && d.pause_reason == PauseReason::Quota && matches!(d.status, Status::Paused | Status::Queued))
+    d.status == Status::Running
+        || (d.real && torrent_source(&d.url) && d.status == Status::Queued)
+        || (d.real && !torrent_source(&d.url)
+            && d.pause_reason == PauseReason::Quota
+            && matches!(d.status, Status::Paused | Status::Queued))
 }
 unsafe fn update_controls() {
     let h = (*APP).main;
@@ -6434,8 +6447,11 @@ unsafe fn update_controls() {
     }
 }
 unsafe fn context_queue_eligible(id: u64) -> bool {
-    !(*APP).queue_blocked && (*APP).downloads.iter().any(|d| d.id == id && d.real
-        && !torrent_source(&d.url) && !matches!(d.status, Status::Running | Status::Stopping))
+    !(*APP).queue_blocked
+        && !torrent_busy_ids().contains(&id)
+        && (*APP).downloads.iter().any(|d| {
+            d.id == id && d.real && !matches!(d.status, Status::Running | Status::Stopping)
+        })
 }
 unsafe fn context_menu() {
     let Some(d) = selected() else { return };
@@ -6835,7 +6851,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 }
             }
             if id == 101 {
-                open_progress();
+                open_progress_if_started();
             }
             update_list();
             update_progress();
@@ -8223,6 +8239,7 @@ pub fn run() {
             queue_context_target: None,
             double_click_open: false,
             requeue_after_stop: HashSet::new(),
+            waiting_for_slot: HashSet::new(),
             last_queue_start: HashMap::new(),
             last_queue_stop: HashMap::new(),
             closing: false,
@@ -8261,8 +8278,10 @@ pub fn run() {
         if let Err(error) = (*APP).volume_quota.retain_paused_ids(&(*APP).quota_paused) {
             (*APP).settings_error = Some(error.to_string());
         }
-        queue_load();
+        // Torrents first: queue reconcile/startup must see them so their
+        // assignments survive and start-on-launch queues can resume them.
         torrent_load();
+        queue_load();
         restore_user_settings();
         (*APP).double_click_open = std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt")).ok().as_deref() == Some("open");
         UI_LANGUAGE.store((*APP).language, std::sync::atomic::Ordering::Relaxed);
@@ -9074,12 +9093,21 @@ unsafe fn start_real(idx: usize) {
         }
     }
     if !queue_slot_available(d.id) {
+        // Asked to start now, denied only by the limit: promote
+        // automatically when a slot frees, queue started or not.
+        (*APP).waiting_for_slot.insert(d.id);
+        let task = &mut (&mut (*APP).downloads)[idx];
+        task.status = Status::Queued;
+        task.pause_reason = PauseReason::Shutdown;
+        task.error.clear();
+        (*APP).persistence_dirty = true;
         set_text(
             item((*APP).main, 13),
             ui_text("Limite de downloads simultâneos atingido. A tarefa aguarda uma vaga na fila."),
         );
         return;
     }
+    (*APP).waiting_for_slot.remove(&d.id);
     let options = crate::transport::HttpRequestOptions {
         reference: d.reference.clone(),
         username: d.http_username.clone(),
@@ -9207,6 +9235,7 @@ unsafe fn start_real(idx: usize) {
 unsafe fn stop_real(idx: usize, cancel: bool) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
         (*APP).requeue_after_stop.remove(&d.id);
+        (*APP).waiting_for_slot.remove(&d.id);
     }
     stop_real_with_reason(idx, cancel, PauseReason::Manual);
 }
@@ -9218,7 +9247,7 @@ unsafe fn stop_real_with_reason(idx: usize, cancel: bool, reason: PauseReason) {
         if cancel {
             torrent_remove_id(d.id);
         } else {
-            torrent_pause_id(d.id);
+            torrent_pause_id_with_reason(d.id, reason);
         }
         return;
     }
@@ -9518,11 +9547,22 @@ unsafe fn request_shutdown() {
     (*APP).closing = true;
     (*APP).metadata_service.shutdown();
     (*APP).metadata_pending.clear();
-    for job in (*APP).torrent_jobs.values() {
+    for (id, job) in &(*APP).torrent_jobs {
         if let Some(worker) = &job.worker {
             worker.stop();
         }
+        // Running/queued torrents resume via their queue on next launch,
+        // like HTTP tasks paused by shutdown.
+        if let Some(idx) = torrent_index(*id) {
+            let d = &mut (&mut (*APP).downloads)[idx];
+            if matches!(d.status, Status::Running | Status::Queued)
+                && torrent_can_dispatch(d)
+            {
+                d.pause_reason = PauseReason::Shutdown;
+            }
+        }
     }
+    (*APP).torrent_dirty = true;
     for i in 0..(*APP).downloads.len() {
         if (&(*APP).downloads)[i].status == Status::Running && !torrent_source(&(&(*APP).downloads)[i].url) {
             stop_real_with_reason(i, false, PauseReason::Shutdown);

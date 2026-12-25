@@ -101,7 +101,7 @@ unsafe fn finish_duplicate_dialog(accept: bool) {
                         (*APP).persistence_dirty = true;
                         start_real(idx);
                     }
-                    open_progress();
+                    open_progress_if_started();
                 }
             }
         }
