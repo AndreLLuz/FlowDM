@@ -2077,28 +2077,11 @@ unsafe fn columns_commit_width(h: Hwnd) {
 unsafe fn columns_dialog_refresh(h: Hwnd) {
     for (row, id) in (*APP).columns_order.clone().iter().enumerate() {
         let check = (&(*APP).columns_checks)[*id];
-        SetWindowTextW(
-            check,
-            wide(&format!(
-                "{}{}",
-                if *id == (*APP).columns_selected {
-                    "› "
-                } else {
-                    ""
-                },
-                headings()[*id]
-            ))
-            .as_ptr(),
-        );
-        MoveWindow(
-            check,
-            sc(h, 24),
-            sc(h, 137 + row as i32 * 27),
-            sc(h, 440),
-            sc(h, 25),
-            1,
-        );
+        MoveWindow(check, sc(h, 24), sc(h, 137 + row as i32 * 27), sc(h, 22), sc(h, 25), 1);
         SendMessageW(check, 0xf1, (*APP).columns_visible[*id] as usize, 0);
+        let name = item(h, 930 + *id as i32);
+        set_text(name, &format!("{}{}", if *id == (*APP).columns_selected { "› " } else { "" }, headings()[*id]));
+        MoveWindow(name, sc(h, 50), sc(h, 140 + row as i32 * 27), sc(h, 414), sc(h, 22), 1);
     }
     set_text(
         item(h, 917),
@@ -2125,6 +2108,18 @@ unsafe fn columns_dialog_refresh(h: Hwnd) {
     enable(h, 915, (*APP).columns_visible[(*APP).columns_selected]);
 }
 unsafe fn open_columns_dialog() {
+    // Pick up manual header drags: read current widths back before showing.
+    if !(*APP).list.is_null() {
+        for id in 0..12 {
+            if (*APP).columns_visible[id] {
+                let w = SendMessageW((*APP).list, 0x101d, id, 0) as i32;
+                if w > 0 {
+                    let unit = sc((*APP).main, 100).max(1);
+                    (*APP).columns_widths[id] = (w * 100 / unit).clamp(24, 1200);
+                }
+            }
+        }
+    }
     if !(*APP).columns_window.is_null() {
         ShowWindow((*APP).columns_window, 5);
         SetForegroundWindow((*APP).columns_window);
@@ -2136,12 +2131,10 @@ unsafe fn open_columns_dialog() {
     (*APP).columns_selected = 0;
     label(h, ui_text("Selecione as colunas que você gostaria de deixar visíveis. Utilize os botões mover para cima e mover para baixo para organizar as colunas."), 921, [22, 18, 690, 92]);
     for (id, title) in headings().iter().enumerate() {
-        checkbox(
-            h,
-            title,
-            900 + id as i32,
-            [24, 137 + id as i32 * 27, 440, 25],
-        );
+        // Box alone toggles visibility; the name beside it only selects
+        // the column (Andre, 2026-12-25).
+        checkbox(h, "", 900 + id as i32, [24, 137 + id as i32 * 27, 22, 25]);
+        ctrl(h, "STATIC", title, 930 + id as i32, 0x80 | 0x100, [50, 140 + id as i32 * 27, 414, 22]);
         let check = item(h, 900 + id as i32);
         SendMessageW(check, 0xf1, (*APP).columns_visible[id] as usize, 0);
         (*APP).columns_checks.push(check);
@@ -2178,10 +2171,13 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
         return false;
     }
     match id {
-        900..=911 => {
+        930..=941 => {
             columns_commit_width(h);
+            (*APP).columns_selected = (id - 930) as usize;
+            columns_dialog_refresh(h);
+        }
+        900..=911 => {
             let col = (id - 900) as usize;
-            (*APP).columns_selected = col;
             let requested = check(h, id);
             if !requested && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
                 MessageBoxW(
@@ -2209,6 +2205,7 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
                 (*APP).columns_order.swap(pos, pos + 1);
             }
             columns_dialog_refresh(h);
+            apply_columns();
         }
         914 | 915 => {
             if id == 915 && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
@@ -2222,6 +2219,7 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
                 (*APP).columns_visible[(*APP).columns_selected] = id == 914;
             }
             columns_dialog_refresh(h);
+            apply_columns();
         }
         916 => {
             columns_commit_width(h);
@@ -2230,6 +2228,7 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
             (*APP).columns_widths = DEFAULT_COLUMN_WIDTHS;
             (*APP).columns_selected = 0;
             columns_dialog_refresh(h);
+            apply_columns();
         }
         918 => {
             columns_commit_width(h);
