@@ -1,3 +1,13 @@
+## 0.1.6 — prévia experimental
+
+- Torrent/Magnet aperfeiçoado: adicionar por arquivo `.torrent` ou magnet com seleção de arquivos e aviso de duplicidade; janela de tarefas com tabela e abas Geral, Trackers, Peers, Conteúdo e Velocidade.
+- Pausar, continuar e remover torrents preservando progresso e seleção ao fechar e reabrir o programa.
+- Torrents nas mesmas filas dos downloads HTTP/HTTPS e no limitador global de velocidade, com limites de velocidade e de peers por torrent.
+- Estabilidade: espera de metadados com aviso e erro claro, estados de sem peers/sem progresso, recuperação automática de rede e DHT também para arquivo `.torrent`.
+- Privacidade: anúncio sem a versão do programa, dicas de peer do magnet removidas ao cadastrar e seção de privacidade na Ajuda.
+- Validação automatizada: 403 aprovados, 0 falhas e 0 ignorados. Regressão manual de combinações aprovada em 7 casos. Prévia experimental sem assinatura digital; Windows 10/11 x64. Linux e macOS são planos futuros.
+- Notas completas: [docs/release-v0.1.6.md](docs/release-v0.1.6.md).
+
 ## 0.1.5 — prévia experimental
 
 - Integração opcional aperfeiçoada e validada manualmente no Brave, Chrome e Microsoft Edge, com captura automática, confirmação e devolução ao navegador em falha.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FlowDM - Integração com navegadores",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1FEKq0Aoxn9SROpN9KAInr9U0cYe7gB/8ii3jxuxGtTP6TEqj3PhlArCW/1FnB1ID4YDqjlErQftSHucJQYBtfuu0gdQCuLwaU7mG06WRFVu/3vHwB//RWUO5wMFVr6R+eIYRXByIC+zMT8uoULILRqOXAcDW87BHPRlV5W4hUsQogSX14MlrhjE+B9pg7Jr+IKQZAvZze0NgM/8NsdozyKq9snL/Vl+qpJljQk5a0EPRGoylgFmMvhPTtlFU3Ufn7+zSA+24MdfHYVe7pBJCmJgEzLi4xxAE7GBkgeAMZ/O1ExQhD9Clx/WrBZ/gAR4yoyF8aRZzi5FmZ9K322DKwIDAQAB",
   "description": "Envie links e detecte downloads e mídias não protegidas com confirmação e controle pelo usuário.",
   "permissions": [
