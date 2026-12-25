@@ -2394,7 +2394,12 @@ fn list_progress_value(d: &Download, language: u8) -> Option<String> {
         return Some(tr(language, "cancelled").into());
     }
     (d.total_known && d.total > 0 && d.status != Status::Queued).then(|| {
-        format!("{}%", decimal(d.list_fraction() * 100.0, 2))
+        let pct = format!("{}%", decimal(d.list_fraction() * 100.0, 2));
+        if d.status == Status::Paused {
+            format!("{} ({})", pct, ui_text("Pausado"))
+        } else {
+            pct
+        }
     })
 }
 
