@@ -4302,6 +4302,7 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
     use std::sync::atomic::Ordering;
     let pending = BROWSER_REGISTRATION_PENDING.load(Ordering::Acquire);
     let mut failed = false;
+    let mut any_registered = false;
     for (ids, key) in [
         (&[5020, 5021][..], crate::browser_registration::BRAVE_CHROME_KEY),
         (&[5022][..], crate::browser_registration::EDGE_KEY),
@@ -4309,13 +4310,19 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
         let value = crate::browser_registration::query_default_value(key);
         failed |= value.is_err();
         for &id in ids {
+            any_registered |= value.as_ref().is_ok_and(|entry| entry.is_some());
             set_check(h, id, value.as_ref().is_ok_and(|entry| entry.is_some()));
             enable(h, id, !pending && value.is_ok());
         }
     }
     set_text(item(h, 5026), if failed {
         ui_text("Não foi possível consultar o Registro.")
-    } else { "" });
+    } else if any_registered {
+        // Item 08: already installed guidance.
+        ui_text("Extensão já registrada: confira a versão na página de extensões do navegador.")
+    } else {
+        ui_text("Marque um navegador para registrar a extensão do FlowDM.")
+    });
 }
 
 unsafe fn change_browser_registration(h: Hwnd, id: i32) {

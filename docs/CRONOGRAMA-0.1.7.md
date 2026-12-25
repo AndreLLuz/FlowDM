@@ -9,7 +9,7 @@
 | 05 | Janela Torrent: rodapé de estado maior/destacado e contagem de metadados clara (procura de peers há X s; erro em 120 s) | 🔴 Concluído | Inclui: rótulos Limite de download/upload; botão Aplicar cinza até mudar um número; opção Abrir janela de progresso/Torrent no menu do botão direito; padronizar unidades de velocidade entre lista principal e janela Torrent.
 | 06 | Aba Geral da janela Torrent preencher sem precisar trocar de aba | 🔴 Concluído |
 | 07 | Progresso limitado a 99,99% até concluir de verdade (fim do 100% + Erro) | 🔴 Concluído |
-| 08 | Orientação na janela de integração quando a extensão já está instalada (ativar/atualizar e conferir a versão) | 🔴 Pendente |
+| 08 | Orientação na janela de integração quando a extensão já está instalada (ativar/atualizar e conferir a versão) | 🔴 Concluído |
 | 09 | Compatibilidade: matriz Windows 10/11, DPI/escala, tema claro/escuro (flashes brancos) | 🔴 Pendente |
 | 10 | Performance: abertura, lista grande, janela de progresso arrastando durante transferência | 🔴 Pendente |
 | 11 | Dívida de localização: 150 literais sem chave nos catálogos (script check-locales) | 🔴 Pendente |
