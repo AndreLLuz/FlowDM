@@ -268,7 +268,14 @@ unsafe fn open_torrent() {
     button(h, ui_text("Selecionar arquivo .torrent..."), 720, [885, 239, 235, 28]);
     button(h, ui_text("Ler metadados"), 704, [20, 334, 150, 30]);
     button(h, ui_text("Nova tarefa"), 705, [190, 334, 150, 30]);
-    let tabs = ctrl(h, "SysTabControl32", "", 722, TABSTOP, [20, 373, 1100, 220]);
+    // Segmented tab buttons (version B): no native tab control, so no
+    // white strip behind them in the dark theme (0.1.7 item 06). The
+    // hidden tab control below only keeps the selected index.
+    for (index, title) in [ui_text("Geral"), "Trackers", "Peers", ui_text("Conteúdo"), ui_text("Velocidade")].iter().enumerate() {
+        button(h, title, 730 + index as i32, [20 + index as i32 * 112, 373, 108, 30]);
+    }
+    let tabs = ctrl(h, "SysTabControl32", "", 722, 0, [0, 0, 1, 1]);
+    ShowWindow(tabs, 0);
     for (index, title) in [ui_text("Geral"), "Trackers", "Peers", ui_text("Conteúdo"), ui_text("Velocidade")].iter().enumerate() {
         let mut text = wide(title);
         let tab = TorrentTabItem { mask: 1, state: 0, state_mask: 0, text: text.as_mut_ptr(), text_max: 0, image: -1, param: 0 };
@@ -503,6 +510,9 @@ unsafe fn torrent_render_view() {
     }
     torrent_render_table(h);
     let tab = SendMessageW(item(h, 722), 0x130b, 0, 0);
+    for (index, title) in [ui_text("Geral"), "Trackers", "Peers", ui_text("Conteúdo"), ui_text("Velocidade")].iter().enumerate() {
+        set_text(item(h, 730 + index as i32), &if tab == index as isize { format!("• {title}") } else { title.to_string() });
+    }
     show(h, 706, tab == 3);
     show(h, 707, tab == 3);
     show(h, 723, tab == 0);
@@ -558,16 +568,19 @@ unsafe fn torrent_render_view() {
         (*APP).torrent_displayed_id = Some(id);
     }
     let prepared = !job.files.is_empty();
+    // Geral is filled on every render, not only while its tab is active:
+    // opening the window and clicking Geral must show the details at once
+    // (0.1.7 item 06).
+    {
+        let total = if task.total_known { size(task.total) } else { String::new() };
+        let progress = if task.total_known { format!("{:.2}%", task.fraction() * 100.0) } else { String::new() };
+        let details = format!("{}\r\n{}: {}\r\nInfohash: {}\r\n{}: {}\r\n{}: {} / {} ({})\r\n{}: {}\r\n{}",
+            task.name, ui_text("Destino"), job.destination.display(), job.info_hash.as_deref().unwrap_or_default(),
+            ui_text("Estado"), status(task), ui_text("Baixado"), size(task.downloaded()), total, progress,
+            ui_text("Enviado"), job.uploaded_bytes.map(size).unwrap_or_default(), job.last_text.lines().next().unwrap_or_default());
+        set_text(item(h, 723), &details);
+    }
     match tab {
-        0 => {
-            let total = if task.total_known { size(task.total) } else { String::new() };
-            let progress = if task.total_known { format!("{:.2}%", task.fraction() * 100.0) } else { String::new() };
-            let details = format!("{}\r\n{}: {}\r\nInfohash: {}\r\n{}: {}\r\n{}: {} / {} ({})\r\n{}: {}\r\n{}",
-                task.name, ui_text("Destino"), job.destination.display(), job.info_hash.as_deref().unwrap_or_default(),
-                ui_text("Estado"), status(task), ui_text("Baixado"), size(task.downloaded()), total, progress,
-                ui_text("Enviado"), job.uploaded_bytes.map(size).unwrap_or_default(), job.last_text.lines().next().unwrap_or_default());
-            set_text(item(h, 723), &details);
-        }
         1 => {
             let rows = job.trackers.iter().map(|address| vec![address.clone(), String::new()]).collect::<Vec<_>>();
             torrent_detail_rows(item(h, 724), &rows);

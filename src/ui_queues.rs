@@ -356,8 +356,12 @@ unsafe fn scheduler_update_dependencies(h: Hwnd) {
     enable(h, 612, start);
     enable(h, 614, check(h, 613));
     enable(h, 6105, start && !sync);
-    enable(h, 6103, !sync);
-    enable(h, 6104, sync);
+    // Both radios stay enabled so the user can switch; disabling the
+    // unselected one also made its label unreadable in dark theme.
+    enable(h, 6103, true);
+    enable(h, 6104, true);
+    InvalidateRect(item(h, 6103), null(), 1);
+    InvalidateRect(item(h, 6104), null(), 1);
     let once = start && !sync && check(h, 6105);
     let weekly = start && (sync || check(h, 6106));
     enable(h, 6106, start && !sync);

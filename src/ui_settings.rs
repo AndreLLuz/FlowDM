@@ -7,12 +7,13 @@ struct UserSettings {
     remember_path:bool,
     language:u8,
     speed_limiter_enabled:bool,
+    speed_limiter_always_start:bool,
     speed_limit_kib:u64,
     remember_limit:bool,
     remembered_limit:Option<u64>,
 }
 impl Default for UserSettings {
- fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28,speed_limiter_enabled:false,speed_limit_kib:512,remember_limit:false,remembered_limit:None}}
+ fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28,speed_limiter_enabled:false,speed_limiter_always_start:false,speed_limit_kib:512,remember_limit:false,remembered_limit:None}}
 }
 impl UserSettings {
     fn new_task_limit(&self) -> Option<u64> {
@@ -38,6 +39,7 @@ fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
   "remember_path":s.remember_path,
   "language":s.language,
   "speed_limiter_enabled":s.speed_limiter_enabled,
+  "speed_limiter_always_start":s.speed_limiter_always_start,
   "speed_limit_kib":s.speed_limit_kib,
   "remember_limit":s.remember_limit,
   "remembered_limit":s.remembered_limit
@@ -60,7 +62,7 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let fields:serde_json::Value=serde_json::from_slice(body).map_err(|_|invalid())?;
  let map=fields.as_object().ok_or_else(invalid)?;
  let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
- if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)||(version==4 && map.len()==10)){return Err(invalid())}
+ if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)||(version==4 && (map.len()==10 || map.len()==11))){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
  let stored_connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
  let connections=crate::transport::normalize_http_connection_choice(stored_connections).ok_or_else(invalid)?;
@@ -68,12 +70,12 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let stored_language=if version==1 {28} else {map.get("language").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?};
  // Version 2 used the original 39-language order. Restore Farsi/Hebrew at stable v3-compatible indices.
  let language=if version==2 { match stored_language { 12 => 37, 21 => 38, 13..=20 => stored_language-1, 22..=38 => stored_language-2, _ => stored_language } } else if version==1 {28} else {stored_language};
- let (speed_limiter_enabled,speed_limit_kib,remember_limit,remembered_limit)=if version<4 {(false,512,false,None)} else {
+ let (speed_limiter_enabled,speed_limiter_always_start,speed_limit_kib,remember_limit,remembered_limit)=if version<4 {(false,false,512,false,None)} else {
   let global=map.get("speed_limit_kib").and_then(|v|v.as_u64()).filter(|v|(1..=102_400).contains(v));
   let remembered=map.get("remembered_limit").and_then(|v|if v.is_null(){None}else{v.as_u64()}).filter(|v|(1024..=10_000_000*1024).contains(v));
-  (global.is_some() && map.get("speed_limiter_enabled").and_then(|v|v.as_bool()).unwrap_or(false),global.unwrap_or(512),map.get("remember_limit").and_then(|v|v.as_bool()).unwrap_or(false),remembered)
+  (global.is_some() && map.get("speed_limiter_enabled").and_then(|v|v.as_bool()).unwrap_or(false),map.get("speed_limiter_always_start").and_then(|v|v.as_bool()).unwrap_or(false),global.unwrap_or(512),map.get("remember_limit").and_then(|v|v.as_bool()).unwrap_or(false),remembered)
  };
- let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language,speed_limiter_enabled,speed_limit_kib,remember_limit,remembered_limit};
+ let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language,speed_limiter_enabled,speed_limiter_always_start,speed_limit_kib,remember_limit,remembered_limit};
  settings_check(&s)?;
  Ok(s)
 }
@@ -109,7 +111,7 @@ fn write_user_settings(dir:&Path,s:UserSettings)->std::io::Result<()>{
 unsafe fn active_user_settings()->UserSettings{
  UserSettings{connections:(*APP).default_connections,show_complete:(*APP).show_complete,
   dark:(*APP).dark,remember_path:(*APP).remember_path,language:(*APP).language,
-  speed_limiter_enabled:(*APP).speed_limiter_enabled,speed_limit_kib:(*APP).speed_limit_kib,
+  speed_limiter_enabled:(*APP).speed_limiter_enabled,speed_limiter_always_start:(*APP).speed_limiter_always_start,speed_limit_kib:(*APP).speed_limit_kib,
   remember_limit:(*APP).remember_limit,remembered_limit:(*APP).remembered_limit}
 }
 unsafe fn save_current_settings()->std::io::Result<()>{
@@ -130,6 +132,7 @@ unsafe fn save_speed_preferences(h: Hwnd, settings: UserSettings) -> bool {
         return false;
     }
     (*APP).speed_limiter_enabled = settings.speed_limiter_enabled;
+    (*APP).speed_limiter_always_start = settings.speed_limiter_always_start;
     (*APP).speed_limit_kib = settings.speed_limit_kib;
     (*APP).remember_limit = settings.remember_limit;
     (*APP).remembered_limit = settings.remembered_limit;
@@ -150,7 +153,8 @@ unsafe fn restore_user_settings(){
    (*APP).dark=s.dark;
    (*APP).remember_path=s.remember_path;
    (*APP).language=s.language;
-   (*APP).speed_limiter_enabled=s.speed_limiter_enabled;
+   (*APP).speed_limiter_always_start=s.speed_limiter_always_start;
+   (*APP).speed_limiter_enabled=s.speed_limiter_always_start;
    (*APP).speed_limit_kib=s.speed_limit_kib;
    (*APP).remember_limit=s.remember_limit;
    (*APP).remembered_limit=s.remembered_limit;

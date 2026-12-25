@@ -391,6 +391,7 @@ struct App {
     columns_selected: usize,
     search_term: String,
     speed_limiter_enabled: bool,
+    speed_limiter_always_start: bool,
     speed_limit_kib: u64,
     visible: Vec<usize>,
     category: isize,
@@ -1281,6 +1282,15 @@ unsafe fn theme() {
         let mut class = [0u16; 16];
         let len = GetClassNameW(c.h, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
         let combo = String::from_utf16_lossy(&class[..len]).eq_ignore_ascii_case("ComboBox");
+        // Themed radio buttons ignore WM_CTLCOLORBTN and keep black text
+        // in dark mode; untheming them lets the palette color apply.
+        let radio = String::from_utf16_lossy(&class[..len]).eq_ignore_ascii_case("Button")
+            && matches!(GetWindowLongPtrW(c.h, -16) as u32 & 0xf, 4 | 9);
+        if radio && (*APP).dark {
+            SetWindowTheme(c.h, wide("").as_ptr(), wide("").as_ptr());
+            InvalidateRect(c.h, null(), 1);
+            continue;
+        }
         SetWindowTheme(
             c.h,
             wide(match ((*APP).dark, combo) {
@@ -6066,7 +6076,7 @@ unsafe fn open_speed_dialog() {
     let h = window(
         ui_text("Limitador de Velocidade - FlowDM"),
         430,
-        205,
+        285,
         (*APP).main,
         false,
     );
@@ -6090,8 +6100,16 @@ unsafe fn open_speed_dialog() {
         813,
         [18, 86, 385, 38],
     );
-    button(h, ui_text("Salvar"), 814, [230, 137, 82, 32]);
-    button(h, ui_text("Cancelar"), 815, [320, 137, 82, 32]);
+    label(
+        h,
+        ui_text("Nota: alguns servidores cancelam a conexão se a velocidade estiver muito limitada. Não é recomendado usar o limitador em servidores que não suportam retomar o download."),
+        816,
+        [18, 126, 385, 58],
+    );
+    checkbox(h, ui_text("Sempre iniciar o limitador ao iniciar o FlowDM"), 812, [18, 188, 385, 24]);
+    set_check(h, 812, (*APP).speed_limiter_always_start);
+    button(h, "OK", 814, [230, 224, 82, 32]);
+    button(h, ui_text("Cancelar"), 815, [320, 224, 82, 32]);
     theme();
     ShowWindow(h, 5);
 }
@@ -6649,7 +6667,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             let value = get_text(item(h, 811)).trim().parse::<u64>();
             match value {
                 Ok(kib) if (1..=102_400).contains(&kib) => {
-                    if !save_global_speed(h, true, kib) { return; }
+                    let always = check(h, 812);
+                    if !save_speed_preferences(h, UserSettings { speed_limiter_enabled: true, speed_limiter_always_start: always, speed_limit_kib: kib, ..active_user_settings() }) { return; }
                     close_window(h);
                     sync_all_real_limits();
                     set_text(
@@ -6782,6 +6801,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 DestroyMenu(old_menu);
             }
             apply_language_ui();
+        }
+        730..=734 if h == (*APP).torrent_window => {
+            SendMessageW(item(h, 722), 0x130c, (id - 730) as usize, 0);
+            torrent_render_view();
         }
         710 | 712 | 729 if h == (*APP).torrent_window => torrent_render_view(),
         700..=720 => torrent_command(h, id),
@@ -8189,6 +8212,7 @@ pub fn run() {
             columns_selected: 0,
             search_term: String::new(),
             speed_limiter_enabled: false,
+            speed_limiter_always_start: false,
             speed_limit_kib: 512,
             visible: vec![],
             category: -1,
