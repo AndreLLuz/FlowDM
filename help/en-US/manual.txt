@@ -146,7 +146,7 @@ Stopping a queue pauses its active downloads; tasks in error are not automatical
 3. Select a new empty folder.
 4. Load metadata, select the desired files, and start.
 
-Each torrent runs in an independent BitTorrent session and appears in the main list. Metadata and transfer speed depend on peers, trackers and network connectivity.
+Each torrent runs in an independent BitTorrent session and appears in the main list. Metadata and transfer speed depend on peers, trackers and network connectivity. If no peer answers, the task shows a no-peers status and keeps searching the network (trackers and DHT, including for .torrent files); with peers but no progress it shows a reconnecting status. If the engine stops on a fatal error, the task is marked Error and can be retried with Resume.
 
 Resume of existing torrent folders requires the original validated task marker. Unknown destination files are not overwritten.
 

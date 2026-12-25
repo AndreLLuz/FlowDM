@@ -172,7 +172,7 @@ Ao parar uma fila, transferências pausadas podem voltar à espera. Uma transfer
 5. Escolha os arquivos desejados e inicie os selecionados.
 
 ## Acompanhamento
-As tarefas aparecem na lista principal e possuem sessões BitTorrent independentes. A disponibilidade de peers, rastreadores e conectividade influencia a obtenção dos metadados e a velocidade.
+As tarefas aparecem na lista principal e possuem sessões BitTorrent independentes. A disponibilidade de peers, rastreadores e conectividade influencia a obtenção dos metadados e a velocidade. Se nenhum peer responder, a tarefa mostra "Sem peers no momento" e continua procurando na rede (rastreadores e DHT, inclusive para arquivo .torrent); com peers mas sem progresso, mostra "Sem progresso — tentando reconectar". Se o motor parar por um erro fatal, a tarefa é marcada como Erro e pode ser tentada de novo com Continuar.
 
 ## Segurança na retomada
 Após fechar normalmente o programa, selecione a tarefa anterior e use Continuar. O FlowDM só permite reutilizar pasta existente quando reconhece e valida o marcador próprio da tarefa. Arquivos e pastas desconhecidos não são sobrescritos.

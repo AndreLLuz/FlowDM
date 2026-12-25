@@ -94,7 +94,7 @@ aside.collapsed{display:none}
 <p>Stopping a queue pauses its active downloads; tasks in error are not automatically restarted. The schedule uses the local Windows clock.</p></article>
 <article class="page" data-page="14"><h1><span class="marker">▶</span> Torrent and Magnet</h1><h2>Add a task</h2>
 <ol><li>Click Magnet.</li><li>Paste a magnet:? link or specify a .torrent file.</li><li>Select a new empty folder.</li><li>Load metadata, select the desired files, and start.</li></ol>
-<p>Each torrent runs in an independent BitTorrent session and appears in the main list. Metadata and transfer speed depend on peers, trackers and network connectivity.</p>
+<p>Each torrent runs in an independent BitTorrent session and appears in the main list. Metadata and transfer speed depend on peers, trackers and network connectivity. If no peer answers, the task shows a no-peers status and keeps searching the network (trackers and DHT, including for .torrent files); with peers but no progress it shows a reconnecting status. If the engine stops on a fatal error, the task is marked Error and can be retried with Resume.</p>
 <p>Resume of existing torrent folders requires the original validated task marker. Unknown destination files are not overwritten.</p>
 <p>HTTP/HTTPS downloads and torrents share the same queues, concurrency limits, priorities and schedules. A new torrent joins the default queue and only starts after file selection.</p></article>
 <article class="page" data-page="15"><h1><span class="marker">▶</span> Tutorials</h1><h2>Tutorial 1: Download a PDF</h2>

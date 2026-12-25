@@ -443,6 +443,63 @@ fn rejects_path_conflicts_in_both_orders() {
         assert!(validate_path(&second, &mut names, &mut dirs).is_err());
     }
 }
+/// How long without any connected peer before the status says so.
+const NO_PEERS_AFTER: Duration = Duration::from_secs(30);
+/// How long with peers but zero progress before the status says so.
+const NO_PROGRESS_AFTER: Duration = Duration::from_secs(180);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stall {
+    Normal,
+    NoPeers,
+    NoProgress,
+}
+
+/// Watches peer count and verified progress so a stalled torrent is
+/// distinguishable from a healthy transfer. The engine keeps retrying
+/// trackers/DHT on its own; this only drives the status text.
+#[derive(Debug, Default)]
+struct StallTracker {
+    no_peers_since: Option<Duration>,
+    last_progress: u64,
+    last_progress_at: Option<Duration>,
+}
+
+impl StallTracker {
+    fn observe(&mut self, now: Duration, peers: u64, progress_bytes: u64) -> Stall {
+        if peers == 0 {
+            let since = *self.no_peers_since.get_or_insert(now);
+            self.last_progress = progress_bytes;
+            self.last_progress_at = Some(now);
+            if now.saturating_sub(since) >= NO_PEERS_AFTER {
+                return Stall::NoPeers;
+            }
+            return Stall::Normal;
+        }
+        self.no_peers_since = None;
+        if progress_bytes > self.last_progress || self.last_progress_at.is_none() {
+            self.last_progress = progress_bytes;
+            self.last_progress_at = Some(now);
+            return Stall::Normal;
+        }
+        match self.last_progress_at {
+            Some(at) if now.saturating_sub(at) >= NO_PROGRESS_AFTER => Stall::NoProgress,
+            _ => Stall::Normal,
+        }
+    }
+}
+
+/// Friendly, actionable message for a fatal engine error.
+fn engine_error_message(detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) if !detail.trim().is_empty() => format!(
+            "O torrent parou por um erro do motor: {detail}. Confira a conexão e o destino e use Continuar para tentar de novo."
+        ),
+        _ => "O torrent parou por um erro do motor. Confira a conexão e o destino e use Continuar para tentar de novo."
+            .to_owned(),
+    }
+}
+
 async fn run(
     source: String,
     dest: PathBuf,
@@ -455,8 +512,9 @@ async fn run(
     let magnet = is_magnet_source(&source);
     let source_for_engine = normalized_magnet_source(&source);
     let opts = SessionOptions {
-        dht: if magnet
-            && !cfg!(test)
+        // DHT also for .torrent files: a dead tracker must not strand the
+        // task. The engine itself disables DHT for private torrents.
+        dht: if !cfg!(test)
             && std::env::var("FLUXODM_LOOPBACK_ONLY").ok().as_deref() != Some("1")
         {
             Some(DhtSessionConfig {
@@ -489,19 +547,33 @@ async fn run(
         } else {
             AddTorrent::from_bytes(read_torrent_bounded(Path::new(&source))?)
         };
-        let response = tokio::time::timeout(
-            Duration::from_secs(120),
-            session.add_torrent(
-                add,
-                Some(AddTorrentOptions {
-                    list_only: true,
-                    output_folder: Some(dest.to_string_lossy().into_owned()),
-                    ..Default::default()
-                }),
-            ),
-        )
-        .await
-        .context("Tempo esgotado ao obter metadados.")??;
+        let add_future = session.add_torrent(
+            add,
+            Some(AddTorrentOptions {
+                list_only: true,
+                output_folder: Some(dest.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+        );
+        tokio::pin!(add_future);
+        let started = tokio::time::Instant::now();
+        let response = loop {
+            match tokio::time::timeout(Duration::from_secs(15), &mut add_future).await {
+                Ok(response) => break response?,
+                Err(_) => {
+                    let waited = started.elapsed();
+                    if waited >= Duration::from_secs(120) {
+                        bail!(
+                            "Tempo esgotado ao obter metadados (120s sem resposta de peers/trackers). Confira a conexão, se o magnet está completo e tente de novo."
+                        );
+                    }
+                    let _ = tx.send(Event::Status(format!(
+                        "Obtendo metadados… {}s sem resposta ainda, procurando peers",
+                        waited.as_secs()
+                    )));
+                }
+            }
+        };
         let preview = match response {
             AddTorrentResponse::ListOnly(p) => p,
             _ => bail!("Resposta inesperada de metadados."),
@@ -572,6 +644,8 @@ async fn run(
         trackers.sort();
         let _ = tx.send(Event::Trackers(trackers));
         let mut completed = false;
+        let mut stall = StallTracker::default();
+        let run_started = std::time::Instant::now();
         loop {
             tokio::select! {
                 c=commands.recv()=> {
@@ -602,9 +676,27 @@ async fn run(
                         if !h.is_paused() { session.pause(&h).await?; }
                         completed=true;
                     }
+                    if matches!(stats.state, TorrentStatsState::Error) {
+                        // Fatal engine error: end the worker so the task is
+                        // marked Error, frees its queue slot and can be
+                        // retried with Continuar instead of spinning forever.
+                        bail!("{}", engine_error_message(stats.error.as_deref()));
+                    }
+                    let peers_now = stats.live.as_ref()
+                        .map(|live| live.snapshot.peer_stats.live as u64).unwrap_or(0);
+                    let stall_state = if completed || h.is_paused() {
+                        Stall::Normal
+                    } else {
+                        stall.observe(run_started.elapsed(), peers_now, stats.progress_bytes)
+                    };
                     let state=if completed {"Concluído — compartilhamento parado"}
                         else {match stats.state {TorrentStatsState::Initializing{..}=>"Verificando integridade",
-                            TorrentStatsState::Live=>"Transferindo",TorrentStatsState::Paused=>"Pausado",
+                            TorrentStatsState::Live=>match stall_state {
+                                Stall::NoPeers=>"Sem peers no momento — procurando na rede",
+                                Stall::NoProgress=>"Sem progresso — tentando reconectar",
+                                Stall::Normal=>"Transferindo",
+                            },
+                            TorrentStatsState::Paused=>"Pausado",
                             TorrentStatsState::Error=>"Erro"}};
                     let mut text=format!("{state}\r\nVerificado: {} / {} bytes\r\nEnviado: {} bytes",
                         stats.progress_bytes,stats.total_bytes,stats.uploaded_bytes);
@@ -687,6 +779,30 @@ mod tests {
         }
         assert!(validate_component("vídeo 01.mkv").is_ok());
     }
+
+    #[test]
+    fn stall_tracker_flags_no_peers_then_recovers() {
+        let mut t = StallTracker::default();
+        assert_eq!(t.observe(Duration::from_secs(0), 0, 0), Stall::Normal);
+        assert_eq!(t.observe(Duration::from_secs(29), 0, 0), Stall::Normal);
+        assert_eq!(t.observe(Duration::from_secs(30), 0, 0), Stall::NoPeers);
+        // A peer appears: back to normal, progress clock starts.
+        assert_eq!(t.observe(Duration::from_secs(40), 3, 100), Stall::Normal);
+        assert_eq!(t.observe(Duration::from_secs(100), 3, 100), Stall::Normal);
+        assert_eq!(t.observe(Duration::from_secs(220), 3, 100), Stall::NoProgress);
+        // Progress resumes: normal again.
+        assert_eq!(t.observe(Duration::from_secs(230), 3, 200), Stall::Normal);
+    }
+
+    #[test]
+    fn engine_error_message_is_actionable() {
+        let with = engine_error_message(Some("disk full"));
+        assert!(with.contains("disk full") && with.contains("Continuar"));
+        let without = engine_error_message(None);
+        assert!(without.contains("Continuar"));
+        assert_eq!(engine_error_message(Some("  ")), without);
+    }
+
     #[test]
     fn effective_down_limit_combines_task_and_global_share() {
         // No limits: unlimited.
