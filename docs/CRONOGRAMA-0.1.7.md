@@ -13,7 +13,7 @@
 | 09 | Compatibilidade: matriz Windows 10/11, DPI/escala, tema claro/escuro (flashes brancos) | 🔴 Concluído |
 | 10 | Performance: abertura, lista grande, janela de progresso arrastando durante transferência | 🔴 Concluído |
 | 11 | Dívida de localização: 150 literais sem chave nos catálogos (script check-locales) | 🔴 Concluído |
-| 12 | Regressão automatizada e manual de combinações | 🔴 Pendente |
+| 12 | Regressão automatizada e manual de combinações | 🔴 Concluído |
 | 13 | Notas, pacote, VM, push, tag e publicação da 0.1.7 | 🔴 Pendente |
 
 Fora da 0.1.7, registrados para depois: seleção múltipla arrastando caixa,
