@@ -6102,7 +6102,7 @@ unsafe fn open_speed_dialog() {
     );
     label(
         h,
-        ui_text("O limite total será dividido entre os downloads HTTP/HTTPS ativos."),
+        ui_text("O limite total será dividido entre os downloads ativos, incluindo torrents."),
         813,
         [18, 86, 385, 38],
     );
@@ -7870,6 +7870,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 if (*APP).shine % 20 == 0 {
                     queue_tick();
+                    // Re-apply speed limits about once a second so torrent
+                    // starts/pauses/finishes rebalance the global share.
+                    sync_all_real_limits();
                     download_tray_refresh();
                 }
                 if (*APP).shine % 20 == 0 && (*APP).persistence_dirty && !(*APP).closing {
@@ -9133,7 +9136,7 @@ unsafe fn start_real(idx: usize) {
         (*APP).persistence_dirty = true;
         return;
     }
-    let prospective_count = active_http_count() + 1;
+    let prospective_count = active_transfer_count() + 1;
     let initial_rate = effective_rate_ratio(d.limit, global_rate(), prospective_count);
     let job = (*APP).jobs.entry(d.id).or_insert_with(|| RealJob {
         worker: None,
@@ -9332,13 +9335,14 @@ fn effective_rate_ratio(own: Option<u64>, global: Option<u64>, active: u64) -> (
 unsafe fn global_rate() -> Option<u64> {
     (*APP).speed_limiter_enabled.then_some((*APP).speed_limit_kib * 1024)
 }
-unsafe fn active_http_count() -> u64 {
-    (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running).count() as u64
+/// Transfers sharing the global speed limiter: HTTP and torrents alike.
+unsafe fn active_transfer_count() -> u64 {
+    (*APP).downloads.iter().filter(|d| d.real && d.status == Status::Running).count() as u64
 }
 unsafe fn sync_real_limit(idx: usize) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
         if let Some(w) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
-            let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), active_http_count());
+            let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), active_transfer_count());
             w.control.set_rate_limit_ratio(n, denominator);
         }
     }
@@ -9350,9 +9354,20 @@ unsafe fn sync_all_real_limits_for_count(count: u64) {
             worker.control.set_rate_limit_ratio(n, denominator);
         }
     }
+    // Torrents share the same global download cap: each running torrent
+    // gets the lower of its own limit and its equal share of the global
+    // limiter. Upload keeps only the per-task limit.
+    for d in (*APP).downloads.iter().filter(|d| d.real && torrent_source(&d.url) && d.status == Status::Running) {
+        if let Some(job) = (*APP).torrent_jobs.get(&d.id) {
+            if let Some(worker) = &job.worker {
+                let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);
+                worker.send(crate::torrent::Command::Limits { down, up: job.up });
+            }
+        }
+    }
 }
 unsafe fn sync_all_real_limits() {
-    sync_all_real_limits_for_count(active_http_count());
+    sync_all_real_limits_for_count(active_transfer_count());
 }
 unsafe fn poll_real() {
     let ids: Vec<u64> = (*APP).jobs.keys().copied().collect();

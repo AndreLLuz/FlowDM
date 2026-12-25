@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "מצא - FlowDM",
   "Limitador de Velocidade - FlowDM": "מגביל מהירות - FlowDM",
   "Limite global de velocidade (KiB/s):": "הגבלת מהירות עולמית (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "המגבלה הכוללת תתחלק בין הורדות HTTP/HTTPS פעילות.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "המגבלה הכוללת תתחלק בין הורדות פעילות, כולל טורנטים.",
   "Salvar": "להציל",
   "Mover/Renomear": "העבר/שנה שם",
   "Continuar download": "המשך להוריד",

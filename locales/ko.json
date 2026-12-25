@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "찾기 - FlowDM",
   "Limitador de Velocidade - FlowDM": "속도 제한기 - FlowDM",
   "Limite global de velocidade (KiB/s):": "전역 속도 제한(KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "총 한도는 활성 HTTP/HTTPS 다운로드로 나누어집니다.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "총 한도는 토렌트를 포함한 활성 다운로드 간에 나누어집니다.",
   "Salvar": "구하다",
   "Mover/Renomear": "이동/이름 바꾸기",
   "Continuar download": "계속 다운로드",

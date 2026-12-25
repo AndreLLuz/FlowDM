@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Bul - FlowDM",
   "Limitador de Velocidade - FlowDM": "Hız Sınırlayıcı - FlowDM",
   "Limite global de velocidade (KiB/s):": "Küresel hız sınırı (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Toplam sınır, etkin HTTP/HTTPS indirmeler arasında bölünecektir.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Toplam sınır, torrentler de dahil olmak üzere etkin indirmeler arasında bölünecektir.",
   "Salvar": "Kaydetmek",
   "Mover/Renomear": "Taşı/Yeniden Adlandır",
   "Continuar download": "İndirmeye devam et",

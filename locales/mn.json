@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Хай - FlowDM",
   "Limitador de Velocidade - FlowDM": "Хурд хязгаарлагч - FlowDM",
   "Limite global de velocidade (KiB/s):": "Дэлхийн хурдны хязгаар (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Нийт хязгаарыг идэвхтэй HTTP/HTTPS татаж авах хооронд хуваана.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Нийт хязгаарыг идэвхтэй татаж авалтуудын хооронд хуваана, үүнд торрентууд багтана.",
   "Salvar": "Хадгалах",
   "Mover/Renomear": "Зөөх/Нэр өөрчлөх",
   "Continuar download": "Үргэлжлүүлэн татаж авах",

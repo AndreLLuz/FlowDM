@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Find - FlowDM",
   "Limitador de Velocidade - FlowDM": "Hastighedsbegrænser - FlowDM",
   "Limite global de velocidade (KiB/s):": "Global hastighedsgrænse (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Den samlede grænse vil blive delt mellem aktive HTTP/HTTPS downloads.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Den samlede grænse vil blive delt mellem aktive downloads, herunder torrents.",
   "Salvar": "Gem",
   "Mover/Renomear": "Flyt/Omdøb",
   "Continuar download": "Fortsæt med at downloade",

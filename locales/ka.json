@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "იპოვეთ - FlowDM",
   "Limitador de Velocidade - FlowDM": "სიჩქარის შემზღუდველი - FlowDM",
   "Limite global de velocidade (KiB/s):": "სიჩქარის გლობალური ლიმიტი (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "ჯამური ლიმიტი გაიყოფა აქტიურ HTTP/HTTPS ჩამოტვირთვებს შორის.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "ჯამური ლიმიტი გაიყოფა აქტიურ ჩამოტვირთვებს შორის, ტორენტების ჩათვლით.",
   "Salvar": "შენახვა",
   "Mover/Renomear": "გადატანა/გადარქმევა",
   "Continuar download": "განაგრძეთ ჩამოტვირთვა",

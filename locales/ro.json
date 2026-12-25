@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Găsiți - FlowDM",
   "Limitador de Velocidade - FlowDM": "Limitator de viteză - FlowDM",
   "Limite global de velocidade (KiB/s):": "Limită globală de viteză (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Limita totală va fi împărțită între descărcări active HTTP/HTTPS.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Limita totală va fi împărțită între descărcările active, inclusiv torrentele.",
   "Salvar": "Salva",
   "Mover/Renomear": "Mutare/Redenumire",
   "Continuar download": "Continuați descărcarea",

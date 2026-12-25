@@ -13,6 +13,42 @@ use std::{
 };
 use tokio::sync::{mpsc as channel, watch};
 
+/// Default maximum connected peers per torrent (unchanged from earlier versions).
+pub const DEFAULT_PEER_LIMIT: u32 = 40;
+/// Accepted range for the per-torrent peer limit.
+pub const MAX_PEER_LIMIT: u32 = 500;
+pub fn valid_peer_limit(peers: u32) -> bool {
+    (1..=MAX_PEER_LIMIT).contains(&peers)
+}
+/// Effective torrent download cap in bytes/s (0 = unlimited): the lower of
+/// the per-task limit and this task's equal share of the global limiter,
+/// mirroring how HTTP tasks share the global cap.
+pub fn effective_down_bps(own_bps: u32, global_bps: Option<u64>, active: u64) -> u32 {
+    let active = active.max(1);
+    let share = global_bps.filter(|&g| g > 0).map(|g| g / active);
+    match (own_bps, share) {
+        (0, None) => 0,
+        (0, Some(share)) => u32::try_from(share).unwrap_or(u32::MAX),
+        (own, None) => own,
+        (own, Some(share)) => own.min(u32::try_from(share).unwrap_or(u32::MAX)),
+    }
+}
+/// Whether a session rate limit must be (re)applied. librqbit's
+/// `set_download_bps`/`set_upload_bps` replace the governor limiter with a
+/// fresh, full token bucket, so re-applying the same value on every UI tick
+/// (poll_real runs every 50 ms) grants a new burst each time and multiplies
+/// the effective rate far above the cap. Only touch the limiter on change.
+fn limit_changed(current: Option<NonZeroU32>, wanted_bps: u32) -> bool {
+    current.map(|v| v.get()).unwrap_or(0) != wanted_bps
+}
+fn apply_session_limits(session: &Session, down: u32, up: u32) {
+    if limit_changed(session.ratelimits.get_download_bps(), down) {
+        session.ratelimits.set_download_bps(NonZeroU32::new(down));
+    }
+    if limit_changed(session.ratelimits.get_upload_bps(), up) {
+        session.ratelimits.set_upload_bps(NonZeroU32::new(up));
+    }
+}
 pub fn is_magnet_source(source: &str) -> bool {
     source
         .get(..7)
@@ -170,13 +206,14 @@ pub struct Worker {
     join: Option<thread::JoinHandle<()>>,
 }
 impl Worker {
-    pub fn prepare(source: String, destination: PathBuf) -> Result<Self> {
-        Self::prepare_internal(source, destination, false)
+    pub fn prepare(source: String, destination: PathBuf, peers: u32) -> Result<Self> {
+        Self::prepare_internal(source, destination, peers, false)
     }
-    pub fn resume_saved(source: String, destination: PathBuf) -> Result<Self> {
-        Self::prepare_internal(source, destination, true)
+    pub fn resume_saved(source: String, destination: PathBuf, peers: u32) -> Result<Self> {
+        Self::prepare_internal(source, destination, peers, true)
     }
-    fn prepare_internal(source: String, destination: PathBuf, resume: bool) -> Result<Self> {
+    fn prepare_internal(source: String, destination: PathBuf, peers: u32, resume: bool) -> Result<Self> {
+        let peers = if valid_peer_limit(peers) { peers } else { DEFAULT_PEER_LIMIT };
         let _info_hash = torrent_info_hash(&source)?;
         if resume {
             validate_resume_destination(&destination, &source)?;
@@ -192,7 +229,7 @@ impl Worker {
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, rx, stop, &tx, resume))
+                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -409,6 +446,7 @@ fn rejects_path_conflicts_in_both_orders() {
 async fn run(
     source: String,
     dest: PathBuf,
+    peers: u32,
     mut commands: channel::UnboundedReceiver<Command>,
     mut stop: watch::Receiver<bool>,
     tx: &mpsc::Sender<Event>,
@@ -432,7 +470,7 @@ async fn run(
         persistence: None,
         fastresume: false,
         disable_local_service_discovery: true,
-        peer_limit: Some(40),
+        peer_limit: Some(peers as usize),
         client_name_and_version: Some(format!("FlowDM/{}", env!("CARGO_PKG_VERSION"))),
         ..Default::default()
     };
@@ -513,8 +551,7 @@ async fn run(
         let _ = tx.send(Event::Status(
             "Verificando peças e conectando aos peers…".into(),
         ));
-        session.ratelimits.set_download_bps(NonZeroU32::new(down));
-        session.ratelimits.set_upload_bps(NonZeroU32::new(up));
+        apply_session_limits(&session, down, up);
         let h = session
             .add_torrent(
                 AddTorrent::from_bytes(preview.torrent_bytes),
@@ -554,8 +591,7 @@ async fn run(
                         }
                         Command::Resume=> {if !completed {session.unpause(&h).await?;}}
                         Command::Limits {down,up}=>{
-                            session.ratelimits.set_download_bps(NonZeroU32::new(down));
-                            session.ratelimits.set_upload_bps(NonZeroU32::new(up));
+                            apply_session_limits(&session, down, up);
                         }
                         Command::Start {..}=>{}
                     }
@@ -652,6 +688,35 @@ mod tests {
         assert!(validate_component("vídeo 01.mkv").is_ok());
     }
     #[test]
+    fn effective_down_limit_combines_task_and_global_share() {
+        // No limits: unlimited.
+        assert_eq!(effective_down_bps(0, None, 1), 0);
+        // Per-task only.
+        assert_eq!(effective_down_bps(100_000, None, 3), 100_000);
+        // Global only: equal share among active transfers.
+        assert_eq!(effective_down_bps(0, Some(512 * 1024), 1), 512 * 1024);
+        assert_eq!(effective_down_bps(0, Some(512 * 1024), 2), 256 * 1024);
+        // Both: the lower wins, in either direction.
+        assert_eq!(effective_down_bps(100_000, Some(512 * 1024), 1), 100_000);
+        assert_eq!(effective_down_bps(100_000, Some(512 * 1024), 8), 65_536);
+        // Zero active never divides by zero; zero global means disabled.
+        assert_eq!(effective_down_bps(0, Some(1024), 0), 1024);
+        assert_eq!(effective_down_bps(0, Some(0), 1), 0);
+        assert!(valid_peer_limit(1) && valid_peer_limit(DEFAULT_PEER_LIMIT));
+        assert!(!valid_peer_limit(0) && !valid_peer_limit(MAX_PEER_LIMIT + 1));
+    }
+    #[test]
+    fn session_limit_reapplied_only_on_change() {
+        // Re-applying the same cap must be a no-op: librqbit replaces the
+        // governor limiter with a full token bucket on every set, and the
+        // UI re-syncs limits on every 50 ms tick.
+        assert!(!limit_changed(NonZeroU32::new(512 * 1024), 512 * 1024));
+        assert!(!limit_changed(None, 0));
+        assert!(limit_changed(None, 512 * 1024));
+        assert!(limit_changed(NonZeroU32::new(512 * 1024), 0));
+        assert!(limit_changed(NonZeroU32::new(512 * 1024), 256 * 1024));
+    }
+    #[test]
     fn rejects_oversized_metadata_and_components() {
         let root = std::env::temp_dir().join(
             format!(
@@ -709,7 +774,7 @@ mod tests {
         assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("16 MiB"));
         std::fs::write(&path, b"not a torrent").unwrap();
         assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("malformado"));
-        assert!(Worker::prepare(path.to_string_lossy().into_owned(), root.join("out")).is_err());
+        assert!(Worker::prepare(path.to_string_lossy().into_owned(), root.join("out"), DEFAULT_PEER_LIMIT).is_err());
         assert!(!root.join("out").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -892,7 +957,7 @@ mod transfer_tests {
         }
         for (index, source) in [path.to_string_lossy().into_owned(), format!("magnet:?xt=urn:btih:{hash}&tr={tracker_url}")].into_iter().enumerate() {
             let dest = root.join(format!("output-{index}"));
-            let mut worker = Worker::prepare(source.clone(), dest.clone()).unwrap();
+            let mut worker = Worker::prepare(source.clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
             wait_event(&worker, |e| matches!(e, Event::Prepared(files) if files.len() == 2));
             worker.send(Command::Start { files: vec![0], down: 128 * 1024, up: 0 });
             wait_event(&worker, |e| matches!(e, Event::Stats { progress_bytes, complete: false, .. } if *progress_bytes > 0));
@@ -907,11 +972,11 @@ mod transfer_tests {
             assert!(progress_bytes >= before);
             wait_event(&worker, |e| matches!(e, Event::Stopped));
             worker.join();
-            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone(), pause_reason: crate::model::PauseReason::Manual };
+            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone(), pause_reason: crate::model::PauseReason::Manual, peers: DEFAULT_PEER_LIMIT };
             crate::torrent_registry::save(&root, &[entry.clone()]).unwrap();
             let restored = crate::torrent_registry::read(&root).unwrap().remove(0);
             assert_eq!(restored, entry);
-            let mut resumed = Worker::resume_saved(restored.source, restored.destination).unwrap();
+            let mut resumed = Worker::resume_saved(restored.source, restored.destination, restored.peers).unwrap();
             wait_event(&resumed, |e| matches!(e, Event::Prepared(_)));
             resumed.send(Command::Start { files: restored.files, down: 0, up: 0 });
             wait_event(&resumed, |e| matches!(e, Event::Stats { complete: true, .. }));
@@ -924,7 +989,7 @@ mod transfer_tests {
             assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
             assert!(dest.join(MARKER).exists());
             std::fs::write(dest.join(MARKER), "invalid").unwrap();
-            assert!(Worker::resume_saved(source, dest.clone()).is_err());
+            assert!(Worker::resume_saved(source, dest.clone(), DEFAULT_PEER_LIMIT).is_err());
             assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
         }
         finish.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -950,7 +1015,7 @@ mod transfer_tests {
         let dest = [scratch.join("first"), scratch.join("second")];
         let mut workers = Vec::new();
         for i in 0..2 {
-            let worker = Worker::prepare(sources[i].clone(), dest[i].clone()).unwrap();
+            let worker = Worker::prepare(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT).unwrap();
             workers.push(worker);
         }
         for worker in &workers {
@@ -1014,7 +1079,7 @@ mod transfer_tests {
         }
         let mut resumed = Vec::new();
         for i in 0..2 {
-            resumed.push(Worker::resume_saved(sources[i].clone(), dest[i].clone()).unwrap());
+            resumed.push(Worker::resume_saved(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT).unwrap());
         }
         for worker in &resumed {
             let deadline = std::time::Instant::now() + Duration::from_secs(90);
@@ -1089,7 +1154,7 @@ mod transfer_tests {
                 scratch.join("download-magnet"),
             ),
         ] {
-            let mut worker = Worker::prepare(source, dest.clone()).unwrap();
+            let mut worker = Worker::prepare(source, dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(150);
             let mut complete = false;
             while std::time::Instant::now() < deadline {

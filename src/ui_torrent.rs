@@ -14,6 +14,7 @@ struct TorrentJob {
     uploaded_bytes: Option<u64>,
     down: u32,
     up: u32,
+    peers: u32,
     pending_start: bool,
     /// Start was already sent to this worker; later resumes use Resume.
     started: bool,
@@ -38,6 +39,7 @@ impl TorrentJob {
             uploaded_bytes: None,
             down: 0,
             up: 256 * 1024,
+            peers: crate::torrent::DEFAULT_PEER_LIMIT,
             pending_start: false,
             started: false,
             remove_on_stopped: false,
@@ -120,10 +122,11 @@ unsafe fn torrent_begin_transfer(id: u64) {
     } else {
         let source = job.source.clone();
         let dest = job.destination.clone();
+        let peers = job.peers;
         let result = if dest.exists() {
-            crate::torrent::Worker::resume_saved(source, dest)
+            crate::torrent::Worker::resume_saved(source, dest, peers)
         } else {
-            crate::torrent::Worker::prepare(source, dest)
+            crate::torrent::Worker::prepare(source, dest, peers)
         };
         match result {
             Ok(worker) => {
@@ -178,6 +181,7 @@ unsafe fn torrent_new_view() {
         set_text(item(h, 703), &folder);
         set_text(item(h, 710), "0");
         set_text(item(h, 712), "256");
+        set_text(item(h, 729), "40");
         torrent_render_view();
     }
 }
@@ -291,7 +295,9 @@ unsafe fn open_torrent() {
     edit(h, "0", 710, [390, 600, 95, 28]);
     label(h, ui_text("Upload"), 711, [510, 605, 65, 22]);
     edit(h, "256", 712, [580, 600, 90, 28]);
-    button(h, ui_text("Aplicar"), 713, [690, 600, 120, 30]);
+    label(h, "Peers", 728, [685, 605, 50, 22]);
+    edit(h, "40", 729, [740, 600, 70, 28]);
+    button(h, ui_text("Aplicar"), 713, [830, 600, 120, 30]);
     button(h, ui_text("Iniciar selecionados"), 714, [20, 640, 200, 32]);
     button(h, ui_text("Pausar"), 715, [240, 640, 140, 32]);
     button(h, ui_text("Continuar"), 716, [400, 640, 140, 32]);
@@ -514,6 +520,7 @@ unsafe fn torrent_render_view() {
         set_text(item(h, 703), &job.destination.to_string_lossy());
         set_text(item(h, 710), &(job.down / 1024).to_string());
         set_text(item(h, 712), &(job.up / 1024).to_string());
+        set_text(item(h, 729), &job.peers.to_string());
     }
     for ctl in [701, 703, 704, 720] {
         enable(h, ctl, false)
@@ -589,7 +596,7 @@ unsafe fn torrent_render_view() {
             })]),
     );
 }
-unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32)> {
+unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32, u32)> {
     let parse = |id| -> Option<u32> {
         get_text(item(h, id))
             .trim()
@@ -597,11 +604,16 @@ unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32)> {
             .ok()?
             .checked_mul(1024)
     };
-    let values = parse(710).zip(parse(712));
+    let peers = get_text(item(h, 729))
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&peers| crate::torrent::valid_peer_limit(peers));
+    let values = parse(710).zip(parse(712)).zip(peers).map(|((down, up), peers)| (down, up, peers));
     if values.is_none() {
         set_text(
             item(h, 718),
-            ui_text("Limites invalidos. Use valores de 0 a 4194303 KiB/s."),
+            ui_text("Limites invalidos. Velocidade de 0 a 4194303 KiB/s; peers de 1 a 500."),
         );
     }
     values
@@ -650,7 +662,10 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 set_text(item(h, 718), ui_text("Pasta ja usada por outro torrent."));
                 return;
             }
-            match Worker::prepare(source.clone(), dest.clone()) {
+            let Some((down, up, peers)) = torrent_limits(h) else {
+                return;
+            };
+            match Worker::prepare(source.clone(), dest.clone(), peers) {
                 Ok(worker) => {
                     let id = (*APP).next_id;
                     (*APP).next_id = (*APP).next_id.saturating_add(1);
@@ -670,9 +685,11 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     task.segment_lengths = [0; 32];
                     task.limit = None;
                     (*APP).downloads.push(task);
-                    (*APP)
-                        .torrent_jobs
-                        .insert(id, TorrentJob::new(source, Some(info_hash), dest, Some(worker)));
+                    let mut job = TorrentJob::new(source, Some(info_hash), dest, Some(worker));
+                    job.down = down;
+                    job.up = up;
+                    job.peers = peers;
+                    (*APP).torrent_jobs.insert(id, job);
                     let default_queue = (*APP).queue_plan.default_queue;
                     (*APP).queue_plan.assign(id, default_queue);
                     (*APP).queue_dirty = true;
@@ -729,7 +746,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             let Some(id_task) = (*APP).torrent_focus else {
                 return;
             };
-            let Some((down, up)) = torrent_limits(h) else {
+            let Some((down, up, peers)) = torrent_limits(h) else {
                 return;
             };
             let Some(job) = (*APP).torrent_jobs.get_mut(&id_task) else {
@@ -737,6 +754,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             };
             job.down = down;
             job.up = up;
+            job.peers = peers;
             (*APP).torrent_dirty = true;
             if id == 714 {
                 if job.files.is_empty() {
@@ -777,8 +795,20 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     }
                     (*APP).torrent_dirty = true;
                 }
-            } else if let Some(w) = &job.worker {
-                w.send(Command::Limits { down, up });
+            } else {
+                // Speed limits apply immediately (global share included);
+                // the peer limit takes effect at the next start, when the
+                // session is recreated.
+                sync_all_real_limits();
+                if let Some(job) = (*APP).torrent_jobs.get(&id_task) {
+                    if let Some(w) = &job.worker {
+                        let running = torrent_index(id_task)
+                            .is_some_and(|i| (&(*APP).downloads)[i].status == Status::Running);
+                        if !running {
+                            w.send(Command::Limits { down, up });
+                        }
+                    }
+                }
             }
             torrent_render_view();
         }
@@ -864,10 +894,11 @@ unsafe fn torrent_resume_id(id: u64) {
         // It stays queued but can_dispatch keeps it out of auto-start.
         let source = job.source.clone();
         let dest = job.destination.clone();
+        let peers = job.peers;
         let result = if dest.exists() {
-            crate::torrent::Worker::resume_saved(source, dest)
+            crate::torrent::Worker::resume_saved(source, dest, peers)
         } else {
-            crate::torrent::Worker::prepare(source, dest)
+            crate::torrent::Worker::prepare(source, dest, peers)
         };
         match result {
             Ok(worker) => {
@@ -1170,6 +1201,7 @@ unsafe fn torrent_save() -> std::io::Result<()> {
             files: job.selected_files.clone(),
             down: job.down,
             up: job.up,
+            peers: job.peers,
             status: match d.status {
                 Status::Complete => "complete",
                 Status::Error => "error",
@@ -1248,6 +1280,7 @@ unsafe fn torrent_load() {
         job.selected_files = entry.files;
         job.down = entry.down;
         job.up = entry.up;
+        job.peers = entry.peers;
         (*APP).next_id = (*APP).next_id.max(entry.id.saturating_add(1));
         (*APP).downloads.push(d);
         (*APP).torrent_jobs.insert(entry.id, job);

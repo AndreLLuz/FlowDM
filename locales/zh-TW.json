@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "查找 - FlowDM",
   "Limitador de Velocidade - FlowDM": "限速器 - FlowDM",
   "Limite global de velocidade (KiB/s):": "全球限速（KiB/s）：",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "总限制将在活跃的 HTTP/HTTPS 下载之间分配。",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "總限制將在包括 BT 下載在內的活躍下載之間分配。",
   "Salvar": "保存",
   "Mover/Renomear": "移動/重新命名",
   "Continuar download": "繼續下載",

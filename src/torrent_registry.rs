@@ -29,6 +29,9 @@ pub struct Entry {
     /// program shutdown record Shutdown so queues can auto-resume it,
     /// exactly like HTTP tasks. Persisted only when not Manual.
     pub pause_reason: PauseReason,
+    /// Maximum connected peers for this torrent. Persisted only when it
+    /// differs from the default, so default records keep the old format.
+    pub peers: u32,
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -69,6 +72,9 @@ fn validate(e: &Entry) -> io::Result<()> {
     if !e.files.iter().all(|n| unique.insert(*n)) {
         return Err(invalid("Arquivo repetido"));
     }
+    if !crate::torrent::valid_peer_limit(e.peers) {
+        return Err(invalid("Limite de peers invalido"));
+    }
     if !e.info_hash.is_empty() && !crate::torrent::is_valid_info_hash(&e.info_hash) {
         return Err(invalid("Infohash invalido"));
     }
@@ -105,6 +111,9 @@ pub fn encode(entries: &[Entry]) -> io::Result<Vec<u8>> {
         }
         if !e.info_hash.is_empty() || non_manual_pause {
             value["info_hash"] = json!(e.info_hash.to_ascii_lowercase());
+        }
+        if e.peers != crate::torrent::DEFAULT_PEER_LIMIT {
+            value["peers"] = json!(e.peers);
         }
         if non_manual_pause {
             value["pause_reason"] = json!(match e.pause_reason {
@@ -149,9 +158,23 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for row in list {
         let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
-        if map.len() != 9 && map.len() != 13 && map.len() != 14 && map.len() != 15 {
+        const KEYS: [&str; 16] = [
+            "id", "source", "destination", "files", "down", "up", "status", "progress", "total",
+            "started_at", "last_attempt_at", "last_rate", "last_remaining", "info_hash",
+            "pause_reason", "peers",
+        ];
+        if map.keys().any(|key| !KEYS.contains(&key.as_str())) {
             return Err(invalid("Campos inesperados"));
         }
+        // The extended block (timestamps/rates) is all-or-nothing, as encoded.
+        let extended = ["started_at", "last_attempt_at", "last_rate", "last_remaining"]
+            .iter()
+            .filter(|key| map.contains_key(**key))
+            .count();
+        if extended != 0 && extended != 4 {
+            return Err(invalid("Campos inesperados"));
+        }
+        let extended = extended == 4;
         let str_field = |key: &str| -> io::Result<String> {
             map.get(key)
                 .and_then(Value::as_str)
@@ -186,23 +209,23 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
             status: str_field("status")?,
             progress: number("progress")?,
             total: number("total")?,
-            started_at: if map.len() >= 13 { str_field("started_at")? } else { String::new() },
-            last_attempt_at: if map.len() >= 13 { str_field("last_attempt_at")? } else { String::new() },
-            last_rate: if map.len() >= 13 { number("last_rate")? } else { 0 },
-            last_remaining: if map.len() >= 13 { number("last_remaining")? } else { 0 },
-            info_hash: if map.len() == 14 {
+            started_at: if extended { str_field("started_at")? } else { String::new() },
+            last_attempt_at: if extended { str_field("last_attempt_at")? } else { String::new() },
+            last_rate: if extended { number("last_rate")? } else { 0 },
+            last_remaining: if extended { number("last_remaining")? } else { 0 },
+            info_hash: if map.contains_key("info_hash") {
                 let hash = str_field("info_hash")?;
-                if hash.is_empty() {
+                // Empty only when another optional field forced the record
+                // to carry it (pause reason); the consistency re-encode
+                // below rejects any non-canonical combination.
+                if hash.is_empty() && !map.contains_key("pause_reason") {
                     return Err(invalid("Infohash invalido"));
                 }
                 hash
-            } else if map.len() == 15 {
-                // May be empty when only the pause reason was recorded.
-                str_field("info_hash")?
             } else {
                 String::new()
             },
-            pause_reason: if map.len() == 15 {
+            pause_reason: if map.contains_key("pause_reason") {
                 match str_field("pause_reason")?.as_str() {
                     "shutdown" => PauseReason::Shutdown,
                     "quota" => PauseReason::Quota,
@@ -210,6 +233,11 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
                 }
             } else {
                 PauseReason::Manual
+            },
+            peers: if map.contains_key("peers") {
+                u32::try_from(number("peers")?).map_err(|_| invalid("Limite de peers invalido"))?
+            } else {
+                crate::torrent::DEFAULT_PEER_LIMIT
             },
         };
         validate(&row)?;
@@ -287,6 +315,7 @@ mod tests {
             last_remaining: 0,
             info_hash: String::new(),
             pause_reason: PauseReason::Manual,
+            peers: crate::torrent::DEFAULT_PEER_LIMIT,
         }
     }
     #[test]
@@ -419,6 +448,28 @@ mod tests {
         let encoded = encode(&[manual.clone()]).unwrap();
         assert_eq!(decode(&encoded).unwrap(), vec![manual]);
         assert_eq!(decode(&encoded).unwrap()[0].pause_reason, PauseReason::Manual);
+    }
+    #[test]
+    fn persists_peer_limit_and_defaults_for_legacy_records() {
+        // Default keeps the legacy shape and reads back as the default.
+        let manual = example();
+        let encoded = encode(&[manual.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![manual]);
+        // A custom limit roundtrips, alone and with the other optional fields.
+        let mut entry = example();
+        entry.peers = 120;
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry.clone()]);
+        entry.info_hash = "0123456789abcdef0123456789abcdef01234567".into();
+        entry.pause_reason = PauseReason::Shutdown;
+        let encoded = encode(&[entry.clone()]).unwrap();
+        assert_eq!(decode(&encoded).unwrap(), vec![entry]);
+        // Out-of-range limits are rejected on encode.
+        let mut bad = example();
+        bad.peers = 0;
+        assert!(encode(&[bad.clone()]).is_err());
+        bad.peers = crate::torrent::MAX_PEER_LIMIT + 1;
+        assert!(encode(&[bad]).is_err());
     }
     #[test]
     fn unknown_json_fields_fail_closed() {

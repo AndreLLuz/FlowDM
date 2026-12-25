@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Cari - FlowDM",
   "Limitador de Velocidade - FlowDM": "Pengehad Kelajuan - FlowDM",
   "Limite global de velocidade (KiB/s):": "Had kelajuan global (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Jumlah had akan dibahagikan antara muat turun HTTP/HTTPS yang aktif.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Jumlah had akan dibahagikan antara muat turun aktif, termasuk torrent.",
   "Salvar": "Jimat",
   "Mover/Renomear": "Pindah/Namakan semula",
   "Continuar download": "Teruskan muat turun",

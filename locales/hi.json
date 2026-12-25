@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "खोजें - FlowDM",
   "Limitador de Velocidade - FlowDM": "स्पीड लिमिटर - FlowDM",
   "Limite global de velocidade (KiB/s):": "वैश्विक गति सीमा (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "कुल सीमा सक्रिय HTTP/HTTPS डाउनलोड के बीच विभाजित की जाएगी।",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "कुल सीमा सक्रिय डाउनलोड के बीच विभाजित की जाएगी, जिसमें टोरेंट भी शामिल हैं।",
   "Salvar": "बचाना",
   "Mover/Renomear": "स्थानांतरित/नाम बदलें",
   "Continuar download": "डाउनलोड जारी रखें",

@@ -302,7 +302,7 @@
   "Localizar - FlowDM": "Find - FlowDM",
   "Limitador de Velocidade - FlowDM": "Speed Limiter - FlowDM",
   "Limite global de velocidade (KiB/s):": "Global speed limit (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "The total limit will be divided between active HTTP/HTTPS downloads.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "The total limit will be divided between active downloads, including torrents.",
   "Salvar": "Save",
   "Mover/Renomear": "Move/Rename",
   "Continuar download": "Continue download",

@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Etsi - FlowDM",
   "Limitador de Velocidade - FlowDM": "Nopeusrajoitin - FlowDM",
   "Limite global de velocidade (KiB/s):": "Maailmanlaajuinen nopeusrajoitus (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Kokonaisraja jaetaan aktiivisten HTTP/HTTPS-latausten kesken.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Kokonaisraja jaetaan aktiivisten latausten kesken, mukaan lukien torrentit.",
   "Salvar": "Tallentaa",
   "Mover/Renomear": "Siirrä/nimeä uudelleen",
   "Continuar download": "Jatka latausta",

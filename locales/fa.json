@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "پیدا کنید - FlowDM",
   "Limitador de Velocidade - FlowDM": "محدود کننده سرعت - FlowDM",
   "Limite global de velocidade (KiB/s):": "محدودیت سرعت جهانی (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "محدودیت کل بین دانلودهای فعال HTTP/HTTPS تقسیم خواهد شد.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "محدودیت کل بین دانلودهای فعال، از جمله تورنت‌ها، تقسیم خواهد شد.",
   "Salvar": "ذخیره کنید",
   "Mover/Renomear": "انتقال/تغییر نام",
   "Continuar download": "ادامه دانلود",

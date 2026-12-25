@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Buscar - FlowDM\nLimitador de velocidad",
   "Limitador de Velocidade - FlowDM": "- FlowDM",
   "Limite global de velocidade (KiB/s):": "Límite de velocidad global (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "El límite total se dividirá entre las descargas activas de HTTP/HTTPS.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "El límite total se dividirá entre las descargas activas, incluidos los torrents.",
   "Salvar": "Guardar",
   "Mover/Renomear": "Mover/Cambiar nombre",
   "Continuar download": "Continuar descarga",

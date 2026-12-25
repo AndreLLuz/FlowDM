@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "ค้นหา - FlowDM",
   "Limitador de Velocidade - FlowDM": "ตัวจำกัดความเร็ว - FlowDM",
   "Limite global de velocidade (KiB/s):": "ขีดจำกัดความเร็วทั่วโลก (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "ขีดจำกัดทั้งหมดจะถูกแบ่งระหว่างการดาวน์โหลด HTTP/HTTPS ที่ใช้งานอยู่",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "ขีดจำกัดทั้งหมดจะถูกแบ่งระหว่างการดาวน์โหลดที่ใช้งานอยู่ รวมถึงทอร์เรนต์",
   "Salvar": "บันทึก",
   "Mover/Renomear": "ย้าย/เปลี่ยนชื่อ",
   "Continuar download": "ดาวน์โหลดต่อ",

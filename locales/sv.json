@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Hitta - FlowDM",
   "Limitador de Velocidade - FlowDM": "Hastighetsbegränsare - FlowDM",
   "Limite global de velocidade (KiB/s):": "Global hastighetsgräns (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Den totala gränsen kommer att delas mellan aktiva HTTP/HTTPS nedladdningar.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Den totala gränsen kommer att delas mellan aktiva nedladdningar, inklusive torrents.",
   "Salvar": "Spara",
   "Mover/Renomear": "Flytta/Byt namn",
   "Continuar download": "Fortsätt nedladdningen",

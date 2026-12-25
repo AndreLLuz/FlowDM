@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Keresse meg - FlowDM",
   "Limitador de Velocidade - FlowDM": "Sebességhatároló – FlowDM",
   "Limite global de velocidade (KiB/s):": "Globális sebességkorlátozás (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "A teljes korlát fel lesz osztva az aktív HTTP/HTTPS letöltések között.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "A teljes korlát fel lesz osztva az aktív letöltések között, beleértve a torrenteket is.",
   "Salvar": "Megtakarítás",
   "Mover/Renomear": "Áthelyezés/Átnevezés",
   "Continuar download": "Folytassa a letöltést",

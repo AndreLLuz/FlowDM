@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Εύρεση - FlowDM",
   "Limitador de Velocidade - FlowDM": "Περιοριστής ταχύτητας - FlowDM",
   "Limite global de velocidade (KiB/s):": "Παγκόσμιο όριο ταχύτητας (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Το συνολικό όριο θα διαιρεθεί μεταξύ των ενεργών λήψεων HTTP/HTTPS.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Το συνολικό όριο θα διαιρεθεί μεταξύ των ενεργών λήψεων, συμπεριλαμβανομένων των torrent.",
   "Salvar": "Εκτός",
   "Mover/Renomear": "Μετακίνηση/Μετονομασία",
   "Continuar download": "Συνέχεια λήψης",

@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "検索 - FlowDM",
   "Limitador de Velocidade - FlowDM": "速度リミッター - FlowDM",
   "Limite global de velocidade (KiB/s):": "グローバル速度制限 (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "合計制限は、アクティブな HTTP/HTTPS ダウンロード数で分割されます。",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "合計制限は、トレントを含むアクティブなダウンロード間で分割されます。",
   "Salvar": "保存",
   "Mover/Renomear": "移動/名前変更",
   "Continuar download": "ダウンロードを続ける",

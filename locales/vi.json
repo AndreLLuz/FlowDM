@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Tìm - FlowDM",
   "Limitador de Velocidade - FlowDM": "Bộ giới hạn tốc độ - FlowDM",
   "Limite global de velocidade (KiB/s):": "Giới hạn tốc độ toàn cầu (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Tổng giới hạn sẽ được chia cho các lượt tải xuống HTTP/HTTPS đang hoạt động.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Tổng giới hạn sẽ được chia cho các lượt tải xuống đang hoạt động, bao gồm cả torrent.",
   "Salvar": "Cứu",
   "Mover/Renomear": "Di chuyển/Đổi tên",
   "Continuar download": "Tiếp tục tải xuống",

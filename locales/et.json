@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Otsige – FlowDM",
   "Limitador de Velocidade - FlowDM": "Kiirusepiiraja – FlowDM",
   "Limite global de velocidade (KiB/s):": "Üldine kiiruspiirang (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Kogulimiit jagatakse aktiivsete HTTP/HTTPS allalaadimiste vahel.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Kogulimiit jagatakse aktiivsete allalaadimiste vahel, sealhulgas torrentide vahel.",
   "Salvar": "Salvesta",
   "Mover/Renomear": "Teisalda/nimeta ümber",
   "Continuar download": "Jätkake allalaadimist",

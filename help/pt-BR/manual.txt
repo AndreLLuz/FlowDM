@@ -106,7 +106,7 @@ O painel esquerdo permite filtrar a lista; os arquivos não são movidos fisicam
 ## Opções
 O menu Opções permite ajustar parâmetros disponíveis, como quantidade padrão de conexões, avisos de conclusão, tema e lembrança da pasta de destino.
 Em Opções → Conexão → Exceções, escolha o esquema HTTP ou HTTPS e um host exato (example.com), *.example.com para subdomínios sem incluir o domínio principal, ou * para qualquer host. A porta é opcional: sem porta, vale para todas as portas; com porta, somente para a porta efetiva indicada. Regras específicas prevalecem sobre padrões e empates usam o menor limite. A exceção vale apenas para downloads novos; tarefas existentes e redirecionamentos mantêm o limite escolhido na criação. FTP, RTMP e MMS ainda não afetam o motor HTTP/HTTPS.
-O limitador global (KBytes/seg) divide o teto igualmente entre downloads HTTP/HTTPS ativos. A aba Limitar velocidade permite limitar cada tarefa; vale o menor dos dois limites aplicáveis. O estado e o valor global, assim como a opção de lembrar o limite para novas tarefas, são preservados ao fechar e reabrir. Alterações valem durante o download.
+O limitador global (KBytes/seg) divide o teto igualmente entre as transferências ativas, downloads HTTP/HTTPS e torrents. A aba Limitar velocidade permite limitar cada tarefa HTTP/HTTPS e a janela Torrent define limites próprios de download e upload por torrent; vale o menor dos dois limites aplicáveis ao download. O limite de upload do torrent é só o da tarefa. Na janela Torrent também é possível definir o máximo de peers conectados por torrent (padrão 40); a mudança vale na próxima inicialização da tarefa. O estado e o valor global, assim como a opção de lembrar o limite para novas tarefas, são preservados ao fechar e reabrir. Alterações valem durante o download.
 
 A cota de volume, quando ativada em Agendar → Limites de download, soma os bytes novos gravados por HTTP/HTTPS numa janela deslizante das últimas horas configuradas. Ao atingir o teto, essas transferências pausam preservando o parcial e novas transferências ficam bloqueadas; tarefas pausadas pela cota retomam automaticamente quando houver saldo. Torrents não entram nessa cota.
 
@@ -177,7 +177,7 @@ As tarefas aparecem na lista principal e possuem sessões BitTorrent independent
 ## Segurança na retomada
 Após fechar normalmente o programa, selecione a tarefa anterior e use Continuar. O FlowDM só permite reutilizar pasta existente quando reconhece e valida o marcador próprio da tarefa. Arquivos e pastas desconhecidos não são sobrescritos.
 
-Torrent/Magnet é experimental e não participa do agendador de filas HTTP.
+Torrent/Magnet é experimental e participa das mesmas filas e do limitador global de velocidade dos downloads HTTP/HTTPS.
 
 @@15|-1|Tutoriais
 ## Tutorial 1: baixar um PDF

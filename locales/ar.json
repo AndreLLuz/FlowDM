@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "البحث عن - FlowDM\nمحدد السرعة",
   "Limitador de Velocidade - FlowDM": "- FlowDM",
   "Limite global de velocidade (KiB/s):": "الحد الأقصى للسرعة العالمية (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "سيتم تقسيم الحد الإجمالي بين تنزيلات HTTP/HTTPS النشطة.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "سيتم تقسيم الحد الإجمالي بين التنزيلات النشطة، بما في ذلك التورنت.",
   "Salvar": "حفظ",
   "Mover/Renomear": "نقل/إعادة تسمية",
   "Continuar download": "متابعة التنزيل",

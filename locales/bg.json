@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Намерете - FlowDM",
   "Limitador de Velocidade - FlowDM": "Ограничител на скоростта - FlowDM",
   "Limite global de velocidade (KiB/s):": "Глобално ограничение на скоростта (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Общият лимит ще бъде разделен между активните HTTP/HTTPS изтегляния.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Общият лимит ще бъде разделен между активните изтегляния, включително торенти.",
   "Salvar": "Запази",
   "Mover/Renomear": "Преместване/Преименуване",
   "Continuar download": "Продължете изтеглянето",

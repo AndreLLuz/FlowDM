@@ -294,7 +294,7 @@
   "Localizar - FlowDM": "Najít – FlowDM",
   "Limitador de Velocidade - FlowDM": "Omezovač rychlosti – FlowDM",
   "Limite global de velocidade (KiB/s):": "Globální omezení rychlosti (KiB/s):",
-  "O limite total será dividido entre os downloads HTTP/HTTPS ativos.": "Celkový limit bude rozdělen mezi aktivní HTTP/HTTPS stažení.",
+  "O limite total será dividido entre os downloads ativos, incluindo torrents.": "Celkový limit bude rozdělen mezi aktivní stažení, včetně torrentů.",
   "Salvar": "Uložit",
   "Mover/Renomear": "Přesunout/Přejmenovat",
   "Continuar download": "Pokračujte ve stahování",
