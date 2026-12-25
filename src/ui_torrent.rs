@@ -22,6 +22,9 @@ struct TorrentJob {
     last_text: String,
     last_time: Instant,
     last_bytes: u64,
+    shown_upload_bps: u64,
+    shown_upload_at: Instant,
+    rate_samples: std::collections::VecDeque<(Instant, u64)>,
 }
 impl TorrentJob {
     fn new(source: String, info_hash: Option<String>, destination: PathBuf, worker: Option<crate::torrent::Worker>) -> Self {
@@ -46,6 +49,9 @@ impl TorrentJob {
             last_text: String::new(),
             last_time: Instant::now(),
             last_bytes: 0,
+            shown_upload_bps: 0,
+            shown_upload_at: Instant::now(),
+            rate_samples: std::collections::VecDeque::new(),
         }
     }
 }
@@ -426,8 +432,25 @@ unsafe fn torrent_render_table(h: Hwnd) {
     for (row, id) in ids.iter().enumerate() {
         let Some(index) = torrent_index(*id) else { continue; };
         let task = &(&(*APP).downloads)[index];
-        let job = &(&(*APP).torrent_jobs)[id];
         let active = task.status == Status::Running;
+        // Keep the last nonzero upload rate on screen between bursts, the
+        // same anti-flicker rule as the download rate (item 03).
+        {
+            let job = (*APP).torrent_jobs.get_mut(id).unwrap();
+            if active {
+                if let Some(live) = &job.live {
+                    if live.upload_bps > 0 {
+                        job.shown_upload_bps = live.upload_bps;
+                        job.shown_upload_at = Instant::now();
+                    } else if job.shown_upload_at.elapsed().as_secs_f64() >= 10.0 {
+                        job.shown_upload_bps = 0;
+                    }
+                }
+            } else {
+                job.shown_upload_bps = 0;
+            }
+        }
+        let job = &(&(*APP).torrent_jobs)[id];
         let live = job.live.as_ref().filter(|_| active);
         let values = [task.name.clone(),
             if task.total_known { size(task.total) } else { String::new() },
@@ -435,8 +458,8 @@ unsafe fn torrent_render_table(h: Hwnd) {
             if active && !job.last_text.is_empty() { job.last_text.lines().next().unwrap_or_default().to_owned() } else { status(task) },
             live.map(|s| s.seeds.to_string()).unwrap_or_default(),
             live.map(|s| s.peers.to_string()).unwrap_or_default(),
-            live.map(|s| torrent_rate(s.download_bps)).unwrap_or_default(),
-            live.map(|s| torrent_rate(s.upload_bps)).unwrap_or_default(),
+            if active { torrent_rate(task.rate()) } else { String::new() },
+            if active { torrent_rate(job.shown_upload_bps) } else { String::new() },
             task.list_remaining().map(|s| format!("{} h {:02} min {:02} s", s / 3600, s % 3600 / 60, s % 60)).unwrap_or_default()];
         for (column, value) in values.iter().enumerate() {
             cell(list, row, column, value, rebuild && column == 0);
@@ -1094,17 +1117,32 @@ unsafe fn poll_torrent() {
                         d.total_known = total_bytes > 0;
                         d.segment_lengths[0] = total_bytes;
                         d.parts[0] = progress_bytes.min(total_bytes);
-                        let secs = job.last_time.elapsed().as_secs_f64().max(0.05);
-                        d.actual_rate =
-                            ((progress_bytes.saturating_sub(job.last_bytes)) as f64 / secs) as u64;
+                        // Rolling 30 s average: pieces arrive in bursts at
+                        // low limits, so an instant rate flickers between
+                        // the burst and zero. The average stays honest.
+                        job.rate_samples.push_back((Instant::now(), progress_bytes));
+                        while job.rate_samples.len() > 2
+                            && job.rate_samples.front().is_some_and(|(t, _)| t.elapsed().as_secs_f64() > 30.0)
+                        {
+                            job.rate_samples.pop_front();
+                        }
+                        if let (Some(&(t0, b0)), Some(&(t1, b1))) =
+                            (job.rate_samples.front(), job.rate_samples.back())
+                        {
+                            let span = t1.duration_since(t0).as_secs_f64();
+                            if span >= 3.0 {
+                                d.actual_rate =
+                                    (b1.saturating_sub(b0) as f64 / span) as u64;
+                            }
+                        }
+                        job.last_bytes = progress_bytes;
+                        job.last_time = Instant::now();
                         if d.status == Status::Running && !paused && !complete {
                             d.remember_transfer_sample();
                         }
                         if d.status == Status::Running && (paused || complete) {
                             d.last_attempt_at = transfer_local_timestamp();
                         }
-                        job.last_bytes = progress_bytes;
-                        job.last_time = Instant::now();
                         if complete {
                             d.pause_reason = PauseReason::Manual;
                             job.pending_start = false;
@@ -1176,6 +1214,7 @@ fn torrent_speed_history_retains_session_and_recent_real_samples() {
     assert_eq!(history.samples.back().unwrap().1, TORRENT_SPEED_SAMPLES as u64);
     assert_eq!(torrent_rate(1048576), "1.00 MiB/s");
 }
+
 unsafe fn torrent_save() -> std::io::Result<()> {
     if (*APP).torrent_blocked {
         return Err(std::io::Error::new(
