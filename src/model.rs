@@ -117,7 +117,10 @@ impl Download {
         if self.total == 0 {
             0.0
         } else {
-            (self.downloaded() as f64 / self.total as f64).clamp(0.0, 1.0)
+            let value = (self.downloaded() as f64 / self.total as f64).clamp(0.0, 1.0);
+            // 100% only when truly complete: a task that reached the byte
+            // count but then errored must not read as finished (item 07).
+            if self.status == Status::Complete { value } else { value.min(0.9999) }
         }
     }
     pub fn rate(&self) -> u64 {
@@ -399,6 +402,9 @@ mod tests {
         d.real = true;
         d.total = 100;
         d.parts[0] = 200;
+        // Not complete: capped below 100% (0.1.7 item 07).
+        assert_eq!(d.fraction(), 0.9999);
+        d.status = Status::Complete;
         assert_eq!(d.fraction(), 1.0);
     }
     #[test]
