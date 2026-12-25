@@ -1,0 +1,96 @@
+; Instalador 0.1.7: Brave/Chrome compartilham o registro; Edge e separado.
+#define AppVersion "0.1.7"
+[Setup]
+AppId={{B8F5E58A-64C2-47C8-9E17-417119C1A711}
+AppName=FlowDM
+AppVersion={#AppVersion}
+AppPublisher=Andre Luz
+DefaultDirName={autopf}\FluxoDM
+DefaultGroupName=FlowDM
+OutputDir=..\target\flowdm-v017\package
+OutputBaseFilename=FlowDM-Setup-{#AppVersion}-x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+WizardStyle=modern
+SetupIconFile=..\assets\fluxodm.ico
+UninstallDisplayIcon={app}\fluxodm.exe
+Compression=lzma2
+SolidCompression=yes
+DisableProgramGroupPage=yes
+CloseApplications=yes
+RestartApplications=no
+Uninstallable=yes
+[Languages]
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+[Tasks]
+Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
+Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
+[Files]
+Source: "..\target\flowdm-v017\package\vc_redist.x64.exe"; Flags: dontcopy
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+[Icons]
+Name: "{autoprograms}\FlowDM - Guia de extensão"; Filename: "{app}\LEIA-ME.txt"
+Name: "{autoprograms}\FlowDM"; Filename: "{app}\fluxodm.exe"
+Name: "{autodesktop}\FlowDM"; Filename: "{app}\fluxodm.exe"; Tasks: desktopicon
+[InstallDelete]
+Type: files; Name: "{autoprograms}\FluxoDM.lnk"; Check: UpgradingExistingInstall
+Type: files; Name: "{autoprograms}\FluxoDM - Guia de extensão.lnk"; Check: UpgradingExistingInstall
+Type: files; Name: "{autodesktop}\FluxoDM.lnk"; Check: UpgradingExistingInstall and WizardIsTaskSelected('desktopicon')
+[UninstallRun]
+Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "--uninstall"; Flags: skipifdoesntexist waituntilterminated; RunOnceId: "UninstallFluxoDMNativeHost"
+[UninstallDelete]
+Type: files; Name: "{app}\native-host.json"
+[Code]
+procedure InitializeWizard;
+begin
+  WizardForm.TasksList.Offset := ScaleX(12);
+  WizardForm.TasksList.MinItemHeight := ScaleY(22);
+  WizardForm.RunList.Offset := ScaleX(12);
+  WizardForm.RunList.MinItemHeight := ScaleY(22);
+end;
+
+function VcRuntimeInstalled: Boolean;
+var Installed, Major, Minor, Build: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed) and (Installed = 1) and
+    RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Major', Major) and
+    RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Minor', Minor) and
+    RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Bld', Build) and
+    ((Major > 14) or ((Major = 14) and ((Minor > 52) or ((Minor = 52) and (Build >= 37025))))) and
+    FileExists(ExpandConstant('{sys}\vcruntime140.dll')) and FileExists(ExpandConstant('{sys}\vcruntime140_1.dll'));
+end;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ResultCode: Integer;
+begin
+  Result := '';
+  if VcRuntimeInstalled then exit;
+  ExtractTemporaryFile('vc_redist.x64.exe');
+  if not ShellExec('runas', ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+    Result := 'Não foi possível instalar as bibliotecas do Visual C++. Autorize a instalação para continuar.'
+  else if (ResultCode = 3010) or (ResultCode = 1641) then begin
+    NeedsRestart := True;
+    Result := 'Reinicie o Windows para concluir a instalação das bibliotecas do Visual C++.';
+  end else if not VcRuntimeInstalled then
+    Result := 'Não foi possível preparar as bibliotecas do Visual C++. Código: ' + IntToStr(ResultCode);
+end;
+function UpgradingExistingInstall: Boolean;
+var PreviousPath: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B8F5E58A-64C2-47C8-9E17-417119C1A711}_is1', 'InstallLocation', PreviousPath) and (CompareText(RemoveBackslashUnlessRoot(PreviousPath), RemoveBackslashUnlessRoot(WizardDirValue)) = 0);
+end;
+function BrowserArgs(Param: String): String;
+begin
+  Result := '';
+  if WizardIsTaskSelected('BraveChrome') then Result := Result + ' --BraveChrome';
+  if WizardIsTaskSelected('Edge') then Result := Result + ' --Edge';
+end;
+function ShouldPrepareBrowser: Boolean;
+begin
+  Result := WizardIsTaskSelected('BraveChrome') or WizardIsTaskSelected('Edge');
+end;
+[Run]
+Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "{code:BrowserArgs}"; Check: ShouldPrepareBrowser; Flags: nowait skipifsilent
+Filename: "{app}\fluxodm.exe"; Description: "Iniciar FlowDM"; Flags: postinstall nowait skipifsilent
