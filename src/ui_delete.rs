@@ -12,8 +12,8 @@ unsafe fn open_delete_confirmation() {
     label(h, "Tem certeza de que quer excluir o download selecionado da lista de downloads?", 1800, [20, 20, 690, 48]);
     checkbox(h, "Excluir o arquivo baixado do disco rígido também. Seja cuidadoso!", 1801, [20, 82, 695, 28]);
     checkbox(h, "Não mostrar esta mensagem novamente", 1802, [20, 126, 695, 28]);
-    // Torrent removal has its own ownership rules; never recursively delete a folder here.
-    enable(h, 1801, !torrent_source(&d.url));
+    // Torrent: the checkbox deletes only the files the torrent lists,
+    // never the folder recursively (0.1.7 item 04).
     button(h, ui_text("Sim"), 1803, [365, 186, 150, 34]);
     button(h, ui_text("Não"), 1804, [535, 186, 150, 34]);
     EnableWindow((*APP).main, 0);
@@ -21,7 +21,7 @@ unsafe fn open_delete_confirmation() {
 }
 unsafe fn request_delete(id: u64, disk: bool) {
     if let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) {
-        if torrent_source(&(&(*APP).downloads)[idx].url) { torrent_remove_id(id); return; }
+        if torrent_source(&(&(*APP).downloads)[idx].url) { torrent_remove_id_with_files(id, disk); return; }
         (*APP).pending_delete = Some((id, disk));
         if (*APP).jobs.get(&id).is_some_and(|j| j.worker.is_some()) {
             stop_real(idx, false); // wait for exclusive handles to be released

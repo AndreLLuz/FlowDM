@@ -19,6 +19,7 @@ struct TorrentJob {
     /// Start was already sent to this worker; later resumes use Resume.
     started: bool,
     remove_on_stopped: bool,
+    delete_files_on_remove: bool,
     last_text: String,
     last_time: Instant,
     last_bytes: u64,
@@ -46,6 +47,7 @@ impl TorrentJob {
             pending_start: false,
             started: false,
             remove_on_stopped: false,
+            delete_files_on_remove: false,
             last_text: String::new(),
             last_time: Instant::now(),
             last_bytes: 0,
@@ -967,6 +969,92 @@ unsafe fn torrent_resume_id(id: u64) {
     }
     torrent_render_view();
 }
+/// Deletes only the files the torrent itself lists, inside its own
+/// destination folder. Never recurses into other content: a listed path
+/// escaping the destination (.., absolute, drive) is refused, and only
+/// directories left empty by these deletions are pruned, up to but not
+/// including the destination folder itself.
+fn delete_torrent_files(destination: &std::path::Path, source: &str, files: &[crate::torrent::FileEntry]) -> std::io::Result<()> {
+    let mut first_error: Option<std::io::Error> = None;
+    if files.is_empty() {
+        // Task restored but never started in this session: the file list
+        // is unknown. The destination is a per-task folder whose marker
+        // binds it to this exact source; only then clear its contents.
+        if crate::torrent::validate_resume_destination(destination, source).is_ok() {
+            if let Ok(entries) = std::fs::read_dir(destination) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let result = if path.is_dir() {
+                        std::fs::remove_dir_all(&path)
+                    } else {
+                        std::fs::remove_file(&path)
+                    };
+                    if let Err(e) = result {
+                        if first_error.is_none() {
+                            first_error = Some(e);
+                        }
+                    }
+                }
+            }
+        } else if first_error.is_none() {
+            first_error = Some(std::io::Error::other(
+                "lista de arquivos do torrent desconhecida e marcador não confere; arquivos mantidos",
+            ));
+        }
+        return match first_error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        };
+    }
+    // The internal resume marker goes with the listed files.
+    let _ = std::fs::remove_file(destination.join(".fluxodm-torrent-v009"));
+    for entry in files {
+        let rel = std::path::Path::new(&entry.name);
+        let safe = !entry.name.is_empty()
+            && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !safe {
+            if first_error.is_none() {
+                first_error = Some(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("caminho do torrent recusado: {}", entry.name),
+                ));
+            }
+            continue;
+        }
+        let path = destination.join(rel);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                // Prune directories this deletion emptied, stopping at
+                // the destination folder (kept even when empty).
+                let mut dir = path.parent().map(|p| p.to_path_buf());
+                while let Some(d) = dir {
+                    if d == destination || std::fs::remove_dir(&d).is_err() {
+                        break;
+                    }
+                    dir = d.parent().map(|p| p.to_path_buf());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                if first_error.is_none() {
+                    first_error = Some(e);
+                }
+            }
+        }
+    }
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+unsafe fn torrent_remove_id_with_files(id: u64, delete_files: bool) {
+    if delete_files {
+        if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+            job.delete_files_on_remove = true;
+        }
+    }
+    torrent_remove_id(id);
+}
 unsafe fn torrent_remove_id(id: u64) {
     (*APP).waiting_for_slot.remove(&id);
     (*APP).queue_plan.remove(id);
@@ -982,7 +1070,19 @@ unsafe fn torrent_remove_id(id: u64) {
             return;
         }
     }
-    (*APP).torrent_jobs.remove(&id);
+    if let Some(job) = (*APP).torrent_jobs.remove(&id) {
+        if job.delete_files_on_remove {
+            if let Err(e) = delete_torrent_files(&job.destination, &job.source, &job.files) {
+                MessageBoxW(
+                    (*APP).main,
+                    wide(&format!("A tarefa foi excluída, mas nem todos os arquivos do torrent puderam ser apagados: {e}"))
+                        .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+            }
+        }
+    }
     if let Some(i) = torrent_index(id) {
         (*APP).downloads.remove(i);
     }
@@ -1324,4 +1424,29 @@ unsafe fn torrent_load() {
         (*APP).downloads.push(d);
         (*APP).torrent_jobs.insert(entry.id, job);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn delete_torrent_files_only_removes_listed_files() {
+    let root = std::env::temp_dir().join(format!("flowdm-item04-{}", std::process::id()));
+    let dest = root.join("dest");
+    std::fs::create_dir_all(dest.join("sub")).unwrap();
+    std::fs::write(dest.join("a.iso"), b"a").unwrap();
+    std::fs::write(dest.join("sub/b.txt"), b"b").unwrap();
+    std::fs::write(dest.join("keep.txt"), b"k").unwrap();
+    std::fs::write(root.join("outside.txt"), b"o").unwrap();
+    let files = vec![
+        crate::torrent::FileEntry { name: "a.iso".into(), length: 1 },
+        crate::torrent::FileEntry { name: "sub/b.txt".into(), length: 1 },
+        crate::torrent::FileEntry { name: "../outside.txt".into(), length: 1 },
+    ];
+    let result = delete_torrent_files(&dest, "magnet:?xt=urn:btih:0000000000000000000000000000000000000000", &files);
+    assert!(result.is_err(), "escaping path must be refused");
+    assert!(!dest.join("a.iso").exists());
+    assert!(!dest.join("sub").exists(), "emptied folder pruned");
+    assert!(dest.join("keep.txt").exists(), "unlisted file kept");
+    assert!(root.join("outside.txt").exists(), "outside file kept");
+    assert!(dest.exists(), "destination folder kept");
+    std::fs::remove_dir_all(&root).ok();
 }
