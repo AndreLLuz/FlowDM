@@ -8935,7 +8935,8 @@ mod filename_tests {
         download.total = 100;
         download.parts = [0; 32];
         download.parts[0] = 150;
-        assert_eq!(list_progress_value(&download, 0).as_deref(), Some("100,00%"));
+        // Item 07: error state never reads 100%, even past the byte count.
+        assert_eq!(list_progress_value(&download, 0).as_deref(), Some("99,99%"));
     }
 
     #[test]
