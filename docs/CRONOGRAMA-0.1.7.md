@@ -3,7 +3,7 @@
 | Nº | Ajuste | Situação |
 |---|---|---|
 | 01 | Revisão de segurança/concorrência dos itens 05–08 da 0.1.6 (GPT, quando a cota voltar) e correções que ela apontar | 🔴 Pendente |
-| 02 | Corrigir textos desatualizados da Ajuda (torrent nas filas; extensão) pt-BR/en-US | 🔴 Pendente |
+| 02 | Corrigir textos desatualizados da Ajuda (torrent nas filas; extensão) pt-BR/en-US | 🔴 Concluído |
 | 03 | Velocidade do torrent sem piscar/sumir em taxas baixas (manter última taxa visível) | 🔴 Pendente |
 | 04 | Excluir arquivos do torrent junto com a tarefa, com segurança (só arquivos listados pelo torrent) | 🔴 Pendente |
 | 05 | Janela Torrent: rodapé de estado maior/destacado e contagem de metadados clara (procura de peers há X s; erro em 120 s) | 🔴 Pendente |
