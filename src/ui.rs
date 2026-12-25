@@ -1960,6 +1960,10 @@ unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i
     );
     SendMessageW(l, 0x1036, 0, 0x10020);
     SetWindowSubclass(l, Some(list_subclass), 1, 0);
+    let header = SendMessageW(l, 0x101f, 0, 0) as Hwnd;
+    if !header.is_null() {
+        SetWindowSubclass(header, Some(header_subclass), 3, 0);
+    }
     for (i, title) in heads.iter().enumerate() {
         let mut t = wide(title);
         let mut col: LvColumn = zeroed();
@@ -7870,6 +7874,17 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         0x113 => {
             if h == (*APP).main {
+                // Item 10: idle cadence. With nothing running, poll four
+                // times a second instead of twenty; active downloads keep
+                // the fast 50 ms tick for smooth progress.
+                let active = (*APP).downloads.iter().any(|d| d.status == Status::Running)
+                    || torrent_any_active();
+                static mut TIMER_MS: u32 = 50;
+                let want = if active { 50 } else { 250 };
+                if TIMER_MS != want {
+                    TIMER_MS = want;
+                    SetTimer(h, 1, want, null_mut());
+                }
                 crate::browser_ipc::poll(|value| receive_browser_link(value));
                 poll_confirmation_metadata();
                 poll_disabled_tooltip();
@@ -8493,6 +8508,24 @@ unsafe extern "system" fn list_subclass(
         let result = DefSubclassProc(h, m, w, l);
         draw_grid(h);
         return result;
+    }
+    DefSubclassProc(h, m, w, l)
+}
+unsafe extern "system" fn header_subclass(
+    h: Hwnd,
+    m: u32,
+    w: usize,
+    l: isize,
+    _id: usize,
+    _data: usize,
+) -> isize {
+    // Right-click anywhere on the header row opens Columns, like IDM.
+    if m == 0x205 && h == SendMessageW((*APP).list, 0x101f, 0, 0) as Hwnd {
+        open_columns_dialog();
+        return 0;
+    }
+    if m == 0x82 {
+        RemoveWindowSubclass(h, Some(header_subclass), 3);
     }
     DefSubclassProc(h, m, w, l)
 }

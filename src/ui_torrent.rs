@@ -1,5 +1,8 @@
 // Torrent v0.0.9: multiple isolated sessions and durable task index.
 // Included from ui.rs: Win32 helpers and the HTTP catalog remain unchanged.
+unsafe fn torrent_any_active() -> bool {
+    (*APP).torrent_jobs.values().any(|job| job.worker.is_some())
+}
 struct TorrentJob {
     worker: Option<crate::torrent::Worker>,
     source: String,
