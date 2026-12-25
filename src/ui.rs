@@ -8275,7 +8275,9 @@ pub fn run() {
             instance: GetModuleHandleW(null()),
             icon: LoadIconW(GetModuleHandleW(null()), 1usize as *const u16),
             cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
-            background: null_mut(),
+            // Dark class background: windows must not flash white before
+            // the first paint in the dark theme (0.1.7 item 09).
+            background: CreateSolidBrush(0x383838),
             menu: null(),
             name: class.as_ptr(),
         };
