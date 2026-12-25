@@ -11,7 +11,7 @@ FlowDM — gerenciador de downloads — é um programa experimental, desenvolvid
 
 Este é um projeto independente, não afiliado ao Internet Download Manager. A versão instalada é uma edição experimental sob licença MIT; ainda não é a versão estável 1.0. Alguns comandos podem continuar experimentais ou desabilitados.
 
-Versão instalada: 0.1.6. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
+Versão instalada: 0.1.7. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
 
 @@1|-1|Primeiros passos
 ## Antes de começar

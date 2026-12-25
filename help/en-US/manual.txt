@@ -9,7 +9,7 @@ FlowDM — download manager — is an experimental, independent program written 
 - Experimental Magnet and Torrent tasks, sharing the same queues as HTTP downloads.
 - Optional extension integration for Brave, Chrome and Microsoft Edge; the unpacked extension is still loaded manually. Firefox and Opera are not supported in this edition.
 
-FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.6.
+FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.7.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 

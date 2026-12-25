@@ -1,3 +1,8 @@
+## 0.1.7 — prévia experimental
+
+- Compatibilidade, performance e segurança: velocidade do torrent estável, exclusão segura dos arquivos do torrent, janela Torrent e Colunas estilo IDM, limitador redesenhado, tema escuro sem flash branco, menos CPU parado e catálogos de idiomas completos.
+- Notas completas: [docs/release-v0.1.7.md](docs/release-v0.1.7.md).
+
 ## 0.1.6 — prévia experimental
 
 - Torrent/Magnet aperfeiçoado: adicionar por arquivo `.torrent` ou magnet com seleção de arquivos e aviso de duplicidade; janela de tarefas com tabela e abas Geral, Trackers, Peers, Conteúdo e Velocidade.
