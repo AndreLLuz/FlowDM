@@ -1065,6 +1065,145 @@ mod tests {
 #[cfg(test)]
 mod transfer_tests {
     use super::*;
+
+    /// Self-contained loopback seed + tracker for the transfer tests.
+    /// Replaces the external fixture executable: each test gets its own
+    /// temporary root, seed session and tracker on 127.0.0.1, so the
+    /// tests run in the default suite without external setup.
+    struct LocalFixture {
+        root: PathBuf,
+        sources: [String; 2],
+        finish: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        tracker_thread: Option<std::thread::JoinHandle<()>>,
+        runtime: Option<tokio::runtime::Runtime>,
+        session: Option<std::sync::Arc<Session>>,
+    }
+    impl LocalFixture {
+        fn new() -> Self {
+            use std::io::{Read, Write};
+            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let root = std::env::temp_dir().join(format!(
+                "flowdm-fixture-{}-{stamp}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&root).unwrap();
+            let seed = root.join("seed");
+            std::fs::create_dir(&seed).unwrap();
+            for (name, offset) in [("primeiro.bin", 0), ("segundo.bin", 7)] {
+                let bytes: Vec<u8> = (0..1048576).map(|i| ((i + offset) % 251) as u8).collect();
+                std::fs::write(seed.join(name), bytes).unwrap();
+            }
+            let tracker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            tracker.set_nonblocking(true).unwrap();
+            let tracker_url = format!("http://{}/announce", tracker.local_addr().unwrap());
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            let (session, metadata, hash, port) = runtime.block_on(async {
+                let torrent = librqbit::create_torrent(
+                    &seed,
+                    librqbit::CreateTorrentOptions {
+                        name: Some("FluxoDM-local"),
+                        trackers: vec![tracker_url.clone()],
+                        piece_length: Some(32768),
+                    },
+                    &librqbit::spawn_utils::BlockingSpawner::new(2),
+                )
+                .await
+                .unwrap();
+                let metadata = torrent.as_bytes().unwrap();
+                let session = Session::new_with_opts(
+                    seed.clone(),
+                    SessionOptions {
+                        dht: None,
+                        disable_trackers: true,
+                        disable_local_service_discovery: true,
+                        listen: Some(librqbit::ListenerOptions {
+                            listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+                            enable_upnp_port_forwarding: false,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+                let handle = session
+                    .add_torrent(
+                        AddTorrent::from_bytes(metadata.clone()),
+                        Some(AddTorrentOptions {
+                            overwrite: true,
+                            output_folder: Some(seed.to_string_lossy().into_owned()),
+                            disable_trackers: true,
+                            ..Default::default()
+                        }),
+                    )
+                    .await
+                    .unwrap()
+                    .into_handle()
+                    .unwrap();
+                handle.wait_until_initialized().await.unwrap();
+                let port = session.listen_addr().unwrap().port();
+                (session, metadata, torrent.info_hash().as_string(), port)
+            });
+            let finish = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = finish.clone();
+            let tracker_thread = std::thread::spawn(move || {
+                while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    let Ok((mut stream, _)) = tracker.accept() else {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    };
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                    let mut request = [0; 8192];
+                    if stream.read(&mut request).is_err() {
+                        continue;
+                    }
+                    let mut body = b"d8:intervali5e5:peers6:".to_vec();
+                    body.extend_from_slice(&[127, 0, 0, 1, (port >> 8) as u8, port as u8]);
+                    body.push(b'e');
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(&body);
+                }
+            });
+            let torrent_path = root.join("fixture.torrent");
+            std::fs::write(&torrent_path, metadata).unwrap();
+            let sources = [
+                torrent_path.to_string_lossy().into_owned(),
+                format!("magnet:?xt=urn:btih:{hash}&tr={tracker_url}"),
+            ];
+            Self {
+                root,
+                sources,
+                finish,
+                tracker_thread: Some(tracker_thread),
+                runtime: Some(runtime),
+                session: Some(session),
+            }
+        }
+        fn finish(mut self) {
+            self.finish.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(thread) = self.tracker_thread.take() {
+                thread.join().unwrap();
+            }
+            if let (Some(runtime), Some(session)) = (self.runtime.take(), self.session.take()) {
+                runtime.block_on(session.stop());
+                drop(runtime);
+            }
+            std::fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
     #[test]
     fn torrent_pause_shutdown_and_partial_resume_from_catalog() {
         use std::io::{Read, Write};
@@ -1169,19 +1308,12 @@ mod transfer_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
     fn concurrent_torrent_sessions_resume_exact_pieces() {
-        let root = PathBuf::from(std::env::var_os("FLUXODM_FIXTURE_ROOT").unwrap());
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let scratch = root.join(format!("parallel-v009-{}-{stamp}", std::process::id()));
+        let fixture = LocalFixture::new();
+        let root = fixture.root.clone();
+        let scratch = root.join("parallel");
         std::fs::create_dir(&scratch).unwrap();
-        let sources = [
-            root.join("fixture.torrent").to_string_lossy().into_owned(),
-            std::fs::read_to_string(root.join("magnet.txt")).unwrap(),
-        ];
+        let sources = fixture.sources.clone();
         let dest = [scratch.join("first"), scratch.join("second")];
         let mut workers = Vec::new();
         for i in 0..2 {
@@ -1303,26 +1435,17 @@ mod transfer_tests {
             }
         }
         std::fs::remove_dir_all(scratch).unwrap();
+        fixture.finish();
     }
     #[test]
-    #[ignore = "requires local fixture executable and FLUXODM_FIXTURE_ROOT"]
     fn local_torrent_and_magnet() {
-        let root = PathBuf::from(std::env::var_os("FLUXODM_FIXTURE_ROOT").unwrap());
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let scratch = root.join(format!("single-v009-{}-{stamp}", std::process::id()));
+        let fixture = LocalFixture::new();
+        let root = fixture.root.clone();
+        let scratch = root.join("single");
         std::fs::create_dir(&scratch).unwrap();
         for (source, dest) in [
-            (
-                root.join("fixture.torrent").to_string_lossy().into_owned(),
-                scratch.join("download-torrent"),
-            ),
-            (
-                std::fs::read_to_string(root.join("magnet.txt")).unwrap(),
-                scratch.join("download-magnet"),
-            ),
+            (fixture.sources[0].clone(), scratch.join("download-torrent")),
+            (fixture.sources[1].clone(), scratch.join("download-magnet")),
         ] {
             let mut worker = Worker::prepare(source, dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(150);
@@ -1356,5 +1479,6 @@ mod transfer_tests {
             }
         }
         std::fs::remove_dir_all(scratch).unwrap();
+        fixture.finish();
     }
 }
