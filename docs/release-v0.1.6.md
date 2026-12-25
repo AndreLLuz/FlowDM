@@ -15,7 +15,7 @@ A versão 0.1.6 aperfeiçoa o suporte a Torrent e Magnet do FlowDM: janela de ta
 
 A suíte automatizada completa passou com **403 testes aprovados, nenhuma falha e nenhum teste ignorado**, incluindo os testes locais de transferência torrent/magnet, agora ativos na suíte padrão. A regressão manual aprovou, entre outros: fila com limite de 1 entre download HTTP e torrent, limitador global compartilhado, pausar/fechar/reabrir preservando tarefas, duplicidade reconhecida, magnet sem peers com erro claro, remoção de torrent concluído preservando os arquivos e a seção de privacidade na Ajuda.
 
-O teste de atualização do pacote 0.1.6 por cima da 0.1.5 em máquina virtual faz parte da preparação desta versão.
+A atualização do pacote 0.1.6 por cima da 0.1.5 foi validada em máquina virtual: o programa abriu como v0.1.6, a tarefa pausada foi preservada com seu progresso e a extensão do navegador atualizou para 0.1.6.
 
 ## Limitações conhecidas
 
