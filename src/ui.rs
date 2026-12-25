@@ -2060,6 +2060,8 @@ unsafe fn apply_columns() {
         .iter()
         .map(|v| *v as i32)
         .collect::<Vec<_>>();
+    let mut order = order;
+    order.push(12);
     SendMessageW((*APP).list, 0x103a, order.len(), order.as_ptr() as isize);
     InvalidateRect((*APP).list, null(), 1);
 }
@@ -2533,6 +2535,15 @@ unsafe fn create_main() {
         &DEFAULT_COLUMN_WIDTHS,
     );
     // A faixa inferior permanece como acabamento visual, sem texto tecnico.
+    // Empty filler column so the header row ends in the theme color.
+    {
+        let mut col: LvColumn = zeroed();
+        col.mask = 6;
+        col.width = sc(h, 4000);
+        let mut t = wide("");
+        col.text = t.as_mut_ptr();
+        SendMessageW((*APP).list, 0x1061, 12, &col as *const _ as isize);
+    }
     apply_columns();
     apply_language_ui();
     layout_main();
