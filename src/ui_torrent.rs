@@ -299,13 +299,13 @@ unsafe fn open_torrent() {
         708,
         [20, 605, 275, 22],
     );
-    label(h, ui_text("Download"), 709, [300, 605, 85, 22]);
-    edit(h, "0", 710, [390, 600, 95, 28]);
-    label(h, ui_text("Upload"), 711, [510, 605, 65, 22]);
-    edit(h, "256", 712, [580, 600, 90, 28]);
-    label(h, "Peers", 728, [685, 605, 50, 22]);
-    edit(h, "40", 729, [740, 600, 70, 28]);
-    button(h, ui_text("Aplicar"), 713, [830, 600, 120, 30]);
+    label(h, ui_text("Limite de download"), 709, [265, 605, 130, 22]);
+    edit(h, "0", 710, [400, 600, 70, 28]);
+    label(h, ui_text("Limite de upload"), 711, [480, 605, 120, 22]);
+    edit(h, "256", 712, [605, 600, 70, 28]);
+    label(h, "Peers", 728, [685, 605, 45, 22]);
+    edit(h, "40", 729, [735, 600, 55, 28]);
+    button(h, ui_text("Aplicar"), 713, [810, 600, 120, 30]);
     button(h, ui_text("Iniciar selecionados"), 714, [20, 640, 200, 32]);
     button(h, ui_text("Pausar"), 715, [240, 640, 140, 32]);
     button(h, ui_text("Continuar"), 716, [400, 640, 140, 32]);
@@ -361,13 +361,7 @@ impl TorrentSpeedHistory {
     }
 }
 fn torrent_rate(bps: u64) -> String {
-    if bps < 1024 {
-        format!("{bps} B/s")
-    } else if bps < 1048576 {
-        format!("{:.2} KiB/s", bps as f64 / 1024.0)
-    } else {
-        format!("{:.2} MiB/s", bps as f64 / 1048576.0)
-    }
+    crate::model::rate_text(bps)
 }
 // Reuse the native list view and only change cells whose contents differ.
 unsafe fn torrent_detail_rows(list: Hwnd, rows: &[Vec<String>]) {
@@ -600,7 +594,10 @@ unsafe fn torrent_render_view() {
         714,
         prepared && matches!(task.status, Status::Queued | Status::Paused) && job.worker.is_some(),
     );
-    enable(h, 713, prepared && job.worker.is_some());
+    let limits_changed = get_text(item(h, 710)).trim().parse::<u32>().ok() != Some(job.down / 1024)
+        || get_text(item(h, 712)).trim().parse::<u32>().ok() != Some(job.up / 1024)
+        || get_text(item(h, 729)).trim().parse::<u32>().ok() != Some(job.peers);
+    enable(h, 713, prepared && job.worker.is_some() && limits_changed);
     enable(
         h,
         715,
@@ -1312,7 +1309,7 @@ fn torrent_speed_history_retains_session_and_recent_real_samples() {
     assert_eq!(history.samples[1].1, 2);
     assert_eq!(history.samples[history.samples.len() - 2].1, TORRENT_SPEED_SAMPLES as u64 - 1);
     assert_eq!(history.samples.back().unwrap().1, TORRENT_SPEED_SAMPLES as u64);
-    assert_eq!(torrent_rate(1048576), "1.00 MiB/s");
+    assert_eq!(torrent_rate(1048576), "1,00 MiB/s");
 }
 
 unsafe fn torrent_save() -> std::io::Result<()> {

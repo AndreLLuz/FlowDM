@@ -6,7 +6,7 @@
 | 02 | Corrigir textos desatualizados da Ajuda (torrent nas filas; extensão) pt-BR/en-US | 🔴 Concluído |
 | 03 | Velocidade do torrent sem piscar/sumir em taxas baixas (manter última taxa visível) | 🔴 Concluído |
 | 04 | Excluir arquivos do torrent junto com a tarefa, com segurança (só arquivos listados pelo torrent) | 🔴 Concluído |
-| 05 | Janela Torrent: rodapé de estado maior/destacado e contagem de metadados clara (procura de peers há X s; erro em 120 s) | 🔴 Pendente | Inclui: rótulos Limite de download/upload; botão Aplicar cinza até mudar um número; opção Abrir janela de progresso/Torrent no menu do botão direito; padronizar unidades de velocidade entre lista principal e janela Torrent.
+| 05 | Janela Torrent: rodapé de estado maior/destacado e contagem de metadados clara (procura de peers há X s; erro em 120 s) | 🔴 Concluído | Inclui: rótulos Limite de download/upload; botão Aplicar cinza até mudar um número; opção Abrir janela de progresso/Torrent no menu do botão direito; padronizar unidades de velocidade entre lista principal e janela Torrent.
 | 06 | Aba Geral da janela Torrent preencher sem precisar trocar de aba | 🔴 Pendente |
 | 07 | Progresso limitado a 99,99% até concluir de verdade (fim do 100% + Erro) | 🔴 Pendente |
 | 08 | Orientação na janela de integração quando a extensão já está instalada (ativar/atualizar e conferir a versão) | 🔴 Pendente |

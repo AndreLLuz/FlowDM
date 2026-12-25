@@ -2394,15 +2394,7 @@ unsafe fn update_list() {
         let rate = if let Some((_, _, rate)) = &cancelled_cells {
             rate.clone()
         } else if display_rate > 0 {
-            format!(
-                "{}/{}",
-                size(display_rate),
-                if (*APP).language == 0 {
-                    "s"
-                } else {
-                    ui_text("seg")
-                }
-            )
+            crate::model::rate_text(display_rate)
         } else {
             String::new()
         };
@@ -3088,15 +3080,7 @@ unsafe fn update_progress() {
     let rate = if detail_rate == 0 {
         String::new()
     } else {
-        format!(
-            "{}/{}",
-            size(detail_rate),
-            if (*APP).language == 0 {
-                "s"
-            } else {
-                ui_text("seg")
-            }
-        )
+        crate::model::rate_text(detail_rate)
     };
     let remain = match d.list_remaining() {
         Some(seconds) if seconds >= 3600 => format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60),
@@ -6485,15 +6469,16 @@ unsafe fn context_menu() {
         }
     }
     menu_add(queues_menu, ui_text("Criar uma nova fila"), 19010, if (*APP).queue_plan.queues.len() >= 8 { 1 } else { 0 });
-    AppendMenuW(m, 0x10 | if eligible { 0 } else { 1 }, queues_menu as usize, wide(ui_text("Mover para fila")).as_ptr());
+    menu_add(m, ui_text("Mover para fila"), queues_menu as usize, 0x10 | if eligible { 0 } else { 1 });
     menu_add(m, ui_text("Remover da fila de downloads"), 19011, if eligible && current != 0 { 0 } else { 1 });
     AppendMenuW(m, 0x800, 0, null());
     let action_menu = CreatePopupMenu();
     menu_add(action_menu, ui_text("Abrir"), 19012, 0);
     menu_add(action_menu, ui_text("Propriedades"), 19013, 0);
     CheckMenuRadioItem(action_menu, 19012, 19013, if (*APP).double_click_open { 19012 } else { 19013 }, 0);
-    AppendMenuW(m, 0x10, action_menu as usize, wide(ui_text("Ação do clique duplo")).as_ptr());
+    menu_add(m, ui_text("Ação do clique duplo"), action_menu as usize, 0x10);
     AppendMenuW(m, 0x800, 0, null());
+    menu_add(m, ui_text(if torrent_source(&d.url) { "Abrir janela Torrent" } else { "Abrir janela de progresso" }), 19014, 0);
     menu_add(m, ui_text("Propriedades"), 120, 0);
     let mut p = Point::default();
     GetCursorPos(&mut p);
@@ -6529,6 +6514,7 @@ unsafe fn context_menu() {
                 (*APP).double_click_open = open;
             }
         }
+        19014 => open_progress(),
         19000..=19013 | 0 => {}
         _ => command((*APP).main, cmd, 0),
     }
@@ -6797,6 +6783,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
             apply_language_ui();
         }
+        710 | 712 | 729 if h == (*APP).torrent_window => torrent_render_view(),
         700..=720 => torrent_command(h, id),
         112 => support_open(),
         111 => {

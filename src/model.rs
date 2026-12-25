@@ -295,6 +295,17 @@ mod connection_row_tests {
 pub fn decimal(v: f64, digits: usize) -> String {
     format!("{:.*}", digits, v).replace('.', ",")
 }
+/// One speed format everywhere (main list, progress, torrent window):
+/// adaptive unit, comma decimal in pt-BR style.
+pub fn rate_text(bps: u64) -> String {
+    if bps < 1024 {
+        format!("{bps} B/s")
+    } else if bps < 1_048_576 {
+        format!("{} KiB/s", decimal(bps as f64 / 1024.0, 2))
+    } else {
+        format!("{} MiB/s", decimal(bps as f64 / 1_048_576.0, 2))
+    }
+}
 pub fn size(v: u64) -> String {
     if v >= 1_073_741_824 {
         format!("{} GB", decimal(v as f64 / 1_073_741_824.0, 3))
