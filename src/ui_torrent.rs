@@ -625,7 +625,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             if (*APP).torrent_focus.is_some() || (*APP).torrent_jobs.len() >= 100 {
                 return;
             }
-            let source = get_text(item(h, 701)).trim().to_owned();
+            let source = crate::torrent::sanitize_magnet_source(get_text(item(h, 701)).trim());
             let dest = PathBuf::from(get_text(item(h, 703)).trim());
             let info_hash = match crate::torrent::torrent_info_hash(&source) {
                 Ok(hash) => hash,

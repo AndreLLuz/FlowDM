@@ -49,6 +49,32 @@ fn apply_session_limits(session: &Session, down: u32, up: u32) {
         session.ratelimits.set_upload_bps(NonZeroU32::new(up));
     }
 }
+/// Name announced to trackers and peers. Deliberately without the
+/// program version, to avoid fingerprinting the exact build.
+pub(crate) const CLIENT_NAME: &str = "FlowDM";
+
+/// Remove peer-address hints (`x.pe`) from a magnet link. They embed a
+/// specific peer IP:port, go stale quickly and would otherwise be kept
+/// in the local task index for as long as the task exists. All other
+/// parameters (infohash, trackers, name, web seeds) are preserved, so
+/// private trackers keep working.
+pub(crate) fn sanitize_magnet_source(source: &str) -> String {
+    if !is_magnet_source(source) {
+        return source.to_owned();
+    }
+    let Some((head, query)) = source.split_once('?') else {
+        return source.to_owned();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|param| {
+            let key = param.split('=').next().unwrap_or("");
+            !key.eq_ignore_ascii_case("x.pe")
+        })
+        .collect();
+    format!("{head}?{}", kept.join("&"))
+}
+
 pub fn is_magnet_source(source: &str) -> bool {
     source
         .get(..7)
@@ -524,12 +550,16 @@ async fn run(
         } else {
             None
         },
+        // No incoming listener and no UPnP port forwarding: peers are
+        // reached through outgoing connections only.
         listen: None,
         persistence: None,
         fastresume: false,
         disable_local_service_discovery: true,
         peer_limit: Some(peers as usize),
-        client_name_and_version: Some(format!("FlowDM/{}", env!("CARGO_PKG_VERSION"))),
+        // Announce only the program name, not its version: trackers and
+        // peers do not need a fingerprint of the exact build.
+        client_name_and_version: Some(CLIENT_NAME.to_owned()),
         ..Default::default()
     };
     let session = Session::new_with_opts(dest.clone(), opts).await?;
@@ -801,6 +831,30 @@ mod tests {
         let without = engine_error_message(None);
         assert!(without.contains("Continuar"));
         assert_eq!(engine_error_message(Some("  ")), without);
+    }
+
+    #[test]
+    fn magnet_peer_hints_are_stripped_before_storage() {
+        let magnet = "magnet:?xt=urn:btih:5b1e0d988fc7a0c9e99bd852071681a59974b39f&dn=ubuntu&x.pe=203.0.113.7:6881&tr=https%3A%2F%2Ftracker.example%2Fannounce%3Fpasskey%3Dsecret&X.PE=%5B2001%3Adb8%3A%3A1%5D%3A6881";
+        let clean = sanitize_magnet_source(magnet);
+        assert!(!clean.to_ascii_lowercase().contains("x.pe"), "{clean}");
+        assert!(!clean.contains("203.0.113.7"), "{clean}");
+        // Infohash, name and tracker (including a private passkey) stay,
+        // so the task still resumes against the same swarm.
+        assert!(clean.contains("xt=urn:btih:5b1e"), "{clean}");
+        assert!(clean.contains("dn=ubuntu"), "{clean}");
+        assert!(clean.contains("passkey%3Dsecret"), "{clean}");
+        // Non-magnet sources and magnets without hints are untouched.
+        assert_eq!(sanitize_magnet_source(r"C:\Downloads\a.torrent"), r"C:\Downloads\a.torrent");
+        let plain = "magnet:?xt=urn:btih:5b1e0d988fc7a0c9e99bd852071681a59974b39f";
+        assert_eq!(sanitize_magnet_source(plain), plain);
+    }
+
+    #[test]
+    fn announced_client_name_has_no_version() {
+        assert_eq!(CLIENT_NAME, "FlowDM");
+        assert!(!CLIENT_NAME.contains('/'));
+        assert!(!CLIENT_NAME.chars().any(|c| c.is_ascii_digit()));
     }
 
     #[test]
