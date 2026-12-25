@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente preparada do projeto é a prévia experimental 0.1.6; as versões 0.1.5, 0.1.4 e 0.1.3 permanecem disponíveis como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente preparada do projeto é a prévia experimental 0.1.7; as versões 0.1.6, 0.1.5, 0.1.4 e 0.1.3 permanecem disponíveis como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.6-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.7-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.6](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.6) · [Notas da versão](docs/release-v0.1.6.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.1.7](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.7) · [Notas da versão](docs/release-v0.1.7.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -44,7 +44,7 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.6 — prévia experimental
+## Versão 0.1.7 — prévia experimental
 
 A 0.1.6 aperfeiçoa o Torrent/Magnet: adicionar por arquivo `.torrent` ou magnet com seleção de arquivos e aviso de duplicidade, janela de tarefas com tabela e abas, pausa/retomada/remover preservando progresso ao reabrir, torrents nas mesmas filas e no limitador global dos downloads HTTP/HTTPS, limites de velocidade e de peers por torrent, estados de estabilidade com erro claro e revisão de privacidade com seção própria na Ajuda. A suíte automatizada passou com 403 testes aprovados, 0 falhas e 0 ignorados, e a regressão manual de combinações foi aprovada em 7 casos. Consulte as [notas da versão](docs/release-v0.1.6.md).
 

@@ -14,7 +14,7 @@
 | 10 | Performance: abertura, lista grande, janela de progresso arrastando durante transferência | 🔴 Concluído |
 | 11 | Dívida de localização: 150 literais sem chave nos catálogos (script check-locales) | 🔴 Concluído |
 | 12 | Regressão automatizada e manual de combinações | 🔴 Concluído |
-| 13 | Notas, pacote, VM, push, tag e publicação da 0.1.7 | 🔴 Pendente |
+| 13 | Notas, pacote, VM, push, tag e publicação da 0.1.7 | 🔴 Concluído |
 
 Fora da 0.1.7, registrados para depois: seleção múltipla arrastando caixa,
 janela de Colunas estilo IDM, tela de integração do instalador estilo IDM,
