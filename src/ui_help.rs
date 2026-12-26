@@ -401,14 +401,7 @@ unsafe fn help_command(id: i32) -> bool {
         1304 => help_tip_of_day(),
         1305 => help_open_url(FLUXODM_GITHUB),
         1306 => help_open_url(FLUXODM_ISSUES),
-        1307 => {
-            MessageBoxW((*APP).main,
-                wide(help_text((*APP).language,
-                    "A página oficial de versões será aberta para conferência manual.\nO FlowDM não baixa nem instala atualizações automaticamente.",
-                    "The official releases page will open for a manual check.\nFlowDM does not download or install updates automatically.")).as_ptr(),
-                wide(help_text((*APP).language,"Verificar atualizações","Check for updates")).as_ptr(), 0x40);
-            help_open_url(FLUXODM_RELEASES);
-        }
+        1307 => check_for_update(true),
         1308 => {
             if help_copy_share_link() {
                 MessageBoxW((*APP).main,

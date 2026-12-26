@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM UUENDUS v{0} versioonile {1}",
+  "update_available": "Uuem versioon on allalaadimiseks ja paigaldamiseks valmis.",
+  "update_news": "Uudised",
+  "update_now": "Uuenda kohe",
+  "update_dismiss": "Loobu",
+  "update_check_startup": "Kontrolli uuendusi käivitamisel",
+  "update_failed": "Uuendust ei õnnestunud lõpetada.",
+  "update_restart": "Paigaldus lõpetatud. Taaskäivitada FlowDM nüüd?",
+  "update_manual_only": "See koopia vajab käsitsi uuendamist. Avatakse versiooni leht.",
   "Indisponível": "Pole saadaval",
   "tasks": "&Ülesanded",
   "file": "&Fail",

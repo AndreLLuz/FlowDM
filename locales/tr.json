@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM GÜNCELLEME v{0} → {1}",
+  "update_available": "Daha yeni bir sürüm indirilmeye ve kurulmaya hazır.",
+  "update_news": "Yenilikler",
+  "update_now": "Şimdi güncelle",
+  "update_dismiss": "Kapat",
+  "update_check_startup": "Başlangıçta güncellemeleri denetle",
+  "update_failed": "Güncelleme tamamlanamadı.",
+  "update_restart": "Kurulum tamamlandı. FlowDM şimdi yeniden başlatılsın mı?",
+  "update_manual_only": "Bu kopya elle güncelleme gerektiriyor. Sürüm sayfası açılacak.",
   "Indisponível": "Kullanılamıyor",
   "tasks": "&Görevler",
   "file": "&Dosya",

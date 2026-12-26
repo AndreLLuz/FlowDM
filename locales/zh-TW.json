@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM 更新 v{0} 至 {1}",
+  "update_available": "新版本已準備好下載及安裝。",
+  "update_news": "更新內容",
+  "update_now": "立即更新",
+  "update_dismiss": "忽略",
+  "update_check_startup": "啟動時檢查更新",
+  "update_failed": "無法完成更新。",
+  "update_restart": "安裝完成。現在重新啟動 FlowDM 嗎？",
+  "update_manual_only": "此副本需要手動更新。將開啟發行頁面。",
   "Indisponível": "無法使用",
   "tasks": "工作(&T)",
   "file": "檔案(&F)",

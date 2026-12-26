@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM UPDATE v{0} naar {1}",
+  "update_available": "Een nieuwere versie is klaar om te downloaden en installeren.",
+  "update_news": "Nieuw",
+  "update_now": "Nu bijwerken",
+  "update_dismiss": "Sluiten",
+  "update_check_startup": "Zoeken naar updates bij het opstarten",
+  "update_failed": "De update kon niet worden voltooid.",
+  "update_restart": "Installatie voltooid. FlowDM nu opnieuw starten?",
+  "update_manual_only": "Deze kopie vereist een handmatige update. De releasepagina wordt geopend.",
   "Indisponível": "Niet beschikbaar",
   "tasks": "&Taken",
   "file": "&Bestand",

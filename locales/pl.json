@@ -1,4 +1,13 @@
 {
+  "update_title": "AKTUALIZACJA FlowDM v{0} do {1}",
+  "update_available": "Nowsza wersja jest gotowa do pobrania i instalacji.",
+  "update_news": "Nowości",
+  "update_now": "Aktualizuj teraz",
+  "update_dismiss": "Odrzuć",
+  "update_check_startup": "Sprawdzaj aktualizacje przy uruchomieniu",
+  "update_failed": "Nie udało się ukończyć aktualizacji.",
+  "update_restart": "Instalacja zakończona. Uruchomić ponownie FlowDM?",
+  "update_manual_only": "Ta kopia wymaga ręcznej aktualizacji. Otworzy się strona wydania.",
   "Indisponível": "Niedostępne",
   "tasks": "&Zadania",
   "file": "&Plik",

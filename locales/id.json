@@ -1,4 +1,13 @@
 {
+  "update_title": "PEMBARUAN FlowDM v{0} ke {1}",
+  "update_available": "Versi baru siap diunduh dan dipasang.",
+  "update_news": "Yang baru",
+  "update_now": "Perbarui sekarang",
+  "update_dismiss": "Abaikan",
+  "update_check_startup": "Periksa pembaruan saat mulai",
+  "update_failed": "Pembaruan tidak dapat diselesaikan.",
+  "update_restart": "Instalasi selesai. Mulai ulang FlowDM sekarang?",
+  "update_manual_only": "Salinan ini memerlukan pembaruan manual. Halaman rilis akan dibuka.",
   "Indisponível": "Tidak tersedia",
   "tasks": "&Tugas",
   "file": "&Berkas",

@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM FRISSÍTÉS v{0} → {1}",
+  "update_available": "Újabb verzió tölthető le és telepíthető.",
+  "update_news": "Újdonságok",
+  "update_now": "Frissítés most",
+  "update_dismiss": "Elvetés",
+  "update_check_startup": "Frissítések keresése indításkor",
+  "update_failed": "A frissítés nem fejezhető be.",
+  "update_restart": "Telepítés kész. Újraindítja a FlowDM-et?",
+  "update_manual_only": "Ez a példány kézi frissítést igényel. Megnyílik a kiadás oldala.",
   "Indisponível": "Nem érhető el",
   "tasks": "&Feladatok",
   "file": "&Fájl",

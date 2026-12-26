@@ -404,6 +404,11 @@ struct App {
     show_complete: bool,
     default_connections: u8,
     settings_blocked: bool,
+    update_window: Hwnd,
+    update_release: Option<UpdateRelease>,
+    update_events: Option<std::sync::mpsc::Receiver<UpdateEvent>>,
+    update_busy: bool,
+    update_installer: Option<PathBuf>,
     settings_error: Option<String>,
     remember_limit: bool,
     remembered_limit: Option<u64>,
@@ -3234,6 +3239,7 @@ unsafe fn close_window(h: Hwnd) {
     if h.is_null() {
         return;
     }
+    if h == (*APP).update_window { (*APP).update_window = null_mut(); }
     if h == (*APP).delete_window {
         EnableWindow((*APP).main, 1);
     }
@@ -5218,11 +5224,13 @@ unsafe fn open_options() {
     );
     set_check(h, 5005, false);
     enable(h, 5005, false);
+    checkbox(h, ui_text("update_check_startup"), 5027, [32, 199, 470, 20]);
+    set_check(h, 5027, update_preference(&(*APP).persistence_dir));
     label(
         h,
         ui_text("Capturar downloads nos seguintes navegadores:"),
         5006,
-        [32, 218, 456, 20],
+        [32, 224, 456, 20],
     );
     for (index, name) in [
         "Brave Browser", "Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Opera",
@@ -7437,6 +7445,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 MessageBoxW(h, wide(&format!("Não foi possível salvar os sons: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                 return;
             }
+            if write_update_preference(&(*APP).persistence_dir, check(h, 5027)).is_err() {
+                MessageBoxW(h, wide(ui_text("update_failed")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                return;
+            }
             let theme_changed = (*APP).dark != settings.dark;
             (*APP).default_connections = settings.connections;
             (*APP).show_complete = settings.show_complete;
@@ -7474,6 +7486,11 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             cancel_auto_capture_confirmation(h);
         }
         313 | 413 | 510 => close_window(h),
+        19202 if h == (*APP).update_window => {
+            if let Some(release) = &(*APP).update_release { help_open_url(&release.page()); }
+        }
+        19203 if h == (*APP).update_window => begin_update(),
+        19204 if h == (*APP).update_window => close_window(h),
         1825 if h == (*APP).cancel_warning => finish_browser_cancel_warning(true),
         1826 if h == (*APP).cancel_warning => finish_browser_cancel_warning(false),
         1827 if h == (*APP).cancel_warning => open_cancel_warning_pattern(),
@@ -7802,7 +7819,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 return GetStockObject(0) as isize; // WHITE_BRUSH
             }
             let (bg, _, _, fg, _) = pal();
-            if h == (*APP).cancel_warning && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)) {
+            if (h == (*APP).cancel_warning && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)))
+                || (h == (*APP).update_window && l as Hwnd == item(h, 19202)) {
                 SetTextColor(w as Handle, if (*APP).dark { 0x00ffb366 } else { 0x00cc6600 });
                 SetBkColor(w as Handle, bg);
                 return (*APP).bg as isize;
@@ -7902,6 +7920,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 crate::browser_ipc::poll(|value| receive_browser_link(value));
                 poll_confirmation_metadata();
+                poll_update();
                 poll_disabled_tooltip();
                 (*APP).shine = (*APP).shine.wrapping_add(1);
                 let previous = progress_selected().map(|d| d.status);
@@ -8259,6 +8278,11 @@ pub fn run() {
             show_complete: true,
             default_connections: 8,
             settings_blocked: false,
+            update_window: null_mut(),
+            update_release: None,
+            update_events: None,
+            update_busy: false,
+            update_installer: None,
             settings_error: None,
             remember_limit: false,
             remembered_limit: None,
@@ -8351,6 +8375,7 @@ pub fn run() {
         (*APP).startup_enabled = startup_is_enabled();
         create_main();
         crate::browser_ipc::start();
+        check_for_update(false);
         if let Some(error) = (*APP).volume_quota.error() {
             set_text(item((*APP).main, 13), &error);
         }
@@ -9691,6 +9716,7 @@ include!("ui_browser_rules.rs");
 include!("ui_duplicate.rs");
 include!("ui_delete.rs");
 include!("ui_settings.rs");
+include!("ui_update.rs");
 include!("ui_torrent.rs");
 include!("ui_persistence.rs");
 include!("ui_queues.rs");

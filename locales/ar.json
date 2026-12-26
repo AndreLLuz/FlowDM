@@ -1,4 +1,13 @@
 {
+  "update_title": "تحديث FlowDM من v{0} إلى {1}",
+  "update_available": "يتوفر إصدار أحدث للتنزيل والتثبيت.",
+  "update_news": "ما الجديد",
+  "update_now": "التحديث الآن",
+  "update_dismiss": "تجاهل",
+  "update_check_startup": "البحث عن التحديثات عند البدء",
+  "update_failed": "تعذر إكمال التحديث.",
+  "update_restart": "اكتمل التثبيت. هل تريد إعادة تشغيل FlowDM الآن؟",
+  "update_manual_only": "تتطلب هذه النسخة تحديثًا يدويًا. ستفتح صفحة الإصدار.",
   "Indisponível": "غير متاح",
   "tasks": "&المهام",
   "file": "&ملف",

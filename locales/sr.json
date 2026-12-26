@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM АЖУРИРАЊЕ v{0} на {1}",
+  "update_available": "Новија верзија је спремна за преузимање и инсталацију.",
+  "update_news": "Новости",
+  "update_now": "Ажурирај сада",
+  "update_dismiss": "Одбаци",
+  "update_check_startup": "Провера ажурирања при покретању",
+  "update_failed": "Ажурирање није завршено.",
+  "update_restart": "Инсталација завршена. Поново покренути FlowDM?",
+  "update_manual_only": "Ова копија захтева ручно ажурирање. Отвориће се страница издања.",
   "Indisponível": "Није доступно",
   "tasks": "&Zadaci",
   "file": "&Datoteka",

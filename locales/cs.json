@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM AKTUALIZACE v{0} na {1}",
+  "update_available": "Novější verze je připravena ke stažení a instalaci.",
+  "update_news": "Novinky",
+  "update_now": "Aktualizovat nyní",
+  "update_dismiss": "Zavřít",
+  "update_check_startup": "Kontrolovat aktualizace při spuštění",
+  "update_failed": "Aktualizaci se nepodařilo dokončit.",
+  "update_restart": "Instalace dokončena. Restartovat FlowDM nyní?",
+  "update_manual_only": "Tato kopie vyžaduje ruční aktualizaci. Otevře se stránka vydání.",
   "Indisponível": "Nedostupné",
   "tasks": "&Úkoly",
   "file": "&Soubor",

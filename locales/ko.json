@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM 업데이트 v{0} → {1}",
+  "update_available": "새 버전을 다운로드하고 설치할 수 있습니다.",
+  "update_news": "새로운 기능",
+  "update_now": "지금 업데이트",
+  "update_dismiss": "닫기",
+  "update_check_startup": "시작할 때 업데이트 확인",
+  "update_failed": "업데이트를 완료하지 못했습니다.",
+  "update_restart": "설치가 완료되었습니다. FlowDM을 다시 시작할까요?",
+  "update_manual_only": "이 사본은 수동 업데이트가 필요합니다. 릴리스 페이지를 엽니다.",
   "Indisponível": "사용할 수 없음",
   "tasks": "&작업",
   "file": "&파일",

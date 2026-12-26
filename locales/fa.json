@@ -1,4 +1,13 @@
 {
+  "update_title": "به‌روزرسانی FlowDM از v{0} به {1}",
+  "update_available": "نسخه جدیدتری برای دریافت و نصب آماده است.",
+  "update_news": "تازه‌ها",
+  "update_now": "اکنون به‌روز کن",
+  "update_dismiss": "رد کردن",
+  "update_check_startup": "بررسی به‌روزرسانی هنگام آغاز",
+  "update_failed": "به‌روزرسانی تکمیل نشد.",
+  "update_restart": "نصب کامل شد. FlowDM اکنون دوباره اجرا شود؟",
+  "update_manual_only": "این نسخه به به‌روزرسانی دستی نیاز دارد. صفحه انتشار باز می‌شود.",
   "Indisponível": "در دسترس نیست",
   "tasks": "&وظایف",
   "file": "&پرونده",

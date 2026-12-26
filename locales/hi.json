@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM अपडेट v{0} से {1}",
+  "update_available": "एक नया संस्करण डाउनलोड और इंस्टॉल करने के लिए तैयार है।",
+  "update_news": "नया क्या है",
+  "update_now": "अभी अपडेट करें",
+  "update_dismiss": "खारिज करें",
+  "update_check_startup": "शुरू करते समय अपडेट जाँचें",
+  "update_failed": "अपडेट पूरा नहीं हो सका।",
+  "update_restart": "इंस्टॉलेशन पूरा हुआ। FlowDM अभी फिर शुरू करें?",
+  "update_manual_only": "इस प्रति को मैन्युअल अपडेट चाहिए। रिलीज़ पृष्ठ खुलेगा।",
   "Indisponível": "उपलब्ध नहीं",
   "tasks": "&कार्य",
   "file": "&फ़ाइल",

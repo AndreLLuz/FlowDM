@@ -1,4 +1,13 @@
 {
+  "update_title": "FlowDM-PÄIVITYS v{0} versioon {1}",
+  "update_available": "Uudempi versio on valmis ladattavaksi ja asennettavaksi.",
+  "update_news": "Uutta",
+  "update_now": "Päivitä nyt",
+  "update_dismiss": "Hylkää",
+  "update_check_startup": "Tarkista päivitykset käynnistettäessä",
+  "update_failed": "Päivitystä ei voitu viimeistellä.",
+  "update_restart": "Asennus valmis. Käynnistetäänkö FlowDM uudelleen?",
+  "update_manual_only": "Tämä kopio vaatii manuaalisen päivityksen. Julkaisusivu avataan.",
   "Indisponível": "Ei saatavilla",
   "tasks": "&Tehtävät",
   "file": "&Tiedosto",

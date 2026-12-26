@@ -563,6 +563,9 @@ unsafe fn finish_persisted_shutdown(window: Hwnd) {
             0x30,
         );
     }
+    if history_error.is_none() && queues_error.is_none() && torrents_error.is_none() && settings_error.is_none() {
+        launch_update_installer();
+    }
     DestroyWindow(window);
 }
 #[cfg(test)]

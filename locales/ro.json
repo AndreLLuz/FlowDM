@@ -1,4 +1,13 @@
 {
+  "update_title": "ACTUALIZARE FlowDM v{0} la {1}",
+  "update_available": "O versiune mai nouă este gata de descărcare și instalare.",
+  "update_news": "Noutăți",
+  "update_now": "Actualizează acum",
+  "update_dismiss": "Respinge",
+  "update_check_startup": "Verifică actualizări la pornire",
+  "update_failed": "Actualizarea nu a putut fi finalizată.",
+  "update_restart": "Instalare finalizată. Reporniți FlowDM acum?",
+  "update_manual_only": "Această copie necesită actualizare manuală. Se va deschide pagina versiunii.",
   "Indisponível": "Indisponibil",
   "tasks": "&Sarcini",
   "file": "&Fișier",

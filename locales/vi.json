@@ -1,4 +1,13 @@
 {
+  "update_title": "CẬP NHẬT FlowDM v{0} lên {1}",
+  "update_available": "Phiên bản mới hơn đã sẵn sàng để tải xuống và cài đặt.",
+  "update_news": "Điểm mới",
+  "update_now": "Cập nhật ngay",
+  "update_dismiss": "Bỏ qua",
+  "update_check_startup": "Kiểm tra cập nhật khi khởi động",
+  "update_failed": "Không thể hoàn tất cập nhật.",
+  "update_restart": "Cài đặt hoàn tất. Khởi động lại FlowDM ngay?",
+  "update_manual_only": "Bản sao này cần cập nhật thủ công. Trang phát hành sẽ mở.",
   "Indisponível": "Không khả dụng",
   "tasks": "&Tác vụ",
   "file": "&Tệp",

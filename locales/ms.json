@@ -1,4 +1,13 @@
 {
+  "update_title": "KEMAS KINI FlowDM v{0} ke {1}",
+  "update_available": "Versi lebih baharu sedia dimuat turun dan dipasang.",
+  "update_news": "Perkara baharu",
+  "update_now": "Kemas kini sekarang",
+  "update_dismiss": "Abaikan",
+  "update_check_startup": "Semak kemas kini ketika bermula",
+  "update_failed": "Kemas kini tidak dapat diselesaikan.",
+  "update_restart": "Pemasangan selesai. Mulakan semula FlowDM sekarang?",
+  "update_manual_only": "Salinan ini memerlukan kemas kini manual. Halaman keluaran akan dibuka.",
   "Indisponível": "Tidak tersedia",
   "tasks": "&Tugas",
   "file": "&Fail",

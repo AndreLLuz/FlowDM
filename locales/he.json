@@ -1,4 +1,13 @@
 {
+  "update_title": "עדכון FlowDM מ־v{0} אל {1}",
+  "update_available": "גרסה חדשה יותר מוכנה להורדה ולהתקנה.",
+  "update_news": "מה חדש",
+  "update_now": "עדכן עכשיו",
+  "update_dismiss": "דחה",
+  "update_check_startup": "בדוק עדכונים בעת ההפעלה",
+  "update_failed": "לא ניתן להשלים את העדכון.",
+  "update_restart": "ההתקנה הושלמה. להפעיל מחדש את FlowDM עכשיו?",
+  "update_manual_only": "עותק זה דורש עדכון ידני. דף הגרסה ייפתח.",
   "Indisponível": "לא זמין",
   "tasks": "&משימות",
   "file": "&קובץ",
