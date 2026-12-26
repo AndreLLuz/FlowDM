@@ -11,11 +11,11 @@
 | 05 | Ocultar passkeys de trackers privados na aba Trackers (achado médio) | 🟢 Concluído |
 | 06 | Estado por tracker na interface, se a API oferecer; senão manter indisponível (achado baixo) | 🟢 Concluído |
 | 07 | WEBP na lista padrão de tipos de arquivos capturados | 🟢 Concluído |
-| 08 | Atualização automática estilo TraceDraw: verificar no GitHub ao abrir; mostrar Novidades, Atualizar agora e Dispensar; baixar e instalar; perguntar se deseja reiniciar ou cancelar; o instalador pergunta e Opções oferece “Procurar atualizações ao iniciar” | 🔴 Pendente |
+| 08 | Atualização automática estilo TraceDraw: verificar no GitHub ao abrir; mostrar Novidades, Atualizar agora e Dispensar; baixar e instalar; perguntar se deseja reiniciar ou cancelar; o instalador pergunta e Opções oferece “Procurar atualizações ao iniciar” | 🟢 Concluído |
 | 09 | Publicar a extensão nas lojas (Chrome Web Store/Edge) e instalador automático da extensão | 🔴 Pendente |
-| 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🔴 Pendente |
-| 11 | Seleção múltipla arrastando caixa na lista principal, inspirada no IDM, para selecionar vários itens de uma vez e excluir, pausar ou continuar em lote | 🔴 Pendente |
-| 12 | Ao concluir, mostrar “Completo” em vez de 100,00%, como no IDM | 🔴 Pendente |
+| 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🟢 Concluído |
+| 11 | Seleção múltipla arrastando caixa na lista principal, inspirada no IDM, para selecionar vários itens de uma vez e excluir, pausar ou continuar em lote | 🟢 Concluído |
+| 12 | Ao concluir, mostrar “Completo” em vez de 100,00%, como no IDM | 🟢 Concluído |
 | 13 | Melhorar a visibilidade do nome do arquivo apagado na aba Conteúdo da janela Torrent nos temas claro e escuro | 🔴 Pendente |
 | 14 | Regressão completa | 🔴 Pendente |
 | 15 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |

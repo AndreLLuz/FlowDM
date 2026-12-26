@@ -271,8 +271,9 @@ struct App {
     main: Hwnd,
     progress: Hwnd,
     delete_window: Hwnd,
-    delete_target: Option<u64>,
-    pending_delete: Option<(u64, bool)>,
+    delete_target: Vec<u64>,
+    selected_ids: Vec<u64>,
+    pending_delete: std::collections::VecDeque<(u64, bool)>,
     property_windows: HashMap<Hwnd, (u64, Handle)>,
     confirm: Hwnd,
     add_url_window: Hwnd,
@@ -1960,7 +1961,7 @@ unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i
         "SysListView32",
         "",
         id,
-        0x00800000 | TABSTOP | 1 | 4 | 8,
+        0x00800000 | TABSTOP | 1 | 8 | if id == 12 { 0 } else { 4 },
         r,
     );
     SendMessageW(l, 0x1036, 0, 0x10020);
@@ -2368,15 +2369,22 @@ unsafe fn rebuild_list() {
         );
     }
     update_list();
-    if let Some(row) = (*APP).visible.iter().position(|i| *i == (*APP).selection) {
-        let mut it: LvItem = zeroed();
-        it.state = 3;
-        it.state_mask = 3;
-        SendMessageW((*APP).list, 0x102b, row, &it as *const _ as isize);
+    let preserve_multiple = (*APP).selected_ids.len() > 1
+        && (&(*APP).downloads).get((*APP).selection)
+            .is_some_and(|d| (*APP).selected_ids.contains(&d.id));
+    for (row, &idx) in (*APP).visible.iter().enumerate() {
+        let id = (&(*APP).downloads)[idx].id;
+        if if preserve_multiple { (*APP).selected_ids.contains(&id) } else { idx == (*APP).selection } {
+            let mut it: LvItem = zeroed();
+            it.state = if idx == (*APP).selection { 3 } else { 2 };
+            it.state_mask = 3;
+            SendMessageW((*APP).list, 0x102b, row, &it as *const _ as isize);
+        }
     }
     SendMessageW((*APP).list, 0xb, 1, 0);
     InvalidateRect((*APP).list, null(), 1);
     (*APP).updating = false;
+    sync_main_selection();
 }
 fn transfer_local_timestamp() -> String {
     let mut now: WinSystemTime = unsafe { zeroed() };
@@ -2598,6 +2606,68 @@ unsafe fn layout_main() {
         ],
     );
 }
+unsafe fn selected_downloads() -> Vec<Download> {
+    let mut result = Vec::new();
+    let list = (*APP).list;
+    if list.is_null() { return result; }
+    let mut row = SendMessageW(list, 0x100c, usize::MAX, 2);
+    while row >= 0 {
+        if let Some(d) = (&(*APP).visible).get(row as usize)
+            .and_then(|&idx| (&(*APP).downloads).get(idx)) {
+            result.push(d.clone());
+        }
+        row = SendMessageW(list, 0x100c, row as usize, 2);
+    }
+    result
+}
+
+unsafe fn sync_main_selection() {
+    let selected = selected_downloads();
+    (*APP).selected_ids = selected.iter().map(|d| d.id).collect();
+    (*APP).selection = selected.first()
+        .and_then(|d| (*APP).downloads.iter().position(|item| item.id == d.id))
+        .unwrap_or(usize::MAX);
+}
+
+fn can_resume_download(d: &Download) -> bool {
+    matches!(d.status, Status::Paused | Status::Queued | Status::Cancelled | Status::Error)
+}
+
+fn batch_action_ids(selected: &[Download], resume: bool) -> Vec<u64> {
+    selected.iter().filter(|d| {
+        selected.len() == 1 || if resume { can_resume_download(d) } else { can_stop_download(d) }
+    }).map(|d| d.id).collect()
+}
+
+#[cfg(test)]
+mod batch_selection_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_batch_actions_keep_only_eligible_selected_tasks() {
+        let mut http = Download::demo();
+        http.id = 10;
+        http.real = true;
+        http.url = "https://example.invalid/test.bin".into();
+        http.status = Status::Running;
+        let mut torrent = http.clone();
+        torrent.id = 20;
+        torrent.url = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789".into();
+        torrent.status = Status::Queued;
+        let mut paused = http.clone();
+        paused.id = 30;
+        paused.status = Status::Paused;
+        let mut complete = http.clone();
+        complete.id = 40;
+        complete.status = Status::Complete;
+        let tasks = [http, torrent, paused, complete];
+        assert_eq!(batch_action_ids(&tasks, false), vec![10, 20]);
+        assert_eq!(batch_action_ids(&tasks, true), vec![20, 30]);
+        assert_eq!(batch_action_ids(&tasks[3..], true), vec![40]);
+        assert!(batch_action_ids(&[], true).is_empty());
+    }
+}
+
 unsafe fn selected() -> Option<Download> {
     if (*APP).list.is_null() {
         return None;
@@ -6357,25 +6427,11 @@ fn can_stop_download(d: &Download) -> bool {
 unsafe fn update_controls() {
     let h = (*APP).main;
     let d = selected();
-    enable(
-        h,
-        101,
-        d.as_ref()
-            .map(|d| {
-                matches!(
-                    d.status,
-                    Status::Paused | Status::Queued | Status::Cancelled | Status::Error
-                )
-            })
-            .unwrap_or(false),
-    );
-    enable(
-        h,
-        102,
-        d.as_ref()
-            .map(can_stop_download)
-            .unwrap_or(false),
-    );
+    let batch = selected_downloads();
+    let can_resume = batch.iter().any(can_resume_download);
+    let can_pause = batch.iter().any(can_stop_download);
+    enable(h, 101, can_resume);
+    enable(h, 102, can_pause);
     enable(h, 104, d.is_some());
     enable(
         h,
@@ -6385,16 +6441,9 @@ unsafe fn update_controls() {
     if !(*APP).file_menu.is_null() {
         let selected = selected();
         let states = [
-            selected
-                .as_ref()
-                .is_some_and(can_stop_download),
+            can_pause,
             selected.is_some(),
-            selected.as_ref().is_some_and(|d| {
-                matches!(
-                    d.status,
-                    Status::Paused | Status::Queued | Status::Cancelled | Status::Error
-                )
-            }),
+            can_resume,
             selected
                 .as_ref()
                 .is_some_and(|d| d.real && !torrent_source(&d.url) && d.status == Status::Complete),
@@ -6495,6 +6544,7 @@ unsafe fn context_queue_eligible(id: u64) -> bool {
 unsafe fn context_menu() {
     let Some(d) = selected() else { return };
     let m = CreatePopupMenu();
+    let batch = selected_downloads();
     let completed_path = completed_local_file(&d);
     let file_exists = completed_path.is_some();
     let open_with_enabled = completed_path.as_ref().is_some_and(|path| supports_open_with(path));
@@ -6502,7 +6552,7 @@ unsafe fn context_menu() {
         vec![(ui_text("Abrir"), 140, !file_exists), (ui_text("Abrir com..."), 141, !open_with_enabled), (ui_text("Abrir pasta"), 142, !file_exists)],
         vec![(ui_text("Mover/Renomear"), 143, true)],
         vec![(ui_text("Baixar novamente"), 144, !(d.real && !torrent_source(&d.url) && d.status == Status::Complete))],
-        vec![(ui_text("Continuar download"), 101, matches!(d.status, Status::Running | Status::Complete | Status::Stopping)), (ui_text("Parar download"), 102, !can_stop_download(&d))],
+        vec![(ui_text("Continuar download"), 101, !batch.iter().any(can_resume_download)), (ui_text("Parar download"), 102, !batch.iter().any(can_stop_download))],
         vec![(ui_text("Atualizar endereço de download"), 145, true)],
         vec![(ui_text("Remover da lista"), 104, false)],
     ];
@@ -6875,12 +6925,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         1904 if h == (*APP).add_url_window => finish_add_url(h, true),
         1905 if h == (*APP).add_url_window => close_window(h),
         101 | 102 | 103 => {
-            let indices: Vec<usize> = if id == 103 {
-                (0..(*APP).downloads.len()).collect()
+            let selected = selected_downloads();
+            let ids = if id == 103 {
+                (*APP).downloads.iter().map(|d| d.id).collect()
             } else {
-                vec![(*APP).selection]
+                batch_action_ids(&selected, id == 101)
             };
-            for idx in indices {
+            for task_id in ids {
+                let Some(idx) = (*APP).downloads.iter().position(|d| d.id == task_id) else { continue; };
                 if let Some(d) = (&(*APP).downloads).get(idx) {
                     if torrent_source(&d.url) {
                         if id == 101 {
@@ -6897,7 +6949,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                     stop_real(idx, false);
                 }
             }
-            if id == 101 {
+            if id == 101 && selected.len() == 1 {
                 open_progress_if_started();
             }
             update_list();
@@ -7023,7 +7075,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         1803 if h == (*APP).delete_window => {
             let disk = check(h, 1801);
-            if let Some(id) = (*APP).delete_target {
+            if !(*APP).delete_target.is_empty() {
+                let targets = (*APP).delete_target.clone();
                 let skip = !disk && check(h, 1802);
                 if let Err(e) = std::fs::write(
                     (*APP).persistence_dir.join("delete-list-confirmation.json"),
@@ -7038,7 +7091,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                     return;
                 }
                 close_window(h);
-                request_delete(id, disk);
+                request_delete(targets, disk);
             }
         }
         1804 if h == (*APP).delete_window => close_window(h),
@@ -7567,6 +7620,11 @@ unsafe fn notify(lp: isize) -> isize {
         } else {
             SendMessageW((*APP).connections, 0x101f, 0, 0) as Hwnd
         };
+        if hdr.hwnd == (*APP).list {
+            if draw.stage == 1 { return 0x10; }
+            if draw.stage == 2 { draw_grid_on_dc(hdr.hwnd, draw.dc); }
+            return 0;
+        }
         if hdr.hwnd == main_header || hdr.hwnd == con_header {
             if draw.stage == 1 {
                 return 0x20;
@@ -7616,14 +7674,7 @@ unsafe fn notify(lp: isize) -> isize {
             context_menu();
         }
         if hdr.code == (-101i32) as u32 && !(*APP).updating {
-            let row = SendMessageW((*APP).list, 0x100c, usize::MAX, 2);
-            if row >= 0 {
-                if let Some(idx) = (&(*APP).visible).get(row as usize) {
-                    (*APP).selection = *idx;
-                }
-            } else {
-                (*APP).selection = usize::MAX;
-            }
+            sync_main_selection();
             update_controls();
         }
     }
@@ -8043,7 +8094,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).delete_window {
                 (*APP).delete_window = null_mut();
-                (*APP).delete_target = None;
+                (*APP).delete_target.clear();
                 EnableWindow((*APP).main, 1);
             }
             if (*APP).confirm_windows.contains(&h) {
@@ -8148,8 +8199,9 @@ pub fn run() {
             main: null_mut(),
             progress: null_mut(),
             delete_window: null_mut(),
-            delete_target: None,
-            pending_delete: None,
+            delete_target: Vec::new(),
+            selected_ids: Vec::new(),
+            pending_delete: std::collections::VecDeque::new(),
             property_windows: HashMap::new(),
             confirm: null_mut(),
             add_url_window: null_mut(),
@@ -8544,7 +8596,7 @@ unsafe extern "system" fn list_subclass(
     if m == 0x82 {
         RemoveWindowSubclass(h, Some(list_subclass), 1);
     }
-    if m == 0xf {
+    if m == 0xf && h != (*APP).list {
         let result = DefSubclassProc(h, m, w, l);
         draw_grid(h);
         return result;
@@ -8683,6 +8735,10 @@ unsafe extern "system" fn button_subclass(
 }
 unsafe fn draw_grid(h: Hwnd) {
     let dc = GetDC(h);
+    draw_grid_on_dc(h, dc);
+    ReleaseDC(h, dc);
+}
+unsafe fn draw_grid_on_dc(h: Hwnd, dc: Handle) {
     let mut bounds = Rect::default();
     GetClientRect(h, &mut bounds);
     let header = SendMessageW(h, 0x101f, 0, 0) as Hwnd;
@@ -8708,7 +8764,6 @@ unsafe fn draw_grid(h: Hwnd) {
             stroke(dc, &[(x, top), (x, bounds.bottom)], color, 1);
         }
     }
-    ReleaseDC(h, dc);
 }
 struct RealJob {
     worker: Option<Worker>,

@@ -1,15 +1,22 @@
 // The skip preference only applies to list-only removal, never disk deletion.
 unsafe fn open_delete_confirmation() {
-    let Some(d) = selected() else { return; };
+    let targets: Vec<u64> = selected_downloads().iter().map(|d| d.id).collect();
+    if targets.is_empty() { return; }
     if !(*APP).delete_window.is_null() { present_window((*APP).delete_window); return; }
-    if (*APP).pending_delete.is_some() { return; }
+    if !(*APP).pending_delete.is_empty() { return; }
     let skip = std::fs::read_to_string((*APP).persistence_dir.join("delete-list-confirmation.json"))
         .ok().is_some_and(|v| v.trim() == "true");
-    if skip { request_delete(d.id, false); return; }
+    if skip { request_delete(targets, false); return; }
     let h = window("Confirmação", 740, 250, (*APP).main, false);
     (*APP).delete_window = h;
-    (*APP).delete_target = Some(d.id);
-    label(h, "Tem certeza de que quer excluir o download selecionado da lista de downloads?", 1800, [20, 20, 690, 48]);
+    let count = targets.len();
+    (*APP).delete_target = targets;
+    let question = if count == 1 {
+        "Tem certeza de que quer excluir o download selecionado da lista de downloads?".to_string()
+    } else {
+        format!("{}: {}", ui_text("Remover da lista"), count)
+    };
+    label(h, &question, 1800, [20, 20, 690, 48]);
     checkbox(h, "Excluir o arquivo baixado do disco rígido também. Seja cuidadoso!", 1801, [20, 82, 695, 28]);
     checkbox(h, "Não mostrar esta mensagem novamente", 1802, [20, 126, 695, 28]);
     // Torrent: the checkbox deletes only the files the torrent lists,
@@ -19,20 +26,29 @@ unsafe fn open_delete_confirmation() {
     EnableWindow((*APP).main, 0);
     theme(); ShowWindow(h, 5); SetFocus(item(h, 1804));
 }
-unsafe fn request_delete(id: u64, disk: bool) {
-    if let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) {
-        if torrent_source(&(&(*APP).downloads)[idx].url) { torrent_remove_id_with_files(id, disk); return; }
-        (*APP).pending_delete = Some((id, disk));
-        if (*APP).jobs.get(&id).is_some_and(|j| j.worker.is_some()) {
-            stop_real(idx, false); // wait for exclusive handles to be released
+unsafe fn request_delete(ids: Vec<u64>, disk: bool) {
+    for id in ids {
+        if let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) {
+            if torrent_source(&(&(*APP).downloads)[idx].url) {
+                torrent_remove_id_with_files(id, disk);
+            } else {
+                (*APP).pending_delete.push_back((id, disk));
+                if (*APP).jobs.get(&id).is_some_and(|j| j.worker.is_some()) {
+                    stop_real(idx, false);
+                }
+            }
         }
-        finish_pending_delete();
     }
+    finish_pending_delete();
 }
 unsafe fn finish_pending_delete() {
-    let Some((id, disk)) = (*APP).pending_delete else { return; };
-    if (*APP).jobs.get(&id).is_some_and(|j| j.worker.is_some()) { return; }
-    (*APP).pending_delete = None;
+    while let Some((id, disk)) = (*APP).pending_delete.front().copied() {
+        if (*APP).jobs.get(&id).is_some_and(|j| j.worker.is_some()) { return; }
+        (*APP).pending_delete.pop_front();
+        finish_delete_one(id, disk);
+    }
+}
+unsafe fn finish_delete_one(id: u64, disk: bool) {
     let Some(idx) = (*APP).downloads.iter().position(|d| d.id == id) else { return; };
     let d = (&(*APP).downloads)[idx].clone();
     if disk && d.real {
