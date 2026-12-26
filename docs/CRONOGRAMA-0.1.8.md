@@ -1,0 +1,26 @@
+# FlowDM 0.1.8 — distribuição e aperfeiçoamento
+
+**Objetivo:** aprimorar concorrência, limites, privacidade e distribuição do FlowDM, com atualização e integração de extensões.
+
+| Nº | Ajuste | Situação |
+| -- | --- | --- |
+| 01 | Metadados de torrent respeitam a fila: limitar buscas simultâneas de metadados (achado alto da revisão) | 🔴 Pendente |
+| 02 | Abertura fria pela extensão: coordenar cold start sem processos redundantes e nunca encerrar a janela por timeout de 12s (achado alto) | 🔴 Pendente |
+| 03 | Limite global de velocidade aplicado já no início do torrent, sem atraso de ~1s (achado médio) | 🔴 Pendente |
+| 04 | Teto agregado de peers, além do limite por torrent (achado médio) | 🔴 Pendente |
+| 05 | Ocultar passkeys de trackers privados na aba Trackers (achado médio) | 🔴 Pendente |
+| 06 | Estado por tracker na interface, se a API oferecer; senão manter indisponível (achado baixo) | 🔴 Pendente |
+| 07 | WEBP na lista padrão de tipos de arquivos capturados | 🔴 Pendente |
+| 08 | Atualização automática estilo TraceDraw: verificar no GitHub ao abrir; mostrar Novidades, Atualizar agora e Dispensar; baixar e instalar; perguntar se deseja reiniciar ou cancelar; o instalador pergunta e Opções oferece “Procurar atualizações ao iniciar” | 🔴 Pendente |
+| 09 | Publicar a extensão nas lojas (Chrome Web Store/Edge) e instalador automático da extensão | 🔴 Pendente |
+| 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🔴 Pendente |
+| 11 | Regressão completa | 🔴 Pendente |
+| 12 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
+
+## Fora da 0.1.8
+
+- Seleção múltipla arrastando caixa.
+- Leitura automática de metadados Magnet (“Ler e iniciar” — decidir).
+- Lista de Colunas com rolagem e nome azul.
+- Firefox/Opera (avaliar).
+- Janela de progresso sempre no topo e não redimensionável (possivelmente 0.1.9).
