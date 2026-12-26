@@ -1,3 +1,13 @@
+## 0.1.8 - prévia experimental
+
+- Torrent/Magnet: limite de buscas simultâneas de metadados, abertura fria coordenada, rateio global de velocidade desde o início e teto agregado de peers.
+- Privacidade e interface: passkeys de trackers ocultas, status de tracker indicado como indisponível quando não é fornecido pelo motor, WEBP nos tipos padrão, seleção múltipla com ações em lote e melhor contraste na aba Conteúdo.
+- Atualização automática ao iniciar com opção persistida; integração do instalador com a extensão oficial da Chrome Web Store.
+- A extensão oficial está em análise na Chrome Web Store; ficará disponível na loja após aprovação do Google. O carregamento manual sem compactação continua funcionando enquanto isso. Firefox e Opera não têm suporte.
+- Suíte completa: 417 testes aprovados, nenhuma falha. Prévia experimental para Windows 10/11 x64, sem assinatura digital; Linux e macOS são planos futuros.
+- Instalação da 0.1.8 por cima da 0.1.7 aprovada em máquina virtual, preservando uma tarefa pausada e confirmando a opção de procurar atualizações no instalador e em Opções. A publicação na Microsoft Edge Add-ons continua pendente.
+- Notas completas: [docs/release-v0.1.8.md](docs/release-v0.1.8.md).
+
 ## 0.1.7 — prévia experimental
 
 - Compatibilidade, performance e segurança: velocidade do torrent estável, exclusão segura dos arquivos do torrent, janela Torrent e Colunas estilo IDM, limitador redesenhado, tema escuro sem flash branco, menos CPU parado e catálogos de idiomas completos.

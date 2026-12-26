@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente preparada do projeto é a prévia experimental 0.1.7; as versões 0.1.6, 0.1.5, 0.1.4 e 0.1.3 permanecem disponíveis como histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão atual é a prévia experimental 0.1.8. As versões anteriores permanecem disponíveis no histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.7-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.8-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.7](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.7) · [Notas da versão](docs/release-v0.1.7.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.1.8](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.8) · [Notas da versão 0.1.8](docs/release-v0.1.8.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -44,9 +44,17 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.7 — prévia experimental
+## Versão 0.1.8 - prévia experimental
 
-A 0.1.6 aperfeiçoa o Torrent/Magnet: adicionar por arquivo `.torrent` ou magnet com seleção de arquivos e aviso de duplicidade, janela de tarefas com tabela e abas, pausa/retomada/remover preservando progresso ao reabrir, torrents nas mesmas filas e no limitador global dos downloads HTTP/HTTPS, limites de velocidade e de peers por torrent, estados de estabilidade com erro claro e revisão de privacidade com seção própria na Ajuda. A suíte automatizada passou com 403 testes aprovados, 0 falhas e 0 ignorados, e a regressão manual de combinações foi aprovada em 7 casos. Consulte as [notas da versão](docs/release-v0.1.6.md).
+A 0.1.8 reúne melhorias de Torrent/Magnet: buscas de metadados limitadas, abertura fria coordenada, limitador global aplicado desde o início, teto agregado de peers e passkeys de trackers ocultas na interface. Inclui WEBP nos tipos padrão, consulta automática de atualizações ao iniciar, integração de instalação da extensão da Chrome Web Store e seleção múltipla com ações em lote. Downloads concluídos mostram “Completo” e a lista Conteúdo da janela Torrent mantém o texto legível nos temas claro e escuro.
+
+A extensão oficial foi enviada para análise na Chrome Web Store e ficará disponível na loja assim que o Google aprovar. A publicação na Microsoft Edge Add-ons também está pendente. Enquanto isso, o carregamento manual sem compactação continua funcionando. Firefox e Opera ainda não têm suporte. A suíte automatizada completa passou com 417 testes aprovados e nenhuma falha. Em máquina virtual, a instalação da 0.1.8 por cima da 0.1.7 foi aprovada, preservando uma tarefa pausada e confirmando as opções de atualização no instalador e em Opções.
+
+Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
+
+## Versão 0.1.7 — histórico (prévia experimental)
+
+A 0.1.7 reúne melhorias de compatibilidade, desempenho e segurança: velocidade de torrent mais estável, remoção segura dos arquivos listados pelo torrent, janelas Torrent e Colunas aprimoradas, limitador redesenhado, tema escuro sem flash branco, menor uso de CPU em repouso e catálogos de idiomas completos. A suíte automatizada passou com 404 testes aprovados e nenhuma falha. Consulte as [notas da versão](docs/release-v0.1.7.md).
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
@@ -98,7 +106,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore contém a prévia experimental **0.1.6**, com notas em [docs/release-v0.1.6.md](docs/release-v0.1.6.md). As versões 0.1.5 e 0.1.4 permanecem no histórico de releases, e a 0.1.3 está em `docs/release-v0.1.3.md`.
+Esta árvore contém a prévia experimental **0.1.8**. Consulte [docs/release-v0.1.8.md](docs/release-v0.1.8.md). As versões anteriores permanecem no histórico.
 
 ## Executar
 

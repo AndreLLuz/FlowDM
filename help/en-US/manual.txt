@@ -9,7 +9,7 @@ FlowDM — download manager — is an experimental, independent program written 
 - Experimental Magnet and Torrent tasks, sharing the same queues as HTTP downloads.
 - Optional extension integration for Brave, Chrome and Microsoft Edge; the unpacked extension is still loaded manually. Firefox and Opera are not supported in this edition.
 
-FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.7.
+FlowDM is not affiliated with Internet Download Manager. This experimental edition is available under the MIT License; it is not the stable 1.0 release. Some planned options are experimental or disabled. Installed version: 0.1.8.
 
 Use Help > Check for updates to visit the GitHub releases page and compare versions manually.
 
@@ -195,8 +195,8 @@ Yes. Set a maximum of 1, 2, 4, 8, 16 or 32 in advanced options or for an individ
 ## Is HTTP as safe as HTTPS?
 No. HTTP is unencrypted. Prefer HTTPS, whose TLS certificates are validated by Windows. Transport encryption does not replace scanning suspicious downloaded files.
 
-## Does Check for updates install software?
-No. It opens the GitHub releases page for a manual version check.
+## How does automatic updating work?
+When “Check for updates at startup” is enabled in Options, FlowDM checks for a newer version in the background. If one is available, you can open Release notes, update, or dismiss the notice. Installation starts only after you choose Update now; when it finishes, the program asks whether to restart. Help > Check for updates remains available for a manual check.
 
 ## Can I print the manual?
 Use Print in the help viewer to open the offline HTML manual in your browser, then press Ctrl+P.

@@ -11,7 +11,7 @@ FlowDM — gerenciador de downloads — é um programa experimental, desenvolvid
 
 Este é um projeto independente, não afiliado ao Internet Download Manager. A versão instalada é uma edição experimental sob licença MIT; ainda não é a versão estável 1.0. Alguns comandos podem continuar experimentais ou desabilitados.
 
-Versão instalada: 0.1.7. Use Ajuda > Verificar atualizações para consultar manualmente as versões disponíveis no GitHub.
+Versão instalada: 0.1.8. Se “Procurar atualizações ao iniciar” estiver ativado nas Opções, o FlowDM verifica em segundo plano se há uma versão mais nova. Ajuda > Verificar atualizações continua disponível para consultar as versões manualmente.
 
 @@1|-1|Primeiros passos
 ## Antes de começar
@@ -222,8 +222,8 @@ Sim. Em Opções avançadas defina o máximo padrão ou escolha um máximo para 
 ## HTTP é tão seguro quanto HTTPS?
 Não. HTTP não criptografa o tráfego; prefira HTTPS. O FlowDM usa a validação TLS normal do Windows nos downloads HTTPS, sem desabilitar certificados. Isso não substitui a verificação de arquivos suspeitos.
 
-## Existe atualização automática?
-Não nesta versão. O menu Verificar atualizações abre a página de versões do projeto para conferência manual; não instala nem modifica nada automaticamente.
+## Como funciona a atualização automática?
+Com “Procurar atualizações ao iniciar” ativado em Opções, o FlowDM consulta em segundo plano a versão mais recente. Se houver uma novidade, você pode abrir a página Novidades, atualizar ou dispensar o aviso. A instalação da atualização é iniciada somente quando você escolhe Atualizar agora; ao terminar, o programa pergunta se deseja reiniciar. Ajuda > Verificar atualizações continua abrindo a consulta manual.
 
 ## Como imprimir o manual?
 Clique no botão Imprimir na janela de ajuda: será aberta a versão HTML offline do manual no navegador padrão, onde você poderá pressionar Ctrl+P.

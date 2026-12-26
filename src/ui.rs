@@ -5315,7 +5315,7 @@ unsafe fn open_options() {
         checkbox(h, name, id, [44, 250 + index as i32 * 23, 420, 20]);
         enable(h, id, false);
     }
-    label(h, "", 5026, [44, 373, 430, 20]);
+    label(h, "", 5026, [44, 373, 420, 40]);
     button(h, ui_text("Adic. navegador..."), 5008, [348, 436, 140, 27]);
     label(
         h,
