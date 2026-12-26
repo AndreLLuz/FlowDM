@@ -11,6 +11,7 @@ pub struct BrowserExclusions {
     pub factory_address_patterns_applied: bool,
     pub factory_capture_types_applied: bool,
     pub factory_jxl_applied: bool,
+    pub factory_webp_applied: bool,
     pub excluded_hosts: Vec<String>,
     pub excluded_url_patterns: Vec<String>,
     pub excluded_extensions: Vec<String>,
@@ -29,6 +30,7 @@ impl Default for BrowserExclusions {
             factory_address_patterns_applied: false,
             factory_capture_types_applied: false,
             factory_jxl_applied: false,
+            factory_webp_applied: false,
             excluded_hosts: default_excluded_hosts(),
             excluded_url_patterns: Vec::new(),
             excluded_extensions: Vec::new(),
@@ -44,7 +46,7 @@ impl Default for BrowserExclusions {
 }
 
 pub fn default_file_extensions() -> Vec<String> {
-    "3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm wma wmv xls xlsx xz z zip"
+    "3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm webp wma wmv xls xlsx xz z zip"
         .split_whitespace().map(str::to_owned).collect()
 }
 
@@ -275,6 +277,7 @@ fn factory_rules() -> BrowserExclusions {
         factory_address_patterns_applied: true,
         factory_capture_types_applied: true,
         factory_jxl_applied: true,
+        factory_webp_applied: true,
         excluded_url_patterns: factory_address_patterns(),
         ..BrowserExclusions::default()
     }
@@ -282,14 +285,14 @@ fn factory_rules() -> BrowserExclusions {
 
 fn read_or_seed_at(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
     let (rules, exists) = read_validated_from(path)?;
-    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied {
+    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied && rules.factory_webp_applied {
         return Ok((rules, true));
     }
 
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
     let _lock = RuleWriteLock::acquire(path)?;
     let (mut rules, exists) = read_validated_from(path)?;
-    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied {
+    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied && rules.factory_webp_applied {
         return Ok((rules, true));
     }
 
@@ -310,6 +313,10 @@ fn read_or_seed_at(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
         if !rules.factory_jxl_applied {
             rules.file_extensions = merge_factory_list(vec!["jxl".to_owned()], rules.file_extensions);
             rules.factory_jxl_applied = true;
+        }
+        if !rules.factory_webp_applied {
+            rules.file_extensions = merge_factory_list(vec!["webp".to_owned()], rules.file_extensions);
+            rules.factory_webp_applied = true;
         }
         rules.file_extensions.sort();
         rules.file_extensions.dedup();
@@ -381,6 +388,7 @@ fn write_if_unchanged_at(
     edited.factory_address_patterns_applied = current.factory_address_patterns_applied;
     edited.factory_capture_types_applied = current.factory_capture_types_applied;
     edited.factory_jxl_applied = current.factory_jxl_applied;
+    edited.factory_webp_applied = current.factory_webp_applied;
     write_unlocked(path, &edited)
 }
 
@@ -609,14 +617,46 @@ mod tests {
     use std::time::SystemTime;
 
     #[test]
-    fn default_capture_types_are_alphabetical_and_include_jxl() {
-        let expected = "3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm wma wmv xls xlsx xz z zip"
+    fn default_capture_types_are_alphabetical_and_include_webp() {
+        let expected = "3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm webp wma wmv xls xlsx xz z zip"
             .split_whitespace().map(str::to_owned).collect::<Vec<_>>();
         assert_eq!(default_file_extensions(), expected);
         let mut sorted = default_file_extensions();
         sorted.sort();
         assert_eq!(default_file_extensions(), sorted);
         assert!(default_file_extensions().contains(&"jxl".to_owned()));
+        assert!(default_file_extensions().contains(&"webp".to_owned()));
+    }
+
+    #[test]
+    fn webp_is_migrated_once_without_dropping_user_extensions() {
+        let dir = std::env::temp_dir().join(format!("flowdm-webp-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("browser-exclusions.json");
+        let legacy = BrowserExclusions {
+            factory_address_patterns_applied: true,
+            factory_capture_types_applied: true,
+            factory_jxl_applied: true,
+            factory_webp_applied: false,
+            file_extensions: vec!["zip".into(), "custom".into()],
+            ..BrowserExclusions::default()
+        };
+        write_at(&path, &legacy).unwrap();
+
+        let (migrated, _) = read_or_seed_at(&path).unwrap();
+        assert!(migrated.factory_webp_applied);
+        assert!(migrated.file_extensions.contains(&"webp".to_owned()));
+        assert!(migrated.file_extensions.contains(&"custom".to_owned()));
+
+        let mut edited = migrated.clone();
+        edited.file_extensions.retain(|ext| ext != "webp");
+        edited.file_extensions.push("manual".into());
+        write_if_unchanged_at(&path, &migrated, &edited).unwrap();
+        let (reopened, _) = read_or_seed_at(&path).unwrap();
+        assert!(!reopened.file_extensions.contains(&"webp".to_owned()));
+        assert!(reopened.file_extensions.contains(&"manual".to_owned()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -629,6 +669,7 @@ mod tests {
             factory_address_patterns_applied: true,
             factory_capture_types_applied: true,
             factory_jxl_applied: false,
+            factory_webp_applied: true,
             file_extensions: vec!["zip".into(), "docx".into(), "custom".into()],
             ..BrowserExclusions::default()
         };

@@ -4,7 +4,7 @@ const FluxCapture=(()=>{
  const defaults={enabled:true,excludedHosts:"",observeDownloads:true,observeMedia:true,autoCapture:true};
  const mediaTypes=new Set(["video/mp4","video/webm","video/ogg","audio/mpeg","audio/mp4","audio/ogg","audio/wav","audio/webm"]);
  const mediaExtensions=new Set(["mp4","m4v","webm","ogv","ogg","mp3","m4a","aac","wav","flac","opus"]);
- const downloadsExtensions=new Set("3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm wma wmv xls xlsx xz z zip".split(" "));
+ const downloadsExtensions=new Set("3gp 7z aac ace aif apk arj asf avi bin bz2 doc docx epub exe flac gz gzip img iso jpeg jpg jxl lzh m4a m4v mkv mov mp3 mp4 mpa mpe mpeg mpg msi msu ogg ogv pdf plj png pps ppt pptx qt r0* r1* ra rar rm rmvb sea sit sitx tar tif tiff wav webm webp wma wmv xls xlsx xz z zip".split(" "));
  const mimeDownload=new Set(["application/pdf","application/zip","application/x-zip-compressed","application/x-rar-compressed","application/vnd.rar","application/x-7z-compressed","application/octet-stream","application/x-msdownload","application/vnd.microsoft.portable-executable"]);
  const playlists=new Set(["m3u8","m3u","mpd","ism","isml"]);
  function hostname(input){

@@ -10,7 +10,7 @@
 | 04 | Teto agregado de peers, além do limite por torrent (achado médio) | 🟢 Concluído |
 | 05 | Ocultar passkeys de trackers privados na aba Trackers (achado médio) | 🟢 Concluído |
 | 06 | Estado por tracker na interface, se a API oferecer; senão manter indisponível (achado baixo) | 🟢 Concluído |
-| 07 | WEBP na lista padrão de tipos de arquivos capturados | 🔴 Pendente |
+| 07 | WEBP na lista padrão de tipos de arquivos capturados | 🟢 Concluído |
 | 08 | Atualização automática estilo TraceDraw: verificar no GitHub ao abrir; mostrar Novidades, Atualizar agora e Dispensar; baixar e instalar; perguntar se deseja reiniciar ou cancelar; o instalador pergunta e Opções oferece “Procurar atualizações ao iniciar” | 🔴 Pendente |
 | 09 | Publicar a extensão nas lojas (Chrome Web Store/Edge) e instalador automático da extensão | 🔴 Pendente |
 | 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🔴 Pendente |
@@ -31,6 +31,8 @@
 **Item 05 concluído:** passkeys e outros parâmetros sensíveis de tracker são mascarados apenas na aba Trackers. Teste focado da máscara e suíte completa: 411 aprovados, 0 falhas. Teste manual aprovado sem código sensível visível.
 
 **Item 06 concluído:** a API do librqbit não expõe estado individual por tracker; a coluna mostra “Indisponível” nos 39 idiomas sem inferir status. Teste focado e suíte completa: 411 aprovados, 0 falhas, 0 ignorados. Teste manual aprovado com dois trackers.
+
+**Item 07 concluído:** WEBP incluído nos defaults do programa e da extensão; migração única preserva tipos personalizados já salvos. Testes focados e suíte completa: 413 aprovados, 0 falhas, 0 ignorados. Teste manual aprovado no Brave.
 
 ## Fora da 0.1.8
 
