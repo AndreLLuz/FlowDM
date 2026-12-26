@@ -403,6 +403,42 @@ fn torrent_speed_row(sample: &(std::time::Duration, u64, u64)) -> Vec<String> {
     let (elapsed, down, up) = *sample;
     vec![format!("{:02}:{:02}:{:02}.{:01}", elapsed.as_secs() / 3600, elapsed.as_secs() % 3600 / 60, elapsed.as_secs() % 60, elapsed.subsec_millis() / 100), torrent_rate(down), torrent_rate(up)]
 }
+fn mask_tracker_address(address: &str) -> String {
+    let Ok(mut url) = url::Url::parse(address) else {
+        return address.to_owned();
+    };
+    let sensitive = ["passkey", "key", "auth", "token", "secret", "credential"];
+    let mut changed = false;
+    let pairs = url.query_pairs().map(|(key, value)| {
+        if sensitive.iter().any(|name| key.eq_ignore_ascii_case(name)) {
+            changed = true;
+            (key.into_owned(), "•••".to_owned())
+        } else {
+            (key.into_owned(), value.into_owned())
+        }
+    }).collect::<Vec<_>>();
+    if changed {
+        url.set_query(None);
+        url.query_pairs_mut().extend_pairs(pairs);
+    }
+    url.to_string()
+}
+
+#[cfg(test)]
+#[test]
+fn tracker_display_masks_sensitive_query_values_only() {
+    assert_eq!(
+        mask_tracker_address("https://tracker.example/announce?passkey=secret&foo=bar&token=hidden"),
+        "https://tracker.example/announce?passkey=%E2%80%A2%E2%80%A2%E2%80%A2&foo=bar&token=%E2%80%A2%E2%80%A2%E2%80%A2"
+    );
+    assert_eq!(mask_tracker_address("https://tracker.example/announce?PASSKEY=secret"),
+        "https://tracker.example/announce?PASSKEY=%E2%80%A2%E2%80%A2%E2%80%A2");
+    assert_eq!(mask_tracker_address("https://tracker.example/announce?foo=bar"),
+        "https://tracker.example/announce?foo=bar");
+    assert_eq!(mask_tracker_address("tracker url malformed?passkey=secret"),
+        "tracker url malformed?passkey=secret");
+}
+
 unsafe fn torrent_render_history(h: Hwnd, id: u64, history: &TorrentSpeedHistory) {
     let list = item(h, 726);
     let count = SendMessageW(list, 0x1004, 0, 0).max(0) as usize;
@@ -600,7 +636,7 @@ unsafe fn torrent_render_view() {
     }
     match tab {
         1 => {
-            let rows = job.trackers.iter().map(|address| vec![address.clone(), String::new()]).collect::<Vec<_>>();
+            let rows = job.trackers.iter().map(|address| vec![mask_tracker_address(address), String::new()]).collect::<Vec<_>>();
             torrent_detail_rows(item(h, 724), &rows);
         }
         2 => {
