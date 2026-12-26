@@ -16,7 +16,7 @@
 | 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🟢 Concluído |
 | 11 | Seleção múltipla arrastando caixa na lista principal, inspirada no IDM, para selecionar vários itens de uma vez e excluir, pausar ou continuar em lote | 🟢 Concluído |
 | 12 | Ao concluir, mostrar “Completo” em vez de 100,00%, como no IDM | 🟢 Concluído |
-| 13 | Melhorar a visibilidade do nome do arquivo apagado na aba Conteúdo da janela Torrent nos temas claro e escuro | 🔴 Pendente |
+| 13 | Melhorar a visibilidade do nome do arquivo apagado na aba Conteúdo da janela Torrent nos temas claro e escuro | 🟢 Concluído |
 | 14 | Regressão completa | 🔴 Pendente |
 | 15 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
 

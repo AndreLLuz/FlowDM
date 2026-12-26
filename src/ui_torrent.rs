@@ -313,7 +313,7 @@ unsafe fn open_torrent() {
         "LISTBOX",
         "",
         707,
-        TABSTOP | 0x00800000 | 0x00200000 | 0x0801,
+        TABSTOP | 0x00800000 | 0x00200000 | 0x0801 | 0x0010 | 0x0040, // LBS_OWNERDRAWFIXED | LBS_HASSTRINGS
         [35, 436, 1060, 142],
     );
     label(
@@ -461,6 +461,75 @@ unsafe fn torrent_render_history(h: Hwnd, id: u64, history: &TorrentSpeedHistory
     let rows = history.samples.iter().rev().map(torrent_speed_row).collect::<Vec<_>>();
     torrent_detail_rows(list, &rows);
     (*APP).torrent_history_view = Some((id, history.revision));
+}
+
+/// The entire file row (name and size) uses the same contrasting colors,
+/// including selected rows in a disabled list while a transfer is running.
+fn torrent_content_colors(dark: bool, selected: bool) -> (u32, u32) {
+    if selected {
+        (0x00904e12, 0x00ffffff)
+    } else if dark {
+        (0x00303030, 0x00f0f0f0)
+    } else {
+        (0x00ffffff, 0x00161616)
+    }
+}
+
+unsafe fn torrent_content_item_height(h: Hwnd) -> u32 {
+    let dc = GetDC(h);
+    let old_font = SelectObject(dc, font(h));
+    let mut rect = Rect::default();
+    DrawTextW(dc, wide("Ag").as_ptr(), -1, &mut rect, 0x400 | 0x20);
+    SelectObject(dc, old_font);
+    ReleaseDC(h, dc);
+    (rect.bottom - rect.top + sc(h, 4)).max(sc(h, 20)) as u32
+}
+
+unsafe fn draw_torrent_content_item(h: Hwnd, d: &DrawItem) {
+    let (background, foreground) = torrent_content_colors((*APP).dark, d.state & 1 != 0);
+    fill(d.dc, d.rect, background);
+    if d.item_id == u32::MAX {
+        return;
+    }
+    let len = SendMessageW(d.hwnd, 0x18a, d.item_id as usize, 0);
+    if len < 0 {
+        return;
+    }
+    let mut chars = vec![0u16; len as usize + 1];
+    if SendMessageW(d.hwnd, 0x189, d.item_id as usize, chars.as_mut_ptr() as isize) < 0 {
+        return;
+    }
+    let text = String::from_utf16_lossy(&chars[..len as usize]);
+    let mut text_rect = d.rect;
+    text_rect.left += sc(h, 4);
+    text_rect.right -= sc(h, 4);
+    draw_text(d.dc, h, &text, text_rect, foreground, 0x20 | 0x4 | 0x8000);
+    if d.state & 0x10 != 0 && d.state & 0x200 == 0 {
+        frame(d.dc, d.rect, foreground);
+    }
+}
+
+#[cfg(test)]
+mod torrent_content_color_tests {
+    use super::*;
+
+    #[test]
+    fn all_content_row_states_have_readable_contrast() {
+        fn luminance(color: u32) -> f64 {
+            let channel = |shift: u32| {
+                let s = ((color >> shift) & 0xff) as f64 / 255.0;
+                if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(16)
+        }
+        for dark in [false, true] {
+            for selected in [false, true] {
+                let (background, foreground) = torrent_content_colors(dark, selected);
+                let (a, b) = (luminance(background), luminance(foreground));
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+            }
+        }
+    }
 }
 
 unsafe fn torrent_save_selection_draft() {

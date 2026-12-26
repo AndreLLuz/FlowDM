@@ -708,6 +708,9 @@ unsafe fn make_font(h: Hwnd) {
     for c in controls {
         if c.parent == h {
             SendMessageW(c.h, 0x30, f as usize, 1);
+            if h == (*APP).torrent_window && c.h == item(h, 707) {
+                SendMessageW(c.h, 0x1a0, 0, torrent_content_item_height(h) as isize);
+            }
         }
     }
     if let Some(f) = previous {
@@ -7804,6 +7807,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         0x2c => {
             let d = &mut *(l as *mut MeasureItem);
+            if h == (*APP).torrent_window && d.kind == 2 && d.id == 707 {
+                d.height = torrent_content_item_height(h);
+                return 1;
+            }
             if d.kind == 1 && d.data != 0 {
                 let info = &*(d.data as *const MenuLabel);
                 // Measure the selected font instead of assuming Latin glyph widths.
@@ -7829,6 +7836,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             let d = &*(l as *const DrawItem);
             if d.ctl_type == 1 {
                 menu_draw(d);
+            } else if h == (*APP).torrent_window && d.ctl_type == 2 && d.ctl_id == 707 {
+                draw_torrent_content_item(h, d);
             } else if h == (*APP).scheduler && d.ctl_id == 601 {
                 draw_queue_item(d);
             } else {
