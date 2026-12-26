@@ -1,3 +1,6 @@
+; ID da Chrome Web Store: preencher apos a publicacao. Vazio desativa o registro.
+#define FlowExtensionId ""
+#define FlowExtensionUpdateUrl "https://clients2.google.com/service/update2/crx"
 ; Instalador 0.1.8: Brave/Chrome compartilham o registro; Edge e separado.
 #define AppVersion "0.1.8"
 [Setup]
@@ -32,8 +35,12 @@ english.UpdateGroup=Updates:
 [Tasks]
 Name: "checkupdates"; Description: "{cm:UpdatePreference}"; GroupDescription: "{cm:UpdateGroup}"
 Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
-Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
-Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração com o navegador (extensão manual)"; Flags: unchecked
+Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Integrar aos navegadores (a extensão aparece para ativar)"; Flags: unchecked
+Name: "Edge"; Description: "Edge"; GroupDescription: "Integrar aos navegadores (a extensão aparece para ativar)"; Flags: unchecked
+[Registry]
+Root: HKCU; Subkey: "Software\Google\Chrome\Extensions\cjiphijefhdnifffnohppmlphmahecff"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Tasks: BraveChrome; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\Extensions\cjiphijefhdnifffnohppmlphmahecff"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Tasks: BraveChrome; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\cjiphijefhdnifffnohppmlphmahecff"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Tasks: Edge; Flags: uninsdeletekey
 [Files]
 Source: "..\target\flowdm-v018\package\vc_redist.x64.exe"; Flags: dontcopy
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -110,3 +117,10 @@ end;
 [Run]
 Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "{code:BrowserArgs}"; Check: ShouldPrepareBrowser; Flags: nowait skipifsilent
 Filename: "{app}\fluxodm.exe"; Description: "Iniciar FlowDM"; Flags: postinstall nowait skipifsilent
+#if FlowExtensionId != ""
+[Registry]
+; Brave atualmente compartilha a chave do Chrome; a chave propria e preventiva.
+Root: HKCU; Subkey: "Software\Google\Chrome\Extensions\{#FlowExtensionId}"; ValueType: string; ValueName: "update_url"; ValueData: "{#FlowExtensionUpdateUrl}"; Flags: uninsdeletekey; Tasks: BraveChrome
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave\Extensions\{#FlowExtensionId}"; ValueType: string; ValueName: "update_url"; ValueData: "{#FlowExtensionUpdateUrl}"; Flags: uninsdeletekey; Tasks: BraveChrome
+Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\{#FlowExtensionId}"; ValueType: string; ValueName: "update_url"; ValueData: "{#FlowExtensionUpdateUrl}"; Flags: uninsdeletekey; Tasks: Edge
+#endif
