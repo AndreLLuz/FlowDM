@@ -7,7 +7,7 @@ use librqbit::{
 use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{mpsc, Arc, Mutex, Weak},
     thread,
     time::Duration,
 };
@@ -229,7 +229,27 @@ pub enum Command {
         up: u32,
     },
 }
+#[derive(Default)]
+struct WorkerLimits {
+    session: Weak<Session>,
+    wanted: Option<(u32, u32)>,
+}
+impl WorkerLimits {
+    fn set(&mut self, down: u32, up: u32) {
+        self.wanted = Some((down, up));
+        if let Some(session) = self.session.upgrade() {
+            apply_session_limits(&session, down, up);
+        }
+    }
+    fn attach(&mut self, session: &Arc<Session>) {
+        self.session = Arc::downgrade(session);
+        if let Some((down, up)) = self.wanted {
+            apply_session_limits(session, down, up);
+        }
+    }
+}
 pub struct Worker {
+    limits: Arc<Mutex<WorkerLimits>>,
     pub events: mpsc::Receiver<Event>,
     commands: channel::UnboundedSender<Command>,
     cancel: watch::Sender<bool>,
@@ -253,13 +273,15 @@ impl Worker {
         let (tx, events) = mpsc::channel();
         let (commands, rx) = channel::unbounded_channel();
         let (cancel, stop) = watch::channel(false);
+        let limits = Arc::new(Mutex::new(WorkerLimits::default()));
+        let worker_limits = limits.clone();
         let join = thread::spawn(move || {
             let result = (|| -> Result<()> {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, &METADATA_SEARCHES))
+                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, &METADATA_SEARCHES, &worker_limits))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -267,6 +289,7 @@ impl Worker {
             let _ = tx.send(Event::Stopped);
         });
         Ok(Self {
+            limits,
             events,
             commands,
             cancel,
@@ -274,7 +297,16 @@ impl Worker {
         })
     }
     pub fn send(&self, c: Command) {
-        let _ = self.commands.send(c);
+        match &c {
+            Command::Start { down, up, .. } | Command::Limits { down, up } => {
+                self.limits.lock().unwrap().set(*down, *up);
+            }
+            _ => {}
+        }
+        // Limit changes are synchronous, including while add_torrent is awaiting initialization.
+        if !matches!(c, Command::Limits { .. }) {
+            let _ = self.commands.send(c);
+        }
     }
     pub fn stop(&self) {
         let _ = self.cancel.send(true);
@@ -539,6 +571,7 @@ async fn run(
     tx: &mpsc::Sender<Event>,
     resume: bool,
     metadata_searches: &Semaphore,
+    limits: &Mutex<WorkerLimits>,
 ) -> Result<()> {
     let mut metadata_slot = Some(tokio::select! {
         biased;
@@ -657,9 +690,9 @@ async fn run(
         // On error/cancellation it remains held until session cleanup below.
         drop(metadata_slot.take());
         let _ = tx.send(Event::Prepared(entries));
-        let (files, down, up) = loop {
+        let files = loop {
             match commands.recv().await.context("Comando interrompido.")? {
-                Command::Start { files, down, up } => break (files, down, up),
+                Command::Start { files, .. } => break files,
                 _ => continue,
             }
         };
@@ -676,7 +709,7 @@ async fn run(
         let _ = tx.send(Event::Status(
             "Verificando peças e conectando aos peers…".into(),
         ));
-        apply_session_limits(&session, down, up);
+        limits.lock().unwrap().attach(&session);
         let h = session
             .add_torrent(
                 AddTorrent::from_bytes(preview.torrent_bytes),
@@ -717,9 +750,7 @@ async fn run(
                             }
                         }
                         Command::Resume=> {if !completed {session.unpause(&h).await?;}}
-                        Command::Limits {down,up}=>{
-                            apply_session_limits(&session, down, up);
-                        }
+                        Command::Limits {..}=>{}
                         Command::Start {..}=>{}
                     }
                 }
@@ -815,6 +846,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn session_caps_rebalance_before_start_resume_and_after_pause() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2).enable_all().build().unwrap();
+        rt.block_on(async {
+            let root = scratch("global-start-caps");
+            let make_session = |path| Session::new_with_opts(path, SessionOptions {
+                dht: None, listen: None, disable_local_service_discovery: true,
+                ..Default::default()
+            });
+            let first = make_session(root.join("first")).await.unwrap();
+            let second = make_session(root.join("second")).await.unwrap();
+            let mut a = WorkerLimits::default();
+            let mut b = WorkerLimits::default();
+            let global = Some(1024 * 1024);
+            let cap = |session: &Session| session.ratelimits.get_download_bps().unwrap().get();
+            a.set(effective_down_bps(0, global, 1), 0);
+            a.attach(&first);
+            assert_eq!(cap(&first), 1024 * 1024);
+            // Shrink the existing session before attaching the new one.
+            a.set(effective_down_bps(0, global, 2), 0);
+            b.set(effective_down_bps(0, global, 2), 0);
+            b.attach(&second);
+            assert_eq!(cap(&first) + cap(&second), 1024 * 1024);
+            // Only after pause confirmation may the remaining session grow.
+            a.set(effective_down_bps(0, global, 1), 0);
+            assert_eq!(cap(&first), 1024 * 1024);
+            // Resume must shrink the existing session and set the resumed cap first.
+            a.set(effective_down_bps(0, global, 2), 0);
+            b.set(effective_down_bps(128 * 1024, global, 2), 0);
+            assert_eq!(cap(&first) + cap(&second), 640 * 1024);
+            first.stop().await;
+            second.stop().await;
+        });
+    }
+
+    #[test]
     fn metadata_search_limit_waits_releases_and_cancels() {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2).enable_all().build().unwrap();
@@ -831,8 +898,9 @@ mod tests {
             let (_commands, rx) = channel::unbounded_channel();
             let (cancel, stop) = watch::channel(false);
             let (tx, events) = mpsc::channel();
+            let limits = Mutex::new(WorkerLimits::default());
             let work = run(source.clone(), root.join("dest"), DEFAULT_PEER_LIMIT,
-                rx, stop, &tx, false, &gate);
+                rx, stop, &tx, false, &gate, &limits);
             tokio::pin!(work);
             // Poll once with both slots occupied: no session or metadata search may start.
             std::future::poll_fn(|cx| {
@@ -849,8 +917,9 @@ mod tests {
             let (_commands, rx) = channel::unbounded_channel();
             let (cancel, stop) = watch::channel(false);
             let (tx, events) = mpsc::channel();
+            let limits = Mutex::new(WorkerLimits::default());
             let work = run(source, root.join("dest"), DEFAULT_PEER_LIMIT,
-                rx, stop, &tx, false, &gate);
+                rx, stop, &tx, false, &gate, &limits);
             tokio::pin!(work);
             std::future::poll_fn(|cx| {
                 use std::future::Future;

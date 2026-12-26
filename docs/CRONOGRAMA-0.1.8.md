@@ -6,7 +6,7 @@
 | -- | --- | --- |
 | 01 | Metadados de torrent respeitam a fila: limitar buscas simultâneas de metadados (achado alto da revisão) | 🟢 Concluído |
 | 02 | Abertura fria pela extensão: coordenar cold start sem processos redundantes e nunca encerrar a janela por timeout de 12s (achado alto) | 🟢 Concluído |
-| 03 | Limite global de velocidade aplicado já no início do torrent, sem atraso de ~1s (achado médio) | 🔴 Pendente |
+| 03 | Limite global de velocidade aplicado já no início do torrent, sem atraso de ~1s (achado médio) | 🟢 Concluído |
 | 04 | Teto agregado de peers, além do limite por torrent (achado médio) | 🔴 Pendente |
 | 05 | Ocultar passkeys de trackers privados na aba Trackers (achado médio) | 🔴 Pendente |
 | 06 | Estado por tracker na interface, se a API oferecer; senão manter indisponível (achado baixo) | 🔴 Pendente |
@@ -15,8 +15,10 @@
 | 09 | Publicar a extensão nas lojas (Chrome Web Store/Edge) e instalador automático da extensão | 🔴 Pendente |
 | 10 | Tela de integração do instalador estilo IDM (investigar antes como o IDM faz, possivelmente na VM) | 🔴 Pendente |
 | 11 | Seleção múltipla arrastando caixa na lista principal, inspirada no IDM, para selecionar vários itens de uma vez e excluir, pausar ou continuar em lote | 🔴 Pendente |
-| 12 | Regressão completa | 🔴 Pendente |
-| 13 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
+| 12 | Ao concluir, mostrar “Completo” em vez de 100,00%, como no IDM | 🔴 Pendente |
+| 13 | Melhorar a visibilidade do nome do arquivo apagado na aba Conteúdo da janela Torrent nos temas claro e escuro | 🔴 Pendente |
+| 14 | Regressão completa | 🔴 Pendente |
+| 15 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
 
 **Item 01 concluído:** limite de duas buscas simultâneas de metadados, independente do limite de transferências. Testes focados: 35 aprovados. Suíte completa: 405 aprovados, 0 falhas, 0 ignorados. Build release e teste manual aprovados: três magnets adicionados, o primeiro obteve os metadados e somente os dois restantes continuaram buscando simultaneamente.
 

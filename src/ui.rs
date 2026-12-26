@@ -7917,9 +7917,6 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 if (*APP).shine % 20 == 0 {
                     queue_tick();
-                    // Re-apply speed limits about once a second so torrent
-                    // starts/pauses/finishes rebalance the global share.
-                    sync_all_real_limits();
                     download_tray_refresh();
                 }
                 if (*APP).shine % 20 == 0 && (*APP).persistence_dirty && !(*APP).closing {
@@ -9416,7 +9413,7 @@ unsafe fn global_rate() -> Option<u64> {
 }
 /// Transfers sharing the global speed limiter: HTTP and torrents alike.
 unsafe fn active_transfer_count() -> u64 {
-    (*APP).downloads.iter().filter(|d| d.real && d.status == Status::Running).count() as u64
+    (*APP).downloads.iter().filter(|d| d.real && matches!(d.status, Status::Running | Status::Stopping)).count() as u64
 }
 unsafe fn sync_real_limit(idx: usize) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
@@ -9427,7 +9424,7 @@ unsafe fn sync_real_limit(idx: usize) {
     }
 }
 unsafe fn sync_all_real_limits_for_count(count: u64) {
-    for d in (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && d.status == Status::Running) {
+    for d in (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)) {
         if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|job| job.worker.as_ref()) {
             let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), count);
             worker.control.set_rate_limit_ratio(n, denominator);
@@ -9436,7 +9433,7 @@ unsafe fn sync_all_real_limits_for_count(count: u64) {
     // Torrents share the same global download cap: each running torrent
     // gets the lower of its own limit and its equal share of the global
     // limiter. Upload keeps only the per-task limit.
-    for d in (*APP).downloads.iter().filter(|d| d.real && torrent_source(&d.url) && d.status == Status::Running) {
+    for d in (*APP).downloads.iter().filter(|d| d.real && torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)) {
         if let Some(job) = (*APP).torrent_jobs.get(&d.id) {
             if let Some(worker) = &job.worker {
                 let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);

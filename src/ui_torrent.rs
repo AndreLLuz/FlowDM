@@ -97,10 +97,17 @@ unsafe fn torrent_slot_available(id: u64) -> bool {
 unsafe fn torrent_begin_transfer(id: u64) {
     (*APP).waiting_for_slot.remove(&id);
     let Some(idx) = torrent_index(id) else { return };
-    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else { return };
+    let Some(job) = (*APP).torrent_jobs.get(&id) else { return };
     if job.selected_files.is_empty() || job.pending_start {
         return;
     }
+    let ready = job.worker.is_some() && !job.files.is_empty();
+    if ready {
+        let already_running = (&(*APP).downloads)[idx].status == Status::Running;
+        let count = active_transfer_count() + u64::from(!already_running);
+        sync_all_real_limits_for_count(count);
+    }
+    let job = (*APP).torrent_jobs.get_mut(&id).unwrap();
     if let Some(worker) = &job.worker {
         if job.files.is_empty() {
             // Metadata still preparing; Prepared will send Start.
@@ -111,6 +118,9 @@ unsafe fn torrent_begin_transfer(id: u64) {
             d.error.clear();
         } else if job.started {
             job.live = None;
+            let count = active_transfer_count() + u64::from((&(*APP).downloads)[idx].status != Status::Running);
+            let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);
+            worker.send(crate::torrent::Command::Limits { down, up: job.up });
             worker.send(crate::torrent::Command::Resume);
             let d = &mut (&mut (*APP).downloads)[idx];
             d.status = Status::Running;
@@ -118,9 +128,11 @@ unsafe fn torrent_begin_transfer(id: u64) {
             d.error.clear();
             record_transfer_start(d);
         } else {
+            let count = active_transfer_count() + u64::from((&(*APP).downloads)[idx].status != Status::Running);
+            let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);
             worker.send(crate::torrent::Command::Start {
                 files: job.selected_files.clone(),
-                down: job.down,
+                down,
                 up: job.up,
             });
             job.started = true;
@@ -1123,7 +1135,9 @@ unsafe fn poll_torrent() {
     use crate::torrent::Event;
     let ids: Vec<u64> = (*APP).torrent_jobs.keys().copied().collect();
     let mut remove = Vec::new();
+    let mut ready_to_start = Vec::new();
     let mut refresh = false;
+    let previous_count = active_transfer_count();
     for id in ids {
         let Some(idx) = torrent_index(id) else {
             continue;
@@ -1180,15 +1194,7 @@ unsafe fn poll_torrent() {
                             if job.selected_files.iter().all(|i| *i < job.files.len())
                                 && !job.selected_files.is_empty()
                             {
-                                worker.send(crate::torrent::Command::Start {
-                                    files: job.selected_files.clone(),
-                                    down: job.down,
-                                    up: job.up,
-                                });
-                                job.started = true;
-                                d.status = Status::Running;
-                                d.pause_reason = PauseReason::Shutdown;
-                                record_transfer_start(d);
+                                ready_to_start.push(id);
                             } else {
                                 d.status = Status::Error;
                                 d.pause_reason = PauseReason::Manual;
@@ -1307,6 +1313,14 @@ unsafe fn poll_torrent() {
     }
     for id in remove {
         torrent_remove_id(id)
+    }
+    if active_transfer_count() != previous_count {
+        sync_all_real_limits();
+    }
+    for id in ready_to_start {
+        if torrent_index(id).is_some_and(|i| (&(*APP).downloads)[i].status == Status::Queued) {
+            torrent_begin_transfer(id);
+        }
     }
     if refresh {
         update_list();
