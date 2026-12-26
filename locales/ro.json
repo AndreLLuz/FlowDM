@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Limite nevalide. Utilizați valori de la 0 la 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Folder folosit deja de un alt torrent.",
   "Pasta de destino inválida.": "Folder de destinație nevalid.",
+  "Aguardando vaga para buscar metadados": "Se așteaptă un loc liber pentru căutarea metadatelor",
   "Torrent: preparando metadados": "Torrent: pregătirea metadatelor",
   "Selecione ao menos um arquivo.": "Selectați cel puțin un fișier.",
   "Iniciando transferencia e verificando pecas...": "Se începe transferul și se verifică piesele...",

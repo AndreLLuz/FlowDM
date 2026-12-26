@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Kehtetud piirangud. Kasutage väärtusi vahemikus 0 kuni 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Kausta kasutab juba teine ​​torrent.",
   "Pasta de destino inválida.": "Sihtkaust on vigane.",
+  "Aguardando vaga para buscar metadados": "Metaandmete otsimiseks vaba koha ootamine",
   "Torrent: preparando metadados": "Torrent: metaandmete ettevalmistamine",
   "Selecione ao menos um arquivo.": "Valige vähemalt üks fail.",
   "Iniciando transferencia e verificando pecas...": "Ülekande alustamine ja osade kontrollimine...",

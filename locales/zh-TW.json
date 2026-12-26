@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "限制無效。使用 0 到 4194303 KiB/s 之間的值。",
   "Pasta ja usada por outro torrent.": "文件夹已被另一个 torrent 使用。",
   "Pasta de destino inválida.": "目的資料夾無效。",
+  "Aguardando vaga para buscar metadados": "正在等待中繼資料搜尋名額",
   "Torrent: preparando metadados": "Torrent：準備元數據",
   "Selecione ao menos um arquivo.": "至少選擇一個檔案。",
   "Iniciando transferencia e verificando pecas...": "開始傳輸並檢查零件...",

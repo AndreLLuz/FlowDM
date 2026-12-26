@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Geçersiz sınırlar. 0 ile 4194303 KiB/s arasındaki değerleri kullanın.",
   "Pasta ja usada por outro torrent.": "Klasör zaten başka bir torrent tarafından kullanılıyor.",
   "Pasta de destino inválida.": "Hedef klasör geçersiz.",
+  "Aguardando vaga para buscar metadados": "Meta veri araması için boş yer bekleniyor",
   "Torrent: preparando metadados": "Torrent: meta veriler hazırlanıyor",
   "Selecione ao menos um arquivo.": "En az bir dosya seçin.",
   "Iniciando transferencia e verificando pecas...": "Aktarım başlatılıyor ve parçalar kontrol ediliyor...",

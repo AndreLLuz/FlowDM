@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "محدودیت های نامعتبر از مقادیر 0 تا 4194303 KiB/s استفاده کنید.",
   "Pasta ja usada por outro torrent.": "پوشه قبلاً توسط تورنت دیگری استفاده شده است.",
   "Pasta de destino inválida.": "پوشه مقصد نامعتبر است.",
+  "Aguardando vaga para buscar metadados": "در انتظار نوبت برای جستجوی فراداده",
   "Torrent: preparando metadados": "تورنت: آماده سازی ابرداده",
   "Selecione ao menos um arquivo.": "حداقل یک فایل را انتخاب کنید.",
   "Iniciando transferencia e verificando pecas...": "شروع انتقال و بررسی قطعات ...",

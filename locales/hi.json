@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "अमान्य सीमाएँ. 0 से 4194303 KiB/s तक मानों का उपयोग करें।",
   "Pasta ja usada por outro torrent.": "फ़ोल्डर पहले से ही किसी अन्य टोरेंट द्वारा उपयोग किया जा रहा है।",
   "Pasta de destino inválida.": "गंतव्य फ़ोल्डर अमान्य है।",
+  "Aguardando vaga para buscar metadados": "मेटाडेटा खोजने के लिए खाली स्थान की प्रतीक्षा",
   "Torrent: preparando metadados": "टोरेंट: मेटाडेटा तैयार कर रहा है",
   "Selecione ao menos um arquivo.": "कम से कम एक फ़ाइल चुनें.",
   "Iniciando transferencia e verificando pecas...": "स्थानांतरण प्रारंभ करना और भागों की जाँच करना...",

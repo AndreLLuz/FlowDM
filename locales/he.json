@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "מגבלות לא חוקיות. השתמש בערכים מ-0 עד 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "התיקיה כבר בשימוש על ידי טורנט אחר.",
   "Pasta de destino inválida.": "תיקיית היעד אינה חוקית.",
+  "Aguardando vaga para buscar metadados": "ממתין למקום פנוי לחיפוש מטא־נתונים",
   "Torrent: preparando metadados": "טורנט: הכנת מטא נתונים",
   "Selecione ao menos um arquivo.": "בחר קובץ אחד לפחות.",
   "Iniciando transferencia e verificando pecas...": "מתחיל העברה ובדיקת חלקים...",

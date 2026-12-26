@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Неверные лимиты. Используйте значения от 0 до 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Папка уже используется другим торрентом.",
   "Pasta de destino inválida.": "Недопустимая папка назначения.",
+  "Aguardando vaga para buscar metadados": "Ожидание свободного места для поиска метаданных",
   "Torrent: preparando metadados": "Торрент: подготовка метаданных",
   "Selecione ao menos um arquivo.": "Выберите хотя бы один файл.",
   "Iniciando transferencia e verificando pecas...": "Начинаем перенос и проверку деталей...",

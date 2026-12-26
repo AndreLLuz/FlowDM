@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Neplatné limity. Použijte hodnoty od 0 do 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Složka již používá jiný torrent.",
   "Pasta de destino inválida.": "Neplatná cílová složka.",
+  "Aguardando vaga para buscar metadados": "Čekání na volné místo pro vyhledání metadat",
   "Torrent: preparando metadados": "Torrent: příprava metadat",
   "Selecione ao menos um arquivo.": "Vyberte alespoň jeden soubor.",
   "Iniciando transferencia e verificando pecas...": "Spouštění přenosu a kontrola dílů...",

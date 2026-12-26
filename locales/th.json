@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "ขีดจำกัดไม่ถูกต้อง ใช้ค่าตั้งแต่ 0 ถึง 4194303 KiB/s",
   "Pasta ja usada por outro torrent.": "โฟลเดอร์ถูกใช้โดยทอร์เรนต์อื่นแล้ว",
   "Pasta de destino inválida.": "โฟลเดอร์ปลายทางไม่ถูกต้อง",
+  "Aguardando vaga para buscar metadados": "กำลังรอคิวค้นหาเมทาดาทา",
   "Torrent: preparando metadados": "Torrent: การเตรียมข้อมูลเมตา",
   "Selecione ao menos um arquivo.": "เลือกอย่างน้อยหนึ่งไฟล์",
   "Iniciando transferencia e verificando pecas...": "เริ่มถ่ายโอนและตรวจสอบชิ้นส่วน...",

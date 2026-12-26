@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Giới hạn không hợp lệ. Sử dụng các giá trị từ 0 đến 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Thư mục đã được sử dụng bởi một torrent khác.",
   "Pasta de destino inválida.": "Thư mục đích không hợp lệ.",
+  "Aguardando vaga para buscar metadados": "Đang chờ lượt tìm kiếm siêu dữ liệu",
   "Torrent: preparando metadados": "Torrent: chuẩn bị siêu dữ liệu",
   "Selecione ao menos um arquivo.": "Chọn ít nhất một tập tin.",
   "Iniciando transferencia e verificando pecas...": "Bắt đầu chuyển và kiểm tra các bộ phận...",

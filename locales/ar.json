@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "الحدود غير صالحة. استخدم القيم من 0 إلى 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "المجلد مستخدم بالفعل بواسطة سيل آخر.",
   "Pasta de destino inválida.": "مجلد الوجهة غير صالح.",
+  "Aguardando vaga para buscar metadados": "بانتظار مكان للبحث عن البيانات الوصفية",
   "Torrent: preparando metadados": "تورنت: إعداد البيانات الوصفية",
   "Selecione ao menos um arquivo.": "حدد ملفًا واحدًا على الأقل.",
   "Iniciando transferencia e verificando pecas...": "بدء النقل وفحص الأجزاء...",

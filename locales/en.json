@@ -403,6 +403,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Invalid limits. Use values ​​from 0 to 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Folder already used by another torrent.",
   "Pasta de destino inválida.": "Invalid destination folder.",
+  "Aguardando vaga para buscar metadados": "Waiting for a metadata search slot",
   "Torrent: preparando metadados": "Torrent: preparing metadata",
   "Selecione ao menos um arquivo.": "Select at least one file.",
   "Iniciando transferencia e verificando pecas...": "Starting transfer and checking parts...",

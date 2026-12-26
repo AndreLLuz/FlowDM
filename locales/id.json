@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Batas tidak valid. Gunakan nilai dari 0 hingga 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Folder sudah digunakan oleh torrent lain.",
   "Pasta de destino inválida.": "Folder tujuan tidak valid.",
+  "Aguardando vaga para buscar metadados": "Menunggu giliran untuk mencari metadata",
   "Torrent: preparando metadados": "Torrent: menyiapkan metadata",
   "Selecione ao menos um arquivo.": "Pilih setidaknya satu file.",
   "Iniciando transferencia e verificando pecas...": "Memulai transfer dan memeriksa suku cadang...",

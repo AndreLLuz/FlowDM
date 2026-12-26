@@ -461,7 +461,9 @@ unsafe fn torrent_render_table(h: Hwnd) {
         let values = [task.name.clone(),
             if task.total_known { size(task.total) } else { String::new() },
             if task.total_known { format!("{:.2}%", task.fraction() * 100.0) } else { String::new() },
-            if active && !job.last_text.is_empty() { job.last_text.lines().next().unwrap_or_default().to_owned() } else { status(task) },
+            if (active || (task.status == Status::Queued && job.worker.is_some() && job.files.is_empty())) && !job.last_text.is_empty() {
+                job.last_text.lines().next().unwrap_or_default().to_owned()
+            } else { status(task) },
             live.map(|s| s.seeds.to_string()).unwrap_or_default(),
             live.map(|s| s.peers.to_string()).unwrap_or_default(),
             if active { torrent_rate(task.rate()) } else { String::new() },
@@ -1198,7 +1200,11 @@ unsafe fn poll_torrent() {
                         refresh = true;
                     }
                     Event::Status(text) => {
-                        job.last_text = text;
+                        job.last_text = if text == "Aguardando vaga para buscar metadados" {
+                            ui_text("Aguardando vaga para buscar metadados").into()
+                        } else {
+                            text
+                        };
                         refresh = true;
                     }
                     Event::Error(text) => {

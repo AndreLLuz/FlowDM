@@ -11,7 +11,11 @@ use std::{
     thread,
     time::Duration,
 };
-use tokio::sync::{mpsc as channel, watch};
+use tokio::sync::{mpsc as channel, watch, Semaphore};
+
+/// Metadata preparation has its own budget, independent of transfer slots.
+const MAX_METADATA_SEARCHES: usize = 2;
+static METADATA_SEARCHES: Semaphore = Semaphore::const_new(MAX_METADATA_SEARCHES);
 
 /// Default maximum connected peers per torrent (unchanged from earlier versions).
 pub const DEFAULT_PEER_LIMIT: u32 = 40;
@@ -255,7 +259,7 @@ impl Worker {
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume))
+                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, &METADATA_SEARCHES))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -534,7 +538,19 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     tx: &mpsc::Sender<Event>,
     resume: bool,
+    metadata_searches: &Semaphore,
 ) -> Result<()> {
+    let mut metadata_slot = Some(tokio::select! {
+        biased;
+        _ = stop.changed() => return Ok(()),
+        permit = async {
+            if let Ok(permit) = metadata_searches.try_acquire() {
+                return Ok(permit);
+            }
+            let _ = tx.send(Event::Status("Aguardando vaga para buscar metadados".into()));
+            metadata_searches.acquire().await
+        } => permit?,
+    });
     let magnet = is_magnet_source(&source);
     let source_for_engine = normalized_magnet_source(&source);
     let opts = SessionOptions {
@@ -562,7 +578,11 @@ async fn run(
         client_name_and_version: Some(CLIENT_NAME.to_owned()),
         ..Default::default()
     };
-    let session = Session::new_with_opts(dest.clone(), opts).await?;
+    let session = tokio::select! {
+        biased;
+        _ = stop.changed() => return Ok(()),
+        session = Session::new_with_opts(dest.clone(), opts) => session?,
+    };
     let work = async {
         let _ = tx.send(Event::Status(
             if magnet {
@@ -633,6 +653,9 @@ async fn run(
         // ListOnly retains the resolved metainfo, including its announce URLs.
         let trackers = tracker_addresses(&preview.torrent_bytes);
         let _ = tx.send(Event::Trackers(trackers));
+        // Release the search slot before waiting for file selection or transfer.
+        // On error/cancellation it remains held until session cleanup below.
+        drop(metadata_slot.take());
         let _ = tx.send(Event::Prepared(entries));
         let (files, down, up) = loop {
             match commands.recv().await.context("Comando interrompido.")? {
@@ -790,6 +813,73 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_search_limit_waits_releases_and_cancels() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2).enable_all().build().unwrap();
+        rt.block_on(async {
+            let gate = Semaphore::new(MAX_METADATA_SEARCHES);
+            assert_eq!(MAX_METADATA_SEARCHES, 2);
+            let first = gate.acquire().await.unwrap();
+            let second = gate.acquire().await.unwrap();
+            assert_eq!(gate.available_permits(), 0);
+            let root = scratch("metadata-budget");
+            let path = root.join("fixture.torrent");
+            std::fs::write(&path, valid_torrent_bytes()).unwrap();
+            let source = path.to_string_lossy().into_owned();
+            let (_commands, rx) = channel::unbounded_channel();
+            let (cancel, stop) = watch::channel(false);
+            let (tx, events) = mpsc::channel();
+            let work = run(source.clone(), root.join("dest"), DEFAULT_PEER_LIMIT,
+                rx, stop, &tx, false, &gate);
+            tokio::pin!(work);
+            // Poll once with both slots occupied: no session or metadata search may start.
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                assert!(work.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            }).await;
+            assert!(matches!(events.try_recv(), Ok(Event::Status(text)) if text == "Aguardando vaga para buscar metadados"));
+            assert!(events.try_recv().is_err());
+            cancel.send(true).unwrap();
+            work.await.unwrap();
+            assert_eq!(gate.available_permits(), 0);
+
+            let (_commands, rx) = channel::unbounded_channel();
+            let (cancel, stop) = watch::channel(false);
+            let (tx, events) = mpsc::channel();
+            let work = run(source, root.join("dest"), DEFAULT_PEER_LIMIT,
+                rx, stop, &tx, false, &gate);
+            tokio::pin!(work);
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                assert!(work.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            }).await;
+            assert!(matches!(events.try_recv(), Ok(Event::Status(text)) if text == "Aguardando vaga para buscar metadados"));
+            drop(first);
+            // Drive the real worker to Prepared, leaving it waiting for Start.
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    tokio::select! {
+                        result = &mut work => panic!("worker ended before selection: {result:?}"),
+                        _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                    }
+                    if events.try_iter().any(|event| matches!(event, Event::Prepared(_))) {
+                        break;
+                    }
+                }
+            }).await.unwrap();
+            assert_eq!(gate.available_permits(), 1, "selection must not hold a search slot");
+            cancel.send(true).unwrap();
+            work.await.unwrap();
+            drop(second);
+            assert_eq!(gate.available_permits(), MAX_METADATA_SEARCHES);
+            std::fs::remove_dir_all(root).unwrap();
+        });
+    }
+
     #[test]
     fn rejects_windows_escape_and_device_names() {
         for s in [

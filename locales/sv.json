@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Ogiltiga gränser. Använd värden från 0 till 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Mapp som redan används av en annan torrent.",
   "Pasta de destino inválida.": "Ogiltig målmapp.",
+  "Aguardando vaga para buscar metadados": "Väntar på en ledig plats för metadatasökning",
   "Torrent: preparando metadados": "Torrent: förbereder metadata",
   "Selecione ao menos um arquivo.": "Välj minst en fil.",
   "Iniciando transferencia e verificando pecas...": "Startar överföring och kontrollerar delar...",

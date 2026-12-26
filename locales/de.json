@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Ungültige Grenzwerte. Verwenden Sie Werte von 0 bis 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Ordner, der bereits von einem anderen Torrent verwendet wird.",
   "Pasta de destino inválida.": "Ungültiger Zielordner.",
+  "Aguardando vaga para buscar metadados": "Warten auf einen freien Platz für die Metadatensuche",
   "Torrent: preparando metadados": "Torrent: Metadaten vorbereiten",
   "Selecione ao menos um arquivo.": "Wählen Sie mindestens eine Datei aus.",
   "Iniciando transferencia e verificando pecas...": "Transfer starten und Teile prüfen...",

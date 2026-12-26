@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "한도가 잘못되었습니다. 0에서 4194303 KiB/s 사이의 값을 사용하세요.",
   "Pasta ja usada por outro torrent.": "다른 토렌트에서 이미 사용하고 있는 폴더입니다.",
   "Pasta de destino inválida.": "대상 폴더가 올바르지 않습니다.",
+  "Aguardando vaga para buscar metadados": "메타데이터 검색 순서 대기 중",
   "Torrent: preparando metadados": "토렌트: 메타데이터 준비",
   "Selecione ao menos um arquivo.": "파일을 하나 이상 선택하세요.",
   "Iniciando transferencia e verificando pecas...": "전송 시작 ​​및 부품 확인 중...",

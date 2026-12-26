@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Μη έγκυρα όρια. Χρησιμοποιήστε τιμές από 0 έως 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Φάκελος που χρησιμοποιείται ήδη από άλλο torrent.",
   "Pasta de destino inválida.": "Μη έγκυρος φάκελος προορισμού.",
+  "Aguardando vaga para buscar metadados": "Αναμονή για διαθέσιμη θέση αναζήτησης μεταδεδομένων",
   "Torrent: preparando metadados": "Torrent: προετοιμασία μεταδεδομένων",
   "Selecione ao menos um arquivo.": "Επιλέξτε τουλάχιστον ένα αρχείο.",
   "Iniciando transferencia e verificando pecas...": "Έναρξη μεταφοράς και έλεγχος ανταλλακτικών...",

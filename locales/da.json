@@ -391,6 +391,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Ugyldige grænser. Brug værdier fra 0 til 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "-mappe er allerede brugt af en anden torrent.",
   "Pasta de destino inválida.": "Ugyldig destinationsmappe.",
+  "Aguardando vaga para buscar metadados": "Venter på en ledig plads til metadatasøgning",
   "Torrent: preparando metadados": "Torrent: forbereder metadata",
   "Selecione ao menos um arquivo.": "Vælg mindst én fil.",
   "Iniciando transferencia e verificando pecas...": "Starter overførsel og kontrol af dele...",

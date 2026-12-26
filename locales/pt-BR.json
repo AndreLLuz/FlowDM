@@ -404,6 +404,7 @@
   "Limites invalidos. Use valores de 0 a 4194303 KiB/s.": "Limites inválidos. Use valores de 0 a 4194303 KiB/s.",
   "Pasta ja usada por outro torrent.": "Pasta já usada por outro torrent.",
   "Pasta de destino inválida.": "Pasta de destino inválida.",
+  "Aguardando vaga para buscar metadados": "Aguardando vaga para buscar metadados",
   "Torrent: preparando metadados": "Torrent: preparando metadados",
   "Selecione ao menos um arquivo.": "Selecione ao menos um arquivo.",
   "Iniciando transferencia e verificando pecas...": "Iniciando transferência e verificando peças...",
