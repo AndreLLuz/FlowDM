@@ -649,6 +649,7 @@ pub struct TransferControl {
     volume_quota: Mutex<Option<Arc<crate::volume_quota::VolumeQuota>>>,
 }
 impl TransferControl {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -689,6 +690,7 @@ impl TransferControl {
         self.quota_paused.store(true, Ordering::Release);
         Ok(true)
     }
+    #[cfg(test)]
     pub fn set_rate_limit(&self, bytes_per_second: Option<u64>) {
         self.set_rate_limit_ratio(bytes_per_second.unwrap_or(0), 1);
     }
@@ -768,6 +770,7 @@ pub fn run_transfer(
     let outcome = run_transfer_into(url, &mut state, control, progress)?;
     Ok((outcome, state))
 }
+#[cfg(test)]
 pub fn run_transfer_into(
     url: &str,
     state: &mut TransferState,

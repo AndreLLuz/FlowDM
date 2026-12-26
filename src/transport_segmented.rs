@@ -250,6 +250,7 @@ fn get_range(
         }
     }
 }
+#[cfg(test)]
 pub fn run_transfer_auto_into(
     url: &str,
     state: &mut TransferState,
@@ -258,6 +259,7 @@ pub fn run_transfer_auto_into(
 ) -> io::Result<TransferOutcome> {
     run_transfer_auto_into_with_connections(url, state, control, 8, progress)
 }
+#[cfg(test)]
 pub fn run_transfer_auto_into_with_connections(
     url: &str,
     state: &mut TransferState,

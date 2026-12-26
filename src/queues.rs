@@ -89,6 +89,7 @@ impl QueuePlan {
     }
     /// Returns the next tasks that may start, in saved queue and task order.
     /// Running and stopping tasks (HTTP and torrent) both hold a slot.
+    #[cfg(test)]
     pub fn dispatch_candidates(&self, downloads: &[Download]) -> Vec<u64> {
         self.dispatch_candidates_with(downloads, &HashSet::new(), &HashSet::new(), |_| true)
     }
@@ -165,6 +166,7 @@ impl QueuePlan {
         }
         candidates
     }
+    #[cfg(test)]
     pub fn slot_available(&self, download_id: u64, downloads: &[Download]) -> bool {
         self.slot_available_with_busy(download_id, downloads, &HashSet::new())
     }
@@ -192,6 +194,7 @@ impl QueuePlan {
             < queue.concurrency as usize
     }
     /// Applies the approved opt-in startup behavior to recoverable paused tasks.
+    #[cfg(test)]
     pub fn prepare_startup(&self, downloads: &mut [Download], quota_available: bool) -> bool {
         self.prepare_startup_with(downloads, quota_available, |_| true)
     }

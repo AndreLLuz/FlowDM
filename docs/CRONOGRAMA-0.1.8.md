@@ -17,7 +17,7 @@
 | 11 | Seleção múltipla arrastando caixa na lista principal, inspirada no IDM, para selecionar vários itens de uma vez e excluir, pausar ou continuar em lote | 🟢 Concluído |
 | 12 | Ao concluir, mostrar “Completo” em vez de 100,00%, como no IDM | 🟢 Concluído |
 | 13 | Melhorar a visibilidade do nome do arquivo apagado na aba Conteúdo da janela Torrent nos temas claro e escuro | 🟢 Concluído |
-| 14 | Regressão completa | 🔴 Pendente |
+| 14 | Regressão completa | 🟢 Concluído |
 | 15 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
 
 **Item 01 concluído:** limite de duas buscas simultâneas de metadados, independente do limite de transferências. Testes focados: 35 aprovados. Suíte completa: 405 aprovados, 0 falhas, 0 ignorados. Build release e teste manual aprovados: três magnets adicionados, o primeiro obteve os metadados e somente os dois restantes continuaram buscando simultaneamente.

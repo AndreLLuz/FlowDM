@@ -4928,7 +4928,7 @@ unsafe fn open_antivirus_options() {
     theme(); ShowWindow(h, 5); present_window(h);
 }
 unsafe fn browse_antivirus(owner: Hwnd) {
-    let mut filter = wide("Executáveis (*.exe)\0*.exe\0Todos os arquivos (*.*)\0*.*\0");
+    let filter = wide("Executáveis (*.exe)\0*.exe\0Todos os arquivos (*.*)\0*.*\0");
     let mut file = vec![0u16; 32768]; let initial = wide("C:\\Program Files (x86)"); let title = wide("Selecionar antivírus");
     let mut data = OpenFileNameW { size: size_of::<OpenFileNameW>() as u32, owner, instance: null_mut(), filter: filter.as_ptr(), custom_filter: null_mut(), max_custom_filter: 0, filter_index: 1, file: file.as_mut_ptr(), max_file: file.len() as u32, file_title: null_mut(), max_file_title: 0, initial_dir: initial.as_ptr(), title: title.as_ptr(), flags: 0x1000 | 0x800 | 0x80000, file_offset: 0, file_extension: 0, default_extension: null(), custom_data: 0, hook: null_mut(), template_name: null(), reserved: null_mut(), reserved_dword: 0, flags_ex: 0 };
     if get_open_file_name_native(&mut data) != 0 { let len = file.iter().position(|c| *c == 0).unwrap_or(file.len()); set_text(item(owner, 5361), &String::from_utf16_lossy(&file[..len])); }
@@ -7983,7 +7983,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 crate::browser_ipc::poll(|value| receive_browser_link(value));
                 poll_confirmation_metadata();
+                let was_closing = (*APP).closing;
                 poll_update();
+                // An update can complete shutdown and destroy the window inside this poll.
+                if !was_closing && (*APP).closing {
+                    return 0;
+                }
                 poll_disabled_tooltip();
                 (*APP).shine = (*APP).shine.wrapping_add(1);
                 let previous = progress_selected().map(|d| d.status);
@@ -9567,10 +9572,10 @@ unsafe fn poll_real() {
                         d.last_remaining = 0;
                     }
                     Event::Snapshot {
-                        bytes: _,
                         total,
                         segments,
                         segment_lengths,
+                        ..
                     } => {
                         d.set_resume_capability(worker.control.resume_capability());
                         d.parts = segments;

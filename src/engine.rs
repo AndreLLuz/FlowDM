@@ -17,6 +17,7 @@ const RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs
 #[derive(Debug)]
 pub enum Event {
     Snapshot {
+        #[cfg(test)]
         bytes: u64,
         total: Option<u64>,
         segments: [u64; 32],
@@ -35,9 +36,11 @@ pub struct Worker {
     join: Option<JoinHandle<()>>,
 }
 impl Worker {
+    #[cfg(test)]
     pub fn start(url: String, destination: &Path) -> io::Result<Self> {
         Self::start_with_connections(url, destination, 8)
     }
+    #[cfg(test)]
     pub fn start_with_connections(
         url: String,
         destination: &Path,
@@ -45,9 +48,11 @@ impl Worker {
     ) -> io::Result<Self> {
         Self::start_with_options(url, destination, connections, HttpRequestOptions::default())
     }
+    #[cfg(test)]
     pub fn start_with_options(url: String, destination: &Path, connections: u8, options: HttpRequestOptions) -> io::Result<Self> {
         Self::start_with_options_and_rate(url, destination, connections, options, (0, 1))
     }
+    #[cfg(test)]
     pub fn start_with_options_and_rate(url: String, destination: &Path, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> io::Result<Self> {
         options.validate(&url)?;
         let state = TransferState::new(destination)?;
@@ -58,27 +63,33 @@ impl Worker {
         let state = TransferState::new(destination)?;
         Ok(Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual))
     }
+    #[cfg(test)]
     pub fn resume(url: String, state: TransferState) -> Self {
         Self::resume_with_connections(url, state, 8)
     }
+    #[cfg(test)]
     pub fn resume_with_connections(url: String, state: TransferState, connections: u8) -> Self {
         Self::resume_with_options(url, state, connections, HttpRequestOptions::default())
     }
+    #[cfg(test)]
     pub fn resume_with_options(url: String, state: TransferState, connections: u8, options: HttpRequestOptions) -> Self {
         Self::resume_with_options_and_rate(url, state, connections, options, (0, 1))
     }
+    #[cfg(test)]
     pub fn resume_with_options_and_rate(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
         Self::from_state(url, state, connections, options, rate)
     }
     pub fn resume_with_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
         Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual)
     }
+    #[cfg(test)]
     fn from_state(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64)) -> Self {
         Self::from_state_with_delays(url, state, connections, options, rate, RETRY_DELAYS)
     }
     fn from_state_with_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
         Self::from_state_with_delays_and_quota(url, state, connections, options, rate, RETRY_DELAYS, Some(quota), task_id, manual)
     }
+    #[cfg(test)]
     fn from_state_with_delays(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), delays: [Duration; 3]) -> Self {
         Self::from_state_with_delays_and_quota(url, state, connections, options, rate, delays, None, 0, false)
     }
@@ -125,10 +136,11 @@ fn run_worker(
             control.clone(),
             connections,
             retries > 0,
-            |bytes, total, segments, segment_lengths| {
+            |_bytes, total, segments, segment_lengths| {
                 if last.elapsed() >= std::time::Duration::from_millis(100) {
                     let _ = tx.send(Event::Snapshot {
-                        bytes,
+                        #[cfg(test)]
+                        bytes: _bytes,
                         total,
                         segments,
                         segment_lengths,
@@ -174,6 +186,7 @@ fn run_worker(
     if matches!(result, Ok(TransferOutcome::Cancelled)) {
         let (segments, segment_lengths) = state.segment_snapshot();
         let _ = tx.send(Event::Snapshot {
+            #[cfg(test)]
             bytes: state.bytes,
             total: state.total,
             segments,
