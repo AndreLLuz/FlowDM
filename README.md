@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão atual é a prévia experimental 0.1.8. As versões anteriores permanecem disponíveis no histórico. O teste de atualização do instalador por cima da 0.1.2 será avaliado mais perto da versão estável 1.0.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão atual é a prévia experimental 0.1.8. As versões anteriores permanecem disponíveis no histórico. A atualização do instalador por cima da versão anterior é testada em máquina virtual a cada versão; a 0.1.8 foi validada por cima da 0.1.7.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
