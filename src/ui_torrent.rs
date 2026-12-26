@@ -134,6 +134,7 @@ unsafe fn torrent_begin_transfer(id: u64) {
                 files: job.selected_files.clone(),
                 down,
                 up: job.up,
+                concurrency: (*APP).queue_plan.global_concurrency,
             });
             job.started = true;
             let d = &mut (&mut (*APP).downloads)[idx];
@@ -1154,6 +1155,19 @@ unsafe fn poll_torrent() {
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => { finished = true; break; }
                 };
                 match event {
+                    Event::PauseBeforeStart => {
+                        // The worker is still cleaning up. Do not dispatch or resume it
+                        // again until its Stopped event clears this flag.
+                        job.pending_start = true;
+                        let d = &mut (&mut (*APP).downloads)[idx];
+                        if !job.remove_on_stopped {
+                            d.status = if (*APP).requeue_after_stop.remove(&id) { Status::Queued } else { Status::Paused };
+                        }
+                        d.actual_rate = 0;
+                        job.live = None;
+                        (*APP).torrent_dirty = true;
+                        refresh = true;
+                    }
                     Event::PauseConfirmed { progress_bytes, total_bytes, complete } => {
                         job.live = None;
                         let d = &mut (&mut (*APP).downloads)[idx];

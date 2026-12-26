@@ -17,6 +17,16 @@ use tokio::sync::{mpsc as channel, watch, Semaphore};
 const MAX_METADATA_SEARCHES: usize = 2;
 static METADATA_SEARCHES: Semaphore = Semaphore::const_new(MAX_METADATA_SEARCHES);
 
+/// librqbit 9.1 uses a fixed 128-connection semaphore for each magnet lookup.
+const METADATA_PEERS_PER_SEARCH: usize = 128;
+pub const GLOBAL_PEER_LIMIT: usize = 1024;
+const TRANSFER_PEER_BUDGET: usize = GLOBAL_PEER_LIMIT - MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH;
+static TRANSFER_PEERS: Semaphore = Semaphore::const_new(TRANSFER_PEER_BUDGET);
+
+fn transfer_peer_share(requested: u32, concurrency: u8) -> u32 {
+    requested.min((TRANSFER_PEER_BUDGET / usize::from(concurrency.clamp(1, 16))) as u32)
+}
+
 /// Default maximum connected peers per torrent (unchanged from earlier versions).
 pub const DEFAULT_PEER_LIMIT: u32 = 40;
 /// Accepted range for the per-torrent peer limit.
@@ -214,6 +224,7 @@ pub enum Event {
         live: Option<LiveTransfer>,
     },
     Error(String),
+    PauseBeforeStart,
     Stopped,
 }
 pub enum Command {
@@ -221,6 +232,8 @@ pub enum Command {
         files: Vec<usize>,
         down: u32,
         up: u32,
+        /// Configured maximum simultaneous downloads at dispatch time.
+        concurrency: u8,
     },
     Pause,
     Resume,
@@ -616,6 +629,8 @@ async fn run(
         _ = stop.changed() => return Ok(()),
         session = Session::new_with_opts(dest.clone(), opts) => session?,
     };
+    // Keep the reservation outside the cancellable future, until session cleanup.
+    let mut peer_reservation = None;
     let work = async {
         let _ = tx.send(Event::Status(
             if magnet {
@@ -690,14 +705,33 @@ async fn run(
         // On error/cancellation it remains held until session cleanup below.
         drop(metadata_slot.take());
         let _ = tx.send(Event::Prepared(entries));
-        let files = loop {
+        let (files, concurrency) = loop {
             match commands.recv().await.context("Comando interrompido.")? {
-                Command::Start { files, .. } => break files,
+                Command::Start { files, concurrency, .. } => break (files, concurrency),
                 _ => continue,
             }
         };
         if files.is_empty() || files.iter().any(|&i| i >= count) {
             bail!("Selecione ao menos um arquivo válido.");
+        }
+        let peer_share = transfer_peer_share(peers, concurrency);
+        // Reserve before opening the destination or starting the engine.
+        let _ = tx.send(Event::Status("Aguardando vaga no limite global de peers".into()));
+        let reservation = TRANSFER_PEERS.acquire_many(peer_share);
+        tokio::pin!(reservation);
+        loop {
+            tokio::select! {
+                permit = &mut reservation => {
+                    peer_reservation = Some(permit?);
+                    break;
+                }
+                command = commands.recv() => {
+                    if matches!(command.context("Comando interrompido.")?, Command::Pause) {
+                        let _ = tx.send(Event::PauseBeforeStart);
+                        return Ok(());
+                    }
+                }
+            }
         }
         if resume {
             validate_resume_destination(&dest, &source)?;
@@ -719,6 +753,7 @@ async fn run(
                     initial_peers: Some(preview.seen_peers),
                     overwrite: resume,
                     ratelimits: LimitsConfig::default(),
+                    peer_limit: Some(peer_share as usize),
                     ..Default::default()
                 }),
             )
@@ -737,10 +772,17 @@ async fn run(
                 c=commands.recv()=> {
                     match c.context("Comando interrompido.")? {
                         Command::Pause=> {
+                            let old_live = h.live().map(|live| Arc::downgrade(&live));
                             if !h.is_paused() {
                                 session.pause(&h).await?;
                             }
+                            // Cancellation is asynchronous inside librqbit. Wait until
+                            // the old live state and its connection tasks are gone.
+                            while old_live.as_ref().is_some_and(|live| live.strong_count() != 0) {
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                            }
                             if h.is_paused() {
+                                peer_reservation.take();
                                 let stats = h.stats();
                                 let _ = tx.send(Event::PauseConfirmed {
                                     progress_bytes: stats.progress_bytes,
@@ -749,7 +791,34 @@ async fn run(
                                 });
                             }
                         }
-                        Command::Resume=> {if !completed {session.unpause(&h).await?;}}
+                        Command::Resume => {
+                            if !completed && h.is_paused() {
+                                let _ = tx.send(Event::Status("Aguardando vaga no limite global de peers".into()));
+                                let reservation = TRANSFER_PEERS.acquire_many(peer_share);
+                                tokio::pin!(reservation);
+                                // Pausing again while waiting must not require another torrent to finish.
+                                loop {
+                                    tokio::select! {
+                                        permit = &mut reservation => {
+                                            peer_reservation = Some(permit?);
+                                            session.unpause(&h).await?;
+                                            break;
+                                        }
+                                        command = commands.recv() => {
+                                            if matches!(command.context("Comando interrompido.")?, Command::Pause) {
+                                                let stats = h.stats();
+                                                let _ = tx.send(Event::PauseConfirmed {
+                                                    progress_bytes: stats.progress_bytes,
+                                                    total_bytes: stats.total_bytes,
+                                                    complete: stats.finished,
+                                                });
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Command::Limits {..}=>{}
                         Command::Start {..}=>{}
                     }
@@ -757,8 +826,13 @@ async fn run(
                 _=interval.tick()=>{
                     let stats=h.stats();
                     if stats.finished && !completed {
+                        let old_live = h.live().map(|live| Arc::downgrade(&live));
                         if !h.is_paused() { session.pause(&h).await?; }
+                        while old_live.as_ref().is_some_and(|live| live.strong_count() != 0) {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
                         completed=true;
+                        peer_reservation.take();
                     }
                     if matches!(stats.state, TorrentStatsState::Error) {
                         // Fatal engine error: end the worker so the task is
@@ -844,6 +918,34 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aggregate_peer_budget_accounts_for_metadata_and_transfer_reservations() {
+        assert_eq!(MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH + TRANSFER_PEER_BUDGET, GLOBAL_PEER_LIMIT);
+        assert_eq!(transfer_peer_share(500, 1), 500);
+        assert_eq!(transfer_peer_share(500, 3), 256);
+        assert_eq!(transfer_peer_share(40, 3), 40);
+        assert_eq!(transfer_peer_share(1, 16), 1);
+        assert_eq!(transfer_peer_share(500, 16), 48);
+        for concurrency in 1..=16 {
+            assert!(transfer_peer_share(500, concurrency) as usize * usize::from(concurrency) <= TRANSFER_PEER_BUDGET);
+        }
+        let budget = Semaphore::new(TRANSFER_PEER_BUDGET);
+        let cap = transfer_peer_share(500, 3);
+        let first = budget.try_acquire_many(cap).unwrap();
+        let second = budget.try_acquire_many(cap).unwrap();
+        let third = budget.try_acquire_many(cap).unwrap();
+        assert!(budget.try_acquire_many(1).is_err());
+        // Pause releases only the corresponding reservation; resume needs it back.
+        drop(second);
+        assert_eq!(budget.available_permits(), cap as usize);
+        let resumed = budget.try_acquire_many(cap).unwrap();
+        assert_eq!(budget.available_permits(), 0);
+        // A change in configured concurrency cannot overcommit an existing session.
+        assert!(budget.try_acquire_many(transfer_peer_share(500, 16)).is_err());
+        drop((first, third, resumed));
+        assert_eq!(budget.available_permits(), TRANSFER_PEER_BUDGET);
+    }
 
     #[test]
     fn session_caps_rebalance_before_start_resume_and_after_pause() {
@@ -1427,8 +1529,10 @@ mod transfer_tests {
             let dest = root.join(format!("output-{index}"));
             let mut worker = Worker::prepare(source.clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
             wait_event(&worker, |e| matches!(e, Event::Prepared(files) if files.len() == 2));
-            worker.send(Command::Start { files: vec![0], down: 128 * 1024, up: 0 });
-            wait_event(&worker, |e| matches!(e, Event::Stats { progress_bytes, complete: false, .. } if *progress_bytes > 0));
+            worker.send(Command::Start { files: vec![0], down: 128 * 1024, up: 0, concurrency: 3 });
+            // Initial integrity checking also reports progress_bytes. Wait for
+            // an actual live transfer before testing persistence of downloaded bytes.
+            wait_event(&worker, |e| matches!(e, Event::Stats { progress_bytes, complete: false, live: Some(_), .. } if *progress_bytes > 0));
             worker.send(Command::Pause);
             let paused = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { complete: false, .. }));
             let Event::PauseConfirmed { progress_bytes: before, .. } = paused else { unreachable!() };
@@ -1446,7 +1550,7 @@ mod transfer_tests {
             assert_eq!(restored, entry);
             let mut resumed = Worker::resume_saved(restored.source, restored.destination, restored.peers).unwrap();
             wait_event(&resumed, |e| matches!(e, Event::Prepared(_)));
-            resumed.send(Command::Start { files: restored.files, down: 0, up: 0 });
+            resumed.send(Command::Start { files: restored.files, down: 0, up: 0, concurrency: 3 });
             wait_event(&resumed, |e| matches!(e, Event::Stats { complete: true, .. }));
             resumed.stop();
             resumed.join();
@@ -1499,6 +1603,7 @@ mod transfer_tests {
                 files: vec![0, 1],
                 down: 128 * 1024,
                 up: 256 * 1024,
+                concurrency: 3,
             });
         }
         let mut partial = [false; 2];
@@ -1560,6 +1665,7 @@ mod transfer_tests {
                 files: vec![0, 1],
                 down: 0,
                 up: 256 * 1024,
+                concurrency: 3,
             });
         }
         for worker in &resumed {
@@ -1617,6 +1723,7 @@ mod transfer_tests {
                             files: vec![0, 1],
                             down: 0,
                             up: 262144,
+                            concurrency: 3,
                         });
                     }
                     Ok(Event::Stats { complete: true, .. }) => {
