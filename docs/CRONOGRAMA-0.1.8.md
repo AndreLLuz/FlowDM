@@ -5,7 +5,7 @@
 | Nº | Ajuste | Situação |
 | -- | --- | --- |
 | 01 | Metadados de torrent respeitam a fila: limitar buscas simultâneas de metadados (achado alto da revisão) | 🟢 Concluído |
-| 02 | Abertura fria pela extensão: coordenar cold start sem processos redundantes e nunca encerrar a janela por timeout de 12s (achado alto) | 🔴 Pendente |
+| 02 | Abertura fria pela extensão: coordenar cold start sem processos redundantes e nunca encerrar a janela por timeout de 12s (achado alto) | 🟢 Concluído |
 | 03 | Limite global de velocidade aplicado já no início do torrent, sem atraso de ~1s (achado médio) | 🔴 Pendente |
 | 04 | Teto agregado de peers, além do limite por torrent (achado médio) | 🔴 Pendente |
 | 05 | Ocultar passkeys de trackers privados na aba Trackers (achado médio) | 🔴 Pendente |
@@ -19,6 +19,8 @@
 | 13 | Notas, pacote, VM, push, tag e publicação | 🔴 Pendente |
 
 **Item 01 concluído:** limite de duas buscas simultâneas de metadados, independente do limite de transferências. Testes focados: 35 aprovados. Suíte completa: 405 aprovados, 0 falhas, 0 ignorados. Build release e teste manual aprovados: três magnets adicionados, o primeiro obteve os metadados e somente os dois restantes continuaram buscando simultaneamente.
+
+**Item 02 concluído:** cold start coordenado para uma única inicialização e timeout sem encerrar a janela do FlowDM. Testes focados: 18 aprovados; suíte completa: 407 aprovados, 0 falhas. Build release e teste manual aprovados no Brave com o FlowDM fechado.
 
 ## Fora da 0.1.8
 
