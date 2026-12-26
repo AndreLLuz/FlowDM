@@ -178,6 +178,17 @@ mod localization_tests {
         }
     }
     #[test]
+    fn tracker_unavailable_label_is_translated_in_all_catalogs() {
+        for (i, (_, locale)) in LANGUAGES.iter().enumerate() {
+            let label = tr(i as u8, "Indisponível");
+            assert!(!label.trim().is_empty(), "{locale}");
+            if *locale != "pt-BR" && *locale != "pt" {
+                assert_ne!(label, "Indisponível", "{locale} fell back to Portuguese");
+            }
+        }
+    }
+
+    #[test]
     fn substitutions_preserve_user_data_and_support_reordering() {
         assert_eq!(render_localized("{1}: {0}", &["name{1}.zip".into(), "42".into()]), "42: name{1}.zip");
         assert_eq!(tr(255, "language"), "Idioma");

@@ -636,7 +636,7 @@ unsafe fn torrent_render_view() {
     }
     match tab {
         1 => {
-            let rows = job.trackers.iter().map(|address| vec![mask_tracker_address(address), String::new()]).collect::<Vec<_>>();
+            let rows = job.trackers.iter().map(|address| vec![mask_tracker_address(address), ui_text("Indisponível").to_owned()]).collect::<Vec<_>>();
             torrent_detail_rows(item(h, 724), &rows);
         }
         2 => {
