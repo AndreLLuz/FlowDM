@@ -4,7 +4,7 @@
 
 | Nº | Ajuste | Situação |
 | -- | --- | --- |
-| 01 | Instalador e desinstalador fecharem o FlowDM da bandeja sozinhos | 🔴 Pendente |
+| 01 | Instalador e desinstalador fecharem o FlowDM da bandeja sozinhos | 🟢 Concluído |
 | 02 | Mostrar progresso ao baixar a atualização automática | 🔴 Pendente |
 | 03 | Instalador só abrir a página da loja da extensão, sem oferta pelo registro, para não ter marca de terceiro | 🔴 Pendente |
 | 04 | Correções dos retornos de usuários e defeitos reproduzidos | 🔴 Pendente |

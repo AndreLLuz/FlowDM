@@ -61,6 +61,120 @@ Filename: "{app}\FluxoDM-Browser.exe"; Parameters: "--uninstall"; Flags: skipifd
 [UninstallDelete]
 Type: files; Name: "{app}\native-host.json"
 [Code]
+const
+  WM_COMMAND = $0111;
+  ID_FLOWDM_TRAY_EXIT = 199;
+  SMTO_ABORTIFHUNG = $0002;
+  SYNCHRONIZE = $00100000;
+  WAIT_OBJECT_0 = 0;
+  WAIT_TIMEOUT = $00000102;
+
+function FindWindowExW(Parent, ChildAfter: HWND; ClassName: String; WindowName: HWND): HWND;
+  external 'FindWindowExW@user32.dll stdcall';
+function GetWindow(Window: HWND; Command: LongWord): HWND;
+  external 'GetWindow@user32.dll stdcall';
+function GetWindowThreadProcessId(Window: HWND; var ProcessId: DWORD): DWORD;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
+function OpenMutexW(DesiredAccess: DWORD; InheritHandle: BOOL; Name: String): THandle;
+  external 'OpenMutexW@kernel32.dll stdcall';
+function OpenProcess(DesiredAccess: DWORD; InheritHandle: BOOL; ProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function SendMessageTimeoutW(Window: HWND; Msg: LongWord; WParam: LongWord; LParam: LongInt;
+  Flags, Timeout: LongWord; var MessageResult: DWORD): LongWord;
+  external 'SendMessageTimeoutW@user32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+procedure Sleep(Milliseconds: DWORD);
+  external 'Sleep@kernel32.dll stdcall';
+
+function FindFlowDMMainWindow(): HWND;
+var
+  Candidate: HWND;
+begin
+  Candidate := 0;
+  repeat
+    Candidate := FindWindowExW(0, Candidate, 'FluxoDM.Native', 0);
+    if Candidate = 0 then begin
+      Result := 0;
+      exit;
+    end;
+    { All app windows share the native class. Dialogs/progress windows are
+      owned; the main window is the unowned top-level window. }
+    if GetWindow(Candidate, 4) = 0 then begin
+      Result := Candidate;
+      exit;
+    end;
+  until False;
+end;
+
+function CloseFlowDMForFileChange(var ErrorMessage: String): Boolean;
+var
+  Window: HWND;
+  ProcessId: DWORD;
+  ProcessHandle: THandle;
+  MessageResult: DWORD;
+  MutexHandle: THandle;
+  Attempt: Integer;
+begin
+  Result := True;
+  ErrorMessage := '';
+  Window := FindFlowDMMainWindow();
+  if Window = 0 then begin
+    { A janela pode ainda estar sendo criada. Se o mutex existe, espere por
+      ela; se nem o mutex existe, não há uma instância pronta para fechar. }
+    for Attempt := 0 to 49 do begin
+      MutexHandle := OpenMutexW(SYNCHRONIZE, False, 'Local\FluxoDM-Chat-Persistence-v1');
+      if MutexHandle = 0 then exit;
+      CloseHandle(MutexHandle);
+      Sleep(100);
+      Window := FindFlowDMMainWindow();
+      if Window <> 0 then break;
+    end;
+  end;
+  if Window = 0 then begin
+    ErrorMessage := 'O FlowDM está iniciando, mas a janela não respondeu. Aguarde e tente novamente.';
+    Result := False;
+    exit;
+  end;
+
+  ProcessId := 0;
+  GetWindowThreadProcessId(Window, ProcessId);
+  if ProcessId = 0 then begin
+    ErrorMessage := 'Não foi possível identificar o processo do FlowDM.';
+    Result := False;
+    exit;
+  end;
+  ProcessHandle := OpenProcess(SYNCHRONIZE, False, ProcessId);
+  if ProcessHandle = 0 then begin
+    ErrorMessage := 'Não foi possível aguardar o encerramento do FlowDM.';
+    Result := False;
+    exit;
+  end;
+  try
+    { Use the application's tray Exit command so it saves state and stops
+      workers gracefully. WM_CLOSE only hides the main window to the tray. }
+    SendMessageTimeoutW(Window, WM_COMMAND, ID_FLOWDM_TRAY_EXIT, 0,
+      SMTO_ABORTIFHUNG, 3000, MessageResult);
+    if WaitForSingleObject(ProcessHandle, 120000) <> WAIT_OBJECT_0 then begin
+      ErrorMessage := 'O FlowDM não terminou de fechar em dois minutos. Feche-o pela bandeja e tente novamente; nenhum arquivo foi trocado ou removido.';
+      Result := False;
+    end;
+  finally
+    CloseHandle(ProcessHandle);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  ErrorMessage: String;
+begin
+  Result := CloseFlowDMForFileChange(ErrorMessage);
+  if not Result then
+    MsgBox(ErrorMessage, mbError, MB_OK);
+end;
+
 procedure InitializeWizard;
 begin
   WizardForm.TasksList.Offset := ScaleX(12);
@@ -80,9 +194,13 @@ begin
     FileExists(ExpandConstant('{sys}\vcruntime140.dll')) and FileExists(ExpandConstant('{sys}\vcruntime140_1.dll'));
 end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var ResultCode: Integer;
+var ResultCode: Integer; ErrorMessage: String;
 begin
   Result := '';
+  if not CloseFlowDMForFileChange(ErrorMessage) then begin
+    Result := ErrorMessage;
+    exit;
+  end;
   if VcRuntimeInstalled then exit;
   ExtractTemporaryFile('vc_redist.x64.exe');
   if not ShellExec('runas', ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
