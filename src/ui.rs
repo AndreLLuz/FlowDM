@@ -205,6 +205,142 @@ const DEFAULT_COLUMN_WIDTHS: [i32; 12] =
 const DEFAULT_COLUMN_VISIBILITY: [bool; 12] = [
     true, true, true, true, true, true, true, true, false, false, false, false,
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MainHeaderSort {
+    Name,
+    Size,
+    Progress,
+    Remaining,
+    TransferRate,
+    LastAttempt,
+}
+
+fn main_header_sort_for_column(column: i32) -> Option<MainHeaderSort> {
+    match column {
+        0 => Some(MainHeaderSort::Name),
+        2 => Some(MainHeaderSort::Size),
+        3 => Some(MainHeaderSort::Progress),
+        4 => Some(MainHeaderSort::Remaining),
+        5 => Some(MainHeaderSort::TransferRate),
+        6 => Some(MainHeaderSort::LastAttempt),
+        _ => None,
+    }
+}
+
+fn next_header_sort_state(
+    current: Option<MainHeaderSort>,
+    descending: bool,
+    requested: MainHeaderSort,
+) -> (MainHeaderSort, bool) {
+    if current == Some(requested) {
+        (requested, !descending)
+    } else {
+        (requested, false)
+    }
+}
+
+fn main_header_sort_glyph(
+    column: i32,
+    current: Option<MainHeaderSort>,
+    descending: bool,
+) -> Option<&'static str> {
+    (main_header_sort_for_column(column) == current && current.is_some())
+        .then_some(if descending { "▼" } else { "▲" })
+}
+
+fn columns_visible_first(order: &[usize], visible: &[bool; 12]) -> Vec<usize> {
+    order
+        .iter()
+        .copied()
+        .filter(|id| visible.get(*id).copied().unwrap_or(false))
+        .chain(
+            order
+                .iter()
+                .copied()
+                .filter(|id| !visible.get(*id).copied().unwrap_or(false)),
+        )
+        .collect()
+}
+
+#[repr(C)]
+struct HeaderItemW {
+    mask: u32,
+    width: i32,
+    text: *mut u16,
+    bitmap: Handle,
+    text_max: i32,
+    format: i32,
+    lparam: isize,
+    image: i32,
+    order: i32,
+    item_type: u32,
+    filter: *mut c_void,
+    state: u32,
+}
+
+fn local_timestamp_key(value: &str) -> Option<(u32, u32, u32, u32, u32, u32)> {
+    let (date, time) = value.split_once(' ')?;
+    let mut date = date.split('/');
+    let day = date.next()?.parse().ok()?;
+    let month = date.next()?.parse().ok()?;
+    let year = date.next()?.parse().ok()?;
+    if date.next().is_some() {
+        return None;
+    }
+    let mut time = time.split(':');
+    let hour = time.next()?.parse().ok()?;
+    let minute = time.next()?.parse().ok()?;
+    let second = time.next()?.parse().ok()?;
+    if time.next().is_some() {
+        return None;
+    }
+    Some((year, month, day, hour, minute, second))
+}
+
+fn compare_header_downloads(
+    a: &Download,
+    b: &Download,
+    sort: MainHeaderSort,
+    descending: bool,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let ordering = match sort {
+        MainHeaderSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        MainHeaderSort::Size => a.total.cmp(&b.total),
+        MainHeaderSort::Progress => a
+            .list_fraction()
+            .partial_cmp(&b.list_fraction())
+            .unwrap_or(Ordering::Equal),
+        MainHeaderSort::Remaining => match (a.list_remaining(), b.list_remaining()) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(a), Some(b)) if descending => b.cmp(&a),
+            (Some(a), Some(b)) => a.cmp(&b),
+        },
+        MainHeaderSort::TransferRate => a.list_rate().cmp(&b.list_rate()),
+        MainHeaderSort::LastAttempt => match (
+            local_timestamp_key(&a.last_attempt_at),
+            local_timestamp_key(&b.last_attempt_at),
+        ) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(a), Some(b)) => {
+                let order = a.cmp(&b);
+                if descending { order.reverse() } else { order }
+            }
+        },
+    };
+    if matches!(sort, MainHeaderSort::LastAttempt | MainHeaderSort::Remaining) {
+        ordering
+    } else if descending {
+        ordering.reverse()
+    } else {
+        ordering
+    }
+}
 const TOOLTIP_BUTTON_IDS: [i32; 14] = [
     100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 150, 111, 112,
 ];
@@ -377,6 +513,8 @@ struct App {
     sort_menu: Handle,
     language_menu: Handle,
     sort_mode: usize,
+    header_sort: Option<MainHeaderSort>,
+    header_sort_descending: bool,
     categories_visible: bool,
     toolbar_large: bool,
     tray_style: u8,
@@ -388,7 +526,8 @@ struct App {
     find_window: Hwnd,
     speed_window: Hwnd,
     columns_window: Hwnd,
-    columns_checks: Vec<Hwnd>,
+    columns_list: Hwnd,
+    columns_refreshing: bool,
     columns_order: Vec<usize>,
     columns_visible: [bool; 12],
     columns_widths: [i32; 12],
@@ -1265,7 +1404,7 @@ unsafe fn theme() {
         DwmSetWindowAttribute(h, 20, &dark as *const _ as *const c_void, 4);
         InvalidateRect(h, null(), 1);
     }
-    for l in [(*APP).list, (*APP).connections, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626), item((*APP).torrent_window, 721), item((*APP).torrent_window, 724), item((*APP).torrent_window, 725), item((*APP).torrent_window, 726)] {
+    for l in [(*APP).list, (*APP).connections, (*APP).columns_list, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626), item((*APP).torrent_window, 721), item((*APP).torrent_window, 724), item((*APP).torrent_window, 725), item((*APP).torrent_window, 726)] {
         if l.is_null() {
             continue;
         }
@@ -2071,6 +2210,198 @@ unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i
     }
     l
 }
+fn columns_list_column(order: &[usize], row: i32) -> Option<usize> {
+    usize::try_from(row).ok().and_then(|row| order.get(row).copied())
+}
+
+fn columns_list_visibility(old_state: u32, new_state: u32, changed: u32) -> Option<bool> {
+    const LVIF_STATE: u32 = 0x0008;
+    const LVIS_STATEIMAGEMASK: u32 = 0xf000;
+    if changed & LVIF_STATE == 0 || old_state & LVIS_STATEIMAGEMASK == new_state & LVIS_STATEIMAGEMASK {
+        return None;
+    }
+    Some(new_state & LVIS_STATEIMAGEMASK == 0x2000)
+}
+
+fn columns_show_last(order: &mut Vec<usize>, visible: &mut [bool; 12], column: usize) -> bool {
+    if column >= visible.len() || visible[column] || !order.contains(&column) {
+        return false;
+    }
+    order.retain(|id| *id != column);
+    let insert_at = order
+        .iter()
+        .rposition(|id| visible[*id])
+        .map_or(0, |position| position + 1);
+    order.insert(insert_at, column);
+    visible[column] = true;
+    true
+}
+
+fn columns_hide(visible: &mut [bool; 12], column: usize) -> bool {
+    if column >= visible.len() || !visible[column] || visible.iter().filter(|shown| **shown).count() <= 1 {
+        return false;
+    }
+    visible[column] = false;
+    true
+}
+
+#[cfg(test)]
+mod columns_dialog_tests {
+    use super::*;
+
+    #[test]
+    fn list_rows_follow_saved_order_and_reject_invalid_indices() {
+        let order = [3, 8, 1];
+        assert_eq!(columns_list_column(&order, 0), Some(3));
+        assert_eq!(columns_list_column(&order, 2), Some(1));
+        assert_eq!(columns_list_column(&order, -1), None);
+        assert_eq!(columns_list_column(&order, 3), None);
+    }
+
+    #[test]
+    fn checkbox_state_changes_are_separate_from_row_selection() {
+        assert_eq!(columns_list_visibility(0x1000, 0x2000, 0x0008), Some(true));
+        assert_eq!(columns_list_visibility(0x2000, 0x1000, 0x0008), Some(false));
+        assert_eq!(columns_list_visibility(0x1000, 0x1002, 0x0008), None);
+        assert_eq!(columns_list_visibility(0x1000, 0x2000, 0x0002), None);
+    }
+
+    #[test]
+    fn showing_a_hidden_column_appends_it_after_the_visible_columns() {
+        let mut order = vec![0, 1, 2, 3, 4];
+        let mut visible = [false; 12];
+        visible[0] = true;
+        visible[2] = true;
+        visible[4] = true;
+
+        assert!(columns_show_last(&mut order, &mut visible, 1));
+        assert_eq!(order, vec![0, 2, 3, 4, 1]);
+        assert_eq!(&visible[..5], &[true, true, true, false, true]);
+        assert!(!columns_show_last(&mut order, &mut visible, 1));
+        assert!(!columns_show_last(&mut order, &mut visible, 12));
+    }
+
+    #[test]
+    fn hiding_keeps_one_column_and_allows_the_name_column_to_be_hidden() {
+        let mut visible = [true; 12];
+        assert!(columns_hide(&mut visible, 0));
+        assert!(!visible[0]);
+        for (index, shown) in visible.iter_mut().enumerate().skip(1) {
+            *shown = index == 1;
+        }
+        assert!(!columns_hide(&mut visible, 1));
+        assert!(!columns_hide(&mut visible, 12));
+    }
+
+    #[test]
+    fn opening_columns_groups_visible_first_without_reordering_visible_columns() {
+        let order = [4, 0, 5, 2, 3, 1];
+        let mut visible = [false; 12];
+        for id in [4, 2, 1] {
+            visible[id] = true;
+        }
+        assert_eq!(columns_visible_first(&order, &visible), vec![4, 2, 1, 0, 5, 3]);
+        assert_eq!(order, [4, 0, 5, 2, 3, 1]);
+    }
+
+    #[test]
+    fn header_sort_supports_only_the_requested_fields_and_toggles_direction() {
+        assert_eq!(main_header_sort_for_column(0), Some(MainHeaderSort::Name));
+        assert_eq!(main_header_sort_for_column(1), None);
+        assert_eq!(main_header_sort_for_column(7), None);
+        assert_eq!(
+            next_header_sort_state(None, false, MainHeaderSort::Name),
+            (MainHeaderSort::Name, false)
+        );
+        assert_eq!(
+            next_header_sort_state(Some(MainHeaderSort::Name), false, MainHeaderSort::Name),
+            (MainHeaderSort::Name, true)
+        );
+        assert_eq!(
+            next_header_sort_state(Some(MainHeaderSort::Name), true, MainHeaderSort::Size),
+            (MainHeaderSort::Size, false)
+        );
+        assert_eq!(
+            main_header_sort_glyph(0, Some(MainHeaderSort::Name), false),
+            Some("▲")
+        );
+        assert_eq!(
+            main_header_sort_glyph(0, Some(MainHeaderSort::Name), true),
+            Some("▼")
+        );
+        assert_eq!(main_header_sort_glyph(2, Some(MainHeaderSort::Name), false), None);
+        assert_eq!(main_header_sort_glyph(1, Some(MainHeaderSort::Name), false), None);
+        assert_eq!(main_header_sort_glyph(7, Some(MainHeaderSort::Name), false), None);
+    }
+
+    #[test]
+    fn last_attempt_sort_uses_chronological_local_timestamp_order() {
+        assert!(
+            local_timestamp_key("02/01/2026 00:01:00")
+                > local_timestamp_key("31/12/2025 23:59:59")
+        );
+        assert_eq!(local_timestamp_key("not a date"), None);
+    }
+
+    #[test]
+    fn header_sort_compares_values_and_reverses_each_supported_field() {
+        let mut smaller = Download::demo();
+        smaller.name = "alpha.zip".into();
+        smaller.total = 100;
+        smaller.parts = [0; 32];
+        smaller.parts[0] = 10;
+        smaller.status = Status::Running;
+        smaller.real = true;
+        smaller.total_known = true;
+        smaller.actual_rate = 10;
+        smaller.last_attempt_at = "31/12/2025 23:59:59".into();
+
+        let mut larger = smaller.clone();
+        larger.name = "Beta.zip".into();
+        larger.total = 200;
+        larger.parts[0] = 60;
+        larger.actual_rate = 20;
+        larger.last_attempt_at = "02/01/2026 00:01:00".into();
+
+        for sort in [
+            MainHeaderSort::Name,
+            MainHeaderSort::Size,
+            MainHeaderSort::Progress,
+            MainHeaderSort::TransferRate,
+            MainHeaderSort::LastAttempt,
+        ] {
+            assert_eq!(
+                compare_header_downloads(&smaller, &larger, sort, false),
+                std::cmp::Ordering::Less,
+                "{sort:?} ascending"
+            );
+            assert_eq!(
+                compare_header_downloads(&smaller, &larger, sort, true),
+                std::cmp::Ordering::Greater,
+                "{sort:?} descending"
+            );
+        }
+        assert_eq!(
+            compare_header_downloads(
+                &smaller,
+                &larger,
+                MainHeaderSort::Remaining,
+                false
+            ),
+            std::cmp::Ordering::Greater
+        );
+        assert_eq!(
+            compare_header_downloads(
+                &smaller,
+                &larger,
+                MainHeaderSort::Remaining,
+                true
+            ),
+            std::cmp::Ordering::Less
+        );
+    }
+}
+
 fn columns_path(dir: &std::path::Path) -> PathBuf {
     dir.join("columns-v1.dat")
 }
@@ -2144,7 +2475,7 @@ unsafe fn apply_columns() {
     }
     for id in 0..12 {
         let mut col: LvColumn = zeroed();
-        col.mask = 1;
+        col.mask = 2; // LVCF_WIDTH; without this the list view ignores width changes.
         col.width = if (*APP).columns_visible[id] {
             sc((*APP).main, (*APP).columns_widths[id])
         } else {
@@ -2173,14 +2504,45 @@ unsafe fn columns_commit_width(h: Hwnd) {
         }
     }
 }
+unsafe fn columns_list_rebuild() {
+    let list = (*APP).columns_list;
+    if list.is_null() { return; }
+    (*APP).columns_refreshing = true;
+    SendMessageW(list, 0x1009, 0, 0); // LVM_DELETEALLITEMS
+    for (row, id) in (*APP).columns_order.iter().copied().enumerate() {
+        let mut text = wide(headings()[id]);
+        let mut entry: LvItem = zeroed();
+        entry.mask = 1 | 8; // LVIF_TEXT | LVIF_STATE
+        entry.item = row as i32;
+        entry.state = (if (*APP).columns_visible[id] { 0x2000 } else { 0x1000 })
+            | if id == (*APP).columns_selected { 0x0002 } else { 0 };
+        entry.state_mask = 0xf000 | 0x0002;
+        entry.text = text.as_mut_ptr();
+        entry.text_max = text.len() as i32;
+        SendMessageW(list, 0x104d, 0, &entry as *const _ as isize); // LVM_INSERTITEMW
+    }
+    (*APP).columns_refreshing = false;
+    if let Some(row) = (*APP).columns_order.iter().position(|id| *id == (*APP).columns_selected) {
+        SendMessageW(list, 0x1013, row, 0); // LVM_ENSUREVISIBLE
+    }
+    InvalidateRect(list, null(), 1);
+}
 unsafe fn columns_dialog_refresh(h: Hwnd) {
-    for (row, id) in (*APP).columns_order.clone().iter().enumerate() {
-        let check = (&(*APP).columns_checks)[*id];
-        MoveWindow(check, sc(h, 24), sc(h, 137 + row as i32 * 27), sc(h, 22), sc(h, 25), 1);
-        SendMessageW(check, 0xf1, (*APP).columns_visible[*id] as usize, 0);
-        let name = item(h, 930 + *id as i32);
-        set_text(name, &format!("{}{}", if *id == (*APP).columns_selected { "› " } else { "" }, headings()[*id]));
-        MoveWindow(name, sc(h, 50), sc(h, 140 + row as i32 * 27), sc(h, 414), sc(h, 22), 1);
+    if !(*APP).columns_list.is_null() {
+        (*APP).columns_refreshing = true;
+        for (row, id) in (*APP).columns_order.iter().copied().enumerate() {
+            let mut text = wide(headings()[id]);
+            let mut entry: LvItem = zeroed();
+            entry.mask = 1 | 8; // LVIF_TEXT | LVIF_STATE
+            entry.item = row as i32;
+            entry.state = (if (*APP).columns_visible[id] { 0x2000 } else { 0x1000 })
+                | if id == (*APP).columns_selected { 0x0002 } else { 0 };
+            entry.state_mask = 0xf000 | 0x0002;
+            entry.text = text.as_mut_ptr();
+            entry.text_max = text.len() as i32;
+            SendMessageW((*APP).columns_list, 0x104c, 0, &entry as *const _ as isize); // LVM_SETITEMW
+        }
+        (*APP).columns_refreshing = false;
     }
     set_text(
         item(h, 917),
@@ -2224,20 +2586,20 @@ unsafe fn open_columns_dialog() {
         SetForegroundWindow((*APP).columns_window);
         return;
     }
+    (*APP).columns_order = columns_visible_first(&(*APP).columns_order, &(*APP).columns_visible);
     let h = window(ui_text("Colunas"), 740, 590, (*APP).main, false);
     (*APP).columns_window = h;
-    (*APP).columns_checks.clear();
     (*APP).columns_selected = 0;
     label(h, ui_text("Selecione as colunas que você gostaria de deixar visíveis. Utilize os botões mover para cima e mover para baixo para organizar as colunas."), 921, [22, 18, 690, 92]);
-    for (id, title) in headings().iter().enumerate() {
-        // Box alone toggles visibility; the name beside it only selects
-        // the column (Andre, 2026-12-25).
-        checkbox(h, "", 900 + id as i32, [24, 137 + id as i32 * 27, 22, 25]);
-        ctrl(h, "STATIC", title, 930 + id as i32, 0x80 | 0x100, [50, 140 + id as i32 * 27, 414, 22]);
-        let check = item(h, 900 + id as i32);
-        SendMessageW(check, 0xf1, (*APP).columns_visible[id] as usize, 0);
-        (*APP).columns_checks.push(check);
-    }
+    let list = ctrl(h, "SysListView32", "", 942, 0x00800000 | TABSTOP | 1 | 4 | 8 | 0x4000, [24, 132, 450, 210]);
+    (*APP).columns_list = list;
+    SendMessageW(list, 0x1036, 0, 0x10024); // Double buffer, checkboxes and full-row selection.
+    let mut title = wide(ui_text("filename"));
+    let mut column: LvColumn = zeroed();
+    column.mask = 6;
+    column.width = sc(h, 420);
+    column.text = title.as_mut_ptr();
+    SendMessageW(list, 0x1061, 0, &column as *const _ as isize);
     button(h, ui_text("Mover para cima"), 912, [500, 135, 205, 42]);
     button(h, ui_text("Mover para baixo"), 913, [500, 187, 205, 42]);
     button(h, ui_text("Mostrar"), 914, [500, 239, 205, 42]);
@@ -2247,18 +2609,19 @@ unsafe fn open_columns_dialog() {
         h,
         ui_text("A coluna selecionada deve ter"),
         922,
-        [24, 490, 250, 28],
+        [24, 390, 250, 28],
     );
     edit(
         h,
         &(*APP).columns_widths[0].to_string(),
         917,
-        [282, 486, 76, 32],
+        [282, 386, 76, 32],
     );
-    label(h, ui_text("pixels de largura"), 923, [366, 490, 150, 28]);
-    label(h, "", 920, [24, 464, 460, 24]);
+    label(h, ui_text("pixels de largura"), 923, [366, 390, 150, 28]);
+    label(h, "", 920, [24, 360, 460, 24]);
     button(h, "OK", 918, [390, 535, 145, 36]);
     button(h, ui_text("Cancelar"), 919, [555, 535, 145, 36]);
+    columns_list_rebuild();
     columns_dialog_refresh(h);
     EnableWindow((*APP).main, 0);
     theme();
@@ -2270,26 +2633,6 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
         return false;
     }
     match id {
-        930..=941 => {
-            columns_commit_width(h);
-            (*APP).columns_selected = (id - 930) as usize;
-            columns_dialog_refresh(h);
-        }
-        900..=911 => {
-            let col = (id - 900) as usize;
-            let requested = check(h, id);
-            if !requested && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
-                MessageBoxW(
-                    h,
-                    wide(ui_text("Mantenha pelo menos uma coluna visível.")).as_ptr(),
-                    wide("FlowDM").as_ptr(),
-                    0x30,
-                );
-            } else {
-                (*APP).columns_visible[col] = requested;
-            }
-            columns_dialog_refresh(h);
-        }
         912 | 913 => {
             columns_commit_width(h);
             let pos = (*APP)
@@ -2303,20 +2646,26 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
             if id == 913 && pos + 1 < 12 {
                 (*APP).columns_order.swap(pos, pos + 1);
             }
+            columns_list_rebuild();
             columns_dialog_refresh(h);
             apply_columns();
         }
         914 | 915 => {
-            if id == 915 && (*APP).columns_visible.iter().filter(|v| **v).count() == 1 {
+            if id == 914 {
+                columns_show_last(
+                    &mut (*APP).columns_order,
+                    &mut (*APP).columns_visible,
+                    (*APP).columns_selected,
+                );
+            } else if !columns_hide(&mut (*APP).columns_visible, (*APP).columns_selected) {
                 MessageBoxW(
                     h,
                     wide(ui_text("Mantenha pelo menos uma coluna visível.")).as_ptr(),
                     wide("FlowDM").as_ptr(),
                     0x30,
                 );
-            } else {
-                (*APP).columns_visible[(*APP).columns_selected] = id == 914;
             }
+            columns_list_rebuild();
             columns_dialog_refresh(h);
             apply_columns();
         }
@@ -2326,6 +2675,7 @@ unsafe fn columns_dialog_command(h: Hwnd, id: i32) -> bool {
             (*APP).columns_visible = DEFAULT_COLUMN_VISIBILITY;
             (*APP).columns_widths = DEFAULT_COLUMN_WIDTHS;
             (*APP).columns_selected = 0;
+            columns_list_rebuild();
             columns_dialog_refresh(h);
             apply_columns();
         }
@@ -2401,6 +2751,28 @@ unsafe fn tree_node(text: &str, parent: Handle, param: isize) -> Handle {
     ins.item.param = param;
     SendMessageW((*APP).tree, 0x1132, 0, &ins as *const _ as isize) as Handle
 }
+unsafe fn update_main_sort_indicator() {
+    if (*APP).list.is_null() {
+        return;
+    }
+    let header = SendMessageW((*APP).list, 0x101f, 0, 0) as Hwnd; // LVM_GETHEADER
+    if header.is_null() {
+        return;
+    }
+    for column in 0..12 {
+        let mut entry: HeaderItemW = zeroed();
+        entry.mask = 0x0004; // HDI_FORMAT
+        if SendMessageW(header, 0x120b, column, &mut entry as *mut _ as isize) == 0 {
+            continue;
+        }
+        entry.format &= !(0x0200 | 0x0400); // Clear HDF_SORTDOWN and HDF_SORTUP.
+        if (*APP).header_sort.is_some_and(|sort| main_header_sort_for_column(column as i32) == Some(sort)) {
+            entry.format |= if (*APP).header_sort_descending { 0x0200 } else { 0x0400 };
+        }
+        entry.mask = 0x0004;
+        SendMessageW(header, 0x120c, column, &entry as *const _ as isize); // HDM_SETITEMW
+    }
+}
 unsafe fn rebuild_list() {
     (*APP).updating = true;
     SendMessageW((*APP).list, 0xb, 0, 0);
@@ -2420,35 +2792,42 @@ unsafe fn rebuild_list() {
         .collect();
     let mode = (*APP).sort_mode;
     let downloads = &(*APP).downloads;
-    (*APP).visible.sort_by(|a, b| {
-        let da = &downloads[*a];
-        let db = &downloads[*b];
-        match mode {
-            0 => da.id.cmp(&db.id),
-            1 => da.name.to_lowercase().cmp(&db.name.to_lowercase()),
-            2 => da.total.cmp(&db.total),
-            3 => da
-                .list_fraction()
-                .partial_cmp(&db.list_fraction())
-                .unwrap_or(std::cmp::Ordering::Equal),
-            4 => {
-                let ra = da.list_remaining().unwrap_or(u64::MAX);
-                let rb = db.list_remaining().unwrap_or(u64::MAX);
-                ra.cmp(&rb)
+    if let Some(header_sort) = (*APP).header_sort {
+        let descending = (*APP).header_sort_descending;
+        (*APP).visible.sort_by(|a, b| {
+            compare_header_downloads(&downloads[*a], &downloads[*b], header_sort, descending)
+        });
+    } else {
+        (*APP).visible.sort_by(|a, b| {
+            let da = &downloads[*a];
+            let db = &downloads[*b];
+            match mode {
+                0 => da.id.cmp(&db.id),
+                1 => da.name.to_lowercase().cmp(&db.name.to_lowercase()),
+                2 => da.total.cmp(&db.total),
+                3 => da
+                    .list_fraction()
+                    .partial_cmp(&db.list_fraction())
+                    .unwrap_or(std::cmp::Ordering::Equal),
+                4 => {
+                    let ra = da.list_remaining().unwrap_or(u64::MAX);
+                    let rb = db.list_remaining().unwrap_or(u64::MAX);
+                    ra.cmp(&rb)
+                }
+                5 => db.list_rate().cmp(&da.list_rate()),
+                6 => da
+                    .description
+                    .to_lowercase()
+                    .cmp(&db.description.to_lowercase()),
+                7 => da
+                    .destination
+                    .to_lowercase()
+                    .cmp(&db.destination.to_lowercase()),
+                8 | 9 => da.url.to_lowercase().cmp(&db.url.to_lowercase()),
+                _ => da.id.cmp(&db.id),
             }
-            5 => db.list_rate().cmp(&da.list_rate()),
-            6 => da
-                .description
-                .to_lowercase()
-                .cmp(&db.description.to_lowercase()),
-            7 => da
-                .destination
-                .to_lowercase()
-                .cmp(&db.destination.to_lowercase()),
-            8 | 9 => da.url.to_lowercase().cmp(&db.url.to_lowercase()),
-            _ => da.id.cmp(&db.id),
-        }
-    });
+        });
+    }
     let indices = (*APP).visible.clone();
     for (row, idx) in indices.iter().enumerate() {
         cell(
@@ -2460,6 +2839,7 @@ unsafe fn rebuild_list() {
         );
     }
     update_list();
+    update_main_sort_indicator();
     let preserve_multiple = (*APP).selected_ids.len() > 1
         && (&(*APP).downloads).get((*APP).selection)
             .is_some_and(|d| (*APP).selected_ids.contains(&d.id));
@@ -6953,6 +7333,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             open_torrent();
         }
         650..=659 => {
+            (*APP).header_sort = None;
+            (*APP).header_sort_descending = false;
             (*APP).sort_mode = (id - 650) as usize;
             if !(*APP).sort_menu.is_null() {
                 CheckMenuRadioItem((*APP).sort_menu, 650, 659, id as u32, 0);
@@ -7774,6 +8156,46 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
 }
 unsafe fn notify(lp: isize) -> isize {
     let hdr = &*(lp as *const NmHdr);
+    if hdr.hwnd == (*APP).list && hdr.code == (-108i32) as u32 {
+        let click = &*(lp as *const SoundListChange);
+        if let Some(sort) = main_header_sort_for_column(click.subitem) {
+            let (sort, descending) = next_header_sort_state(
+                (*APP).header_sort,
+                (*APP).header_sort_descending,
+                sort,
+            );
+            (*APP).header_sort = Some(sort);
+            (*APP).header_sort_descending = descending;
+            rebuild_list();
+        }
+        return 0;
+    }
+    if hdr.hwnd == (*APP).columns_list && hdr.code == (-101i32) as u32 && !(*APP).columns_refreshing {
+        let change = &*(lp as *const SoundListChange);
+        if let Some(column) = columns_list_column(&(*APP).columns_order, change.row) {
+            if change.changed & 0x0008 != 0 && change.new_state & 0x0002 != 0 {
+                columns_commit_width((*APP).columns_window);
+                (*APP).columns_selected = column;
+            }
+            if let Some(visible) = columns_list_visibility(change.old_state, change.new_state, change.changed) {
+                if !visible && (*APP).columns_visible.iter().filter(|value| **value).count() == 1 {
+                    MessageBoxW((*APP).columns_window, wide(ui_text("Mantenha pelo menos uma coluna visível.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                } else if visible {
+                    columns_show_last(
+                        &mut (*APP).columns_order,
+                        &mut (*APP).columns_visible,
+                        column,
+                    );
+                    columns_list_rebuild();
+                    apply_columns();
+                } else if columns_hide(&mut (*APP).columns_visible, column) {
+                    apply_columns();
+                }
+            }
+            columns_dialog_refresh((*APP).columns_window);
+        }
+        return 0;
+    }
     if !(*APP).torrent_window.is_null() && torrent_notify(hdr) {
         return 0;
     }
@@ -7844,6 +8266,17 @@ unsafe fn notify(lp: isize) -> isize {
                 if let Some(s) = headers.get(draw.item) {
                     let mut r = draw.rect;
                     r.left += 6;
+                    let label = if hdr.hwnd == main_header {
+                        main_header_sort_glyph(
+                            draw.item as i32,
+                            (*APP).header_sort,
+                            (*APP).header_sort_descending,
+                        )
+                        .map(|glyph| format!("{s} {glyph}"))
+                        .unwrap_or_else(|| (*s).to_string())
+                    } else {
+                        (*s).to_string()
+                    };
                     draw_text(
                         draw.dc,
                         if hdr.hwnd == main_header {
@@ -7851,7 +8284,7 @@ unsafe fn notify(lp: isize) -> isize {
                         } else {
                             (*APP).progress
                         },
-                        s,
+                        &label,
                         r,
                         fg,
                         4 | 0x20 | 0x8000,
@@ -8434,7 +8867,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             }
             if h == (*APP).columns_window {
                 (*APP).columns_window = null_mut();
-                (*APP).columns_checks.clear();
+                (*APP).columns_list = null_mut();
+                (*APP).columns_refreshing = false;
                 let (order, visible, widths) = read_columns(&(*APP).persistence_dir);
                 (*APP).columns_order = order;
                 (*APP).columns_visible = visible;
@@ -8570,6 +9004,8 @@ pub fn run() {
             sort_menu: null_mut(),
             language_menu: null_mut(),
             sort_mode: 0,
+            header_sort: None,
+            header_sort_descending: false,
             categories_visible: true,
             toolbar_large: true,
             tray_style: 1,
@@ -8581,7 +9017,8 @@ pub fn run() {
             find_window: null_mut(),
             speed_window: null_mut(),
             columns_window: null_mut(),
-            columns_checks: Vec::new(),
+            columns_list: null_mut(),
+            columns_refreshing: false,
             columns_order: (0..12).collect(),
             columns_visible: DEFAULT_COLUMN_VISIBILITY,
             columns_widths: DEFAULT_COLUMN_WIDTHS,
