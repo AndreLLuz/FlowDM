@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.1.9; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.2.0; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.9-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/static/v1?label=Idiomas&message=39&color=7556D8)
 
-[Baixar FlowDM 0.1.9](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.9) · [Notas da versão 0.1.9](docs/release-v0.1.9.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.2.0](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.0) · [Notas da versão 0.2.0](docs/release-v0.2.0.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -43,6 +43,14 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 
 ---
+
+## Versão 0.2.0 — prévia experimental publicada
+
+A 0.2.0 inclui o encerramento ordenado do FlowDM pelo instalador e desinstalador, progresso visível ao baixar uma atualização automática e preparação da integração de navegador sem oferta pelo Registro. O instalador abre a loja oficial do navegador marcado somente quando a extensão ainda não está instalada.
+
+A regressão automatizada passou com 442 testes aprovados e nenhuma falha. Os testes da extensão, do helper/instalador e dos catálogos de idiomas também passaram. O pacote portátil e o instalador estão disponíveis nesta prévia; as ZIPs da extensão 0.2.0 estão preparadas para envio às lojas. As versões atualmente publicadas nas lojas são 0.1.7 na Chrome Web Store e 0.1.8 na Microsoft Edge Add-ons. Firefox e Opera ainda não têm suporte.
+
+Windows 10 e 11 (x64). Prévia experimental; Linux e macOS são planos futuros.
 
 ## Versão 0.1.9 — prévia experimental publicada
 
@@ -114,7 +122,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore contém a prévia experimental **0.1.8**. Consulte [docs/release-v0.1.8.md](docs/release-v0.1.8.md). As versões anteriores permanecem no histórico.
+Esta árvore contém a prévia experimental **0.2.0**. Consulte [docs/release-v0.2.0.md](docs/release-v0.2.0.md). As versões anteriores permanecem no histórico.
 
 ## Executar
 
