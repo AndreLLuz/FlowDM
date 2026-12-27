@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" role="img" aria-labelledby="title">
+  <title id="title">39 idiomas</title>
+  <linearGradient id="b" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r">
+    <rect width="80" height="20" rx="3" fill="#fff"/>
+  </clipPath>
+  <g clip-path="url(#r)">
+    <rect width="48" height="20" fill="#555"/>
+    <rect x="48" width="32" height="20" fill="#7556D8"/>
+    <rect width="80" height="20" fill="url(#b)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    <text x="24" y="15" fill="#010101" fill-opacity=".3">Idiomas</text>
+    <text x="24" y="14">Idiomas</text>
+    <text x="64" y="15" fill="#010101" fill-opacity=".3">39</text>
+    <text x="64" y="14">39</text>
+  </g>
+</svg>
