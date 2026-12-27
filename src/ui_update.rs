@@ -64,6 +64,7 @@ fn update_powershell(script: &str) -> std::process::Command {
 
 enum UpdateEvent {
     Checked(Option<UpdateRelease>, bool),
+    DownloadProgress { received: u64, total: u64 },
     Downloaded(Option<PathBuf>),
 }
 
@@ -85,13 +86,16 @@ unsafe fn check_for_update(manual: bool) {
 
 unsafe fn show_update(release: UpdateRelease) {
     let title = ui_format("update_title", &[env!("CARGO_PKG_VERSION").into(), release.version.clone()]);
-    let h = window(&title, 560, 205, (*APP).main, false);
+    let h = window(&title, 560, 235, (*APP).main, false);
     (*APP).update_window = h;
     (*APP).update_release = Some(release);
     label(h, ui_text("update_available"), 19201, [20, 21, 520, 48]);
     ctrl(h, "STATIC", ui_text("update_news"), 19202, 0x180, [20, 78, 250, 26]);
-    button(h, ui_text("update_now"), 19203, [145, 130, 185, 34]);
-    button(h, ui_text("update_dismiss"), 19204, [345, 130, 185, 34]);
+    ctrl(h, "STATIC", "", 19206, 0x180, [20, 108, 520, 24]);
+    let progress = ctrl(h, "msctls_progress32", "", 19205, 0x0009, [20, 137, 520, 20]);
+    SendMessageW(progress, 0x0406, 0, 1000);
+    button(h, ui_text("update_now"), 19203, [145, 180, 185, 34]);
+    button(h, ui_text("update_dismiss"), 19204, [345, 180, 185, 34]);
     theme();
     ShowWindow(h, 5);
 }
@@ -99,21 +103,53 @@ unsafe fn show_update(release: UpdateRelease) {
 unsafe fn poll_update() {
     let event = (*APP).update_events.as_ref().and_then(|rx| rx.try_recv().ok());
     let Some(event) = event else { return; };
-    (*APP).update_events = None;
-    (*APP).update_busy = false;
     if (*APP).closing { return; }
     match event {
         UpdateEvent::Checked(Some(release), manual) => {
+            (*APP).update_events = None;
+            (*APP).update_busy = false;
             if manual || update_preference(&(*APP).persistence_dir) { show_update(release); }
         }
-        UpdateEvent::Checked(None, true) => help_open_url(FLUXODM_RELEASES),
-        UpdateEvent::Checked(None, false) => {},
+        UpdateEvent::Checked(None, true) => {
+            (*APP).update_events = None;
+            (*APP).update_busy = false;
+            help_open_url(FLUXODM_RELEASES);
+        }
+        UpdateEvent::Checked(None, false) => {
+            (*APP).update_events = None;
+            (*APP).update_busy = false;
+        }
+        UpdateEvent::DownloadProgress { received, total } => {
+            if !(*APP).update_window.is_null() {
+                let (position, text) = update_download_progress(received, total);
+                let progress = item((*APP).update_window, 19205);
+                if total == 0 {
+                    SendMessageW(progress, 0x040a, 1, 30);
+                } else {
+                    SendMessageW(progress, 0x040a, 0, 0);
+                    SendMessageW(progress, 0x0402, position, 0);
+                }
+                set_text(item((*APP).update_window, 19206), &text);
+            }
+        }
         UpdateEvent::Downloaded(Some(path)) => {
+            (*APP).update_events = None;
+            (*APP).update_busy = false;
             (*APP).update_installer = Some(path);
             request_shutdown();
         }
         UpdateEvent::Downloaded(None) => {
-            MessageBoxW((*APP).main, wide(ui_text("update_failed")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            (*APP).update_events = None;
+            (*APP).update_busy = false;
+            if !(*APP).update_window.is_null() {
+                set_text(item((*APP).update_window, 19206), ui_text("update_failed"));
+                SendMessageW(item((*APP).update_window, 19205), 0x040a, 0, 0);
+                SendMessageW(item((*APP).update_window, 19205), 0x0402, 0, 0);
+                enable((*APP).update_window, 19203, true);
+                enable((*APP).update_window, 19204, true);
+            } else {
+                MessageBoxW((*APP).main, wide(ui_text("update_failed")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            }
         }
     }
 }
@@ -129,8 +165,11 @@ unsafe fn begin_update() {
     }
     if (*APP).update_busy { return; }
     let h = (*APP).update_window;
-    close_window(h);
     (*APP).update_busy = true;
+    set_text(item(h, 19206), &update_download_progress(0, 0).1);
+    SendMessageW(item(h, 19205), 0x040a, 1, 30);
+    SendMessageW(item(h, 19205), 0x0402, 0, 0);
+    enable(h, 19203, false);
     let (tx, rx) = std::sync::mpsc::channel();
     (*APP).update_events = Some(rx);
     std::thread::spawn(move || {
@@ -142,18 +181,101 @@ unsafe fn begin_update() {
             let dir = std::env::temp_dir().join(format!("FlowDM-update-{suffix}"));
             std::fs::create_dir(&dir).ok()?;
             let path = dir.join("setup.exe");
-            let status = update_powershell("$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing -Uri $env:FLOWDM_UPDATE_URL -OutFile $env:FLOWDM_UPDATE_FILE -TimeoutSec 900; if ((Get-FileHash -LiteralPath $env:FLOWDM_UPDATE_FILE -Algorithm SHA256).Hash -ne $env:FLOWDM_UPDATE_HASH) { exit 1 }")
+            let progress_path = dir.join("progress.txt");
+            let script = r#"
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$request = [Net.HttpWebRequest]::Create($env:FLOWDM_UPDATE_URL)
+$request.UserAgent = 'FlowDM'
+$request.Timeout = 900000
+$request.ReadWriteTimeout = 900000
+$response = $request.GetResponse()
+$total = $response.ContentLength
+$source = $response.GetResponseStream()
+$target = [IO.File]::Create($env:FLOWDM_UPDATE_FILE)
+$buffer = New-Object byte[] 65536
+$received = 0L
+$reported = 0L
+$clock = [Diagnostics.Stopwatch]::StartNew()
+try {
+    while (($count = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+        $target.Write($buffer, 0, $count)
+        $received += $count
+        if (($received - $reported) -ge 524288 -or $clock.ElapsedMilliseconds -ge 200) {
+            $totalText = if ($total -gt 0) { [string]$total } else { '0' }
+            [IO.File]::WriteAllText($env:FLOWDM_UPDATE_PROGRESS, ($received.ToString() + [Environment]::NewLine + $totalText), [Text.Encoding]::ASCII)
+            $reported = $received
+            $clock.Restart()
+        }
+    }
+    $target.Flush()
+} finally {
+    $target.Dispose()
+    $source.Dispose()
+    $response.Dispose()
+}
+$totalText = if ($total -gt 0) { [string]$total } else { '0' }
+[IO.File]::WriteAllText($env:FLOWDM_UPDATE_PROGRESS, ($received.ToString() + [Environment]::NewLine + $totalText), [Text.Encoding]::ASCII)
+if ((Get-FileHash -LiteralPath $env:FLOWDM_UPDATE_FILE -Algorithm SHA256).Hash -ne $env:FLOWDM_UPDATE_HASH) { exit 1 }
+"#;
+            let mut child = match update_powershell(script)
                 .env("FLOWDM_UPDATE_URL", release.installer_url())
-                .env("FLOWDM_UPDATE_FILE", &path).env("FLOWDM_UPDATE_HASH", &release.digest)
-                .status().ok();
-            if status.is_some_and(|s| s.success()) { Some(path) } else {
-                let _ = std::fs::remove_file(&path);
-                let _ = std::fs::remove_dir(&dir);
-                None
+                .env("FLOWDM_UPDATE_FILE", &path)
+                .env("FLOWDM_UPDATE_PROGRESS", &progress_path)
+                .env("FLOWDM_UPDATE_HASH", &release.digest)
+                .spawn() {
+                Ok(child) => child,
+                Err(_) => {
+                    let _ = std::fs::remove_dir(&dir);
+                    return None;
+                }
+            };
+            let mut last_progress = None;
+            loop {
+                if let Ok(contents) = std::fs::read_to_string(&progress_path) {
+                    let mut lines = contents.lines();
+                    let received = lines.next().and_then(|value| value.parse::<u64>().ok());
+                    let total = lines.next().and_then(|value| value.parse::<u64>().ok());
+                    if let (Some(received), Some(total)) = (received, total) {
+                        if last_progress != Some((received, total)) {
+                            let _ = tx.send(UpdateEvent::DownloadProgress { received, total });
+                            last_progress = Some((received, total));
+                        }
+                    }
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        let _ = std::fs::remove_file(&progress_path);
+                        if status.success() {
+                            return Some(path);
+                        }
+                        let _ = std::fs::remove_file(&path);
+                        let _ = std::fs::remove_dir(&dir);
+                        return None;
+                    }
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(150)),
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = std::fs::remove_file(&progress_path);
+                        let _ = std::fs::remove_file(&path);
+                        let _ = std::fs::remove_dir(&dir);
+                        return None;
+                    }
+                }
             }
         })();
         let _ = tx.send(UpdateEvent::Downloaded(result));
     });
+}
+
+fn update_download_progress(received: u64, total: u64) -> (usize, String) {
+    if total == 0 {
+        return (0, format!("—% · {} / —", size(received)));
+    }
+    let downloaded = (received as u128).min(total as u128);
+    let per_mille = (downloaded * 1000 / total as u128) as usize;
+    let percent = (downloaded * 100 / total as u128) as u64;
+    (per_mille, format!("{percent}% · {} / {}", size(received.min(total)), size(total)))
 }
 
 unsafe fn launch_update_installer() {
@@ -193,6 +315,13 @@ try {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+    #[test]
+    fn download_progress_formats_percent_and_downloaded_over_total() {
+        assert_eq!(update_download_progress(5 * 1024 * 1024, 10 * 1024 * 1024),
+            (500, "50% · 5,000 MB / 10,000 MB".to_string()));
+        assert_eq!(update_download_progress(20, 10).0, 1000);
+        assert_eq!(update_download_progress(0, 0), (0, "—% · 0,000 MB / —".to_string()));
+    }
     #[test]
     fn numeric_versions_compare_correctly() {
         assert!(update_version("v0.1.10") > update_version("0.1.9"));
