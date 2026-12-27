@@ -240,6 +240,7 @@ fn deliver_to_app(
     executable: &Path,
     url: &str,
     filename: Option<&str>,
+    request_headers: Option<&str>,
     timeout: std::time::Duration,
 ) -> Value {
     use crate::browser_ipc::{forward_download, ForwardResult};
@@ -248,7 +249,7 @@ fn deliver_to_app(
         "ok":false,
         "error":"FlowDM ocupado; feche a janela de confirmacao e tente novamente"
     });
-    match forward_download(url, filename) {
+    match forward_download(url, filename, request_headers) {
         ForwardResult::Delivered => return delivered,
         ForwardResult::Busy => return busy,
         ForwardResult::NotRunning => {}
@@ -260,7 +261,7 @@ fn deliver_to_app(
         return json!({"ok":false,"error":"nao foi possivel abrir o FlowDM"});
     };
     let outcome = wait_for_delivery(
-        || forward_download(url, filename),
+        || forward_download(url, filename, request_headers),
         || child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(Some(_)))),
         timeout.saturating_sub(started.elapsed()),
     );
@@ -322,16 +323,72 @@ pub fn valid_url(input: &str) -> bool {
         && url.password().is_none()
         && !url.host_str().is_some_and(|h| h.contains('%'))
 }
-pub fn validate_local_payload(value: &Value) -> Option<(&str, Option<&str>)> {
+const GOOGLE_DOWNLOAD_HOSTS: [&str; 2] = [
+    "drive.usercontent.google.com",
+    "takeout-download-drive.usercontent.google.com",
+];
+pub(crate) fn google_download_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed.host_str().is_some_and(|host| GOOGLE_DOWNLOAD_HOSTS.contains(&host))
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+    })
+}
+fn safe_browser_header_value(value: &str, max: usize) -> bool {
+    value.len() <= max && !value.chars().any(char::is_control)
+}
+fn browser_headers_from_value(url: &str, value: &Value) -> Option<String> {
+    if !google_download_url(url) { return None; }
     let object = value.as_object()?;
-    if object.keys().any(|key| !matches!(key.as_str(), "url" | "filename")) { return None; }
+    const ALLOWED: [(&str, &str, usize); 4] = [
+        ("cookie", "Cookie", 16_384),
+        ("user-agent", "User-Agent", 2_048),
+        ("accept", "Accept", 2_048),
+        ("referer", "Referer", 8_192),
+    ];
+    if object.keys().any(|key| !ALLOWED.iter().any(|(name, _, _)| name == key)) { return None; }
+    let mut output = String::new();
+    for (json_name, header_name, max) in ALLOWED {
+        if let Some(value) = object.get(json_name) {
+            let value = value.as_str()?;
+            if !safe_browser_header_value(value, max) { return None; }
+            if !value.is_empty() { output.push_str(&format!("{header_name}: {value}\r\n")); }
+        }
+    }
+    (output.len() <= 28_672).then_some(output)
+}
+fn validate_browser_header_block(url: &str, headers: &str) -> Option<String> {
+    if !google_download_url(url) || headers.len() > 28_672 { return None; }
+    let mut values = serde_json::Map::new();
+    for line in headers.lines() {
+        let (name, value) = line.split_once(':')?;
+        let json_name = match name.trim().to_ascii_lowercase().as_str() {
+            "cookie" => "cookie",
+            "user-agent" => "user-agent",
+            "accept" => "accept",
+            "referer" => "referer",
+            _ => return None,
+        };
+        if values.contains_key(json_name) { return None; }
+        values.insert(json_name.to_owned(), Value::String(value.trim().to_owned()));
+    }
+    browser_headers_from_value(url, &Value::Object(values))
+}
+pub fn validate_local_payload(value: &Value) -> Option<(&str, Option<&str>, Option<String>)> {
+    let object = value.as_object()?;
+    if object.keys().any(|key| !matches!(key.as_str(), "url" | "filename" | "request_headers")) { return None; }
     let url = object.get("url")?.as_str()?;
     if !valid_url(url) { return None; }
     let filename = match object.get("filename") {
         Some(value) => Some(value.as_str().filter(|name| valid_filename(name))?),
         None => None,
     };
-    Some((url, filename))
+    let request_headers = match object.get("request_headers") {
+        Some(value) => Some(validate_browser_header_block(url, value.as_str()?)?),
+        None => None,
+    };
+    Some((url, filename, request_headers))
 }
 
 pub fn process_message(
@@ -403,10 +460,10 @@ pub fn process_message(
                 Err(error) => json!({"ok":false,"error":format!("nao foi possivel salvar regras: {error}")}),
             }
         }
-        Some("download") if (3..=5).contains(&obj.len()) => {
+        Some("download") if (3..=6).contains(&obj.len()) => {
             if obj
                 .keys()
-                .any(|k| !["version", "type", "url", "filename", "automatic"].contains(&k.as_str()))
+                .any(|k| !["version", "type", "url", "filename", "automatic", "request_headers"].contains(&k.as_str()))
             {
                 return json!({"ok":false,"error":"campos nao permitidos"});
             }
@@ -425,6 +482,13 @@ pub fn process_message(
             if !valid_url(url) {
                 return json!({"ok":false,"error":"URL HTTP/HTTPS invalida"});
             }
+            let request_headers = match obj.get("request_headers") {
+                Some(value) => match browser_headers_from_value(url, value) {
+                    Some(headers) => Some(headers),
+                    None => return json!({"ok":false,"error":"cabecalhos de navegador invalidos"}),
+                },
+                None => None,
+            };
             if automatic && !crate::browser_rules::automatic_capture_allowed(url) {
                 return json!({"ok":false,"excluded":true,"error":"captura automatica desativada para esta regra"});
             }
@@ -435,7 +499,7 @@ pub fn process_message(
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
             {
-                return deliver_to_app(executable, url, filename, HOST_START_TIMEOUT);
+                return deliver_to_app(executable, url, filename, request_headers.as_deref(), HOST_START_TIMEOUT);
             }
             #[cfg(not(windows))]
             {
@@ -567,6 +631,39 @@ mod tests {
             assert!(!valid_url(u), "{u}");
         }
         assert!(valid_url("https://example.org/a.zip?x=1"));
+    }
+    #[test]
+    fn browser_auth_headers_are_allowlisted_scoped_and_never_accept_header_injection() {
+        let url = "https://takeout-download-drive.usercontent.google.com/download/export.zip?token=x";
+        let headers = json!({
+            "cookie":"SID=session-value; HSID=another",
+            "user-agent":"Chrome/123",
+            "accept":"*/*",
+            "referer":"https://takeout.google.com/"
+        });
+        let block = browser_headers_from_value(url, &headers).unwrap();
+        assert!(block.contains("Cookie: SID=session-value; HSID=another\r\n"));
+        assert!(block.contains("User-Agent: Chrome/123\r\n"));
+        assert!(browser_headers_from_value("https://example.org/file.zip", &headers).is_none());
+        assert!(browser_headers_from_value(url, &json!({"cookie":"a\r\nHost: attacker.test"})).is_none());
+        assert!(browser_headers_from_value(url, &json!({"authorization":"Bearer secret"})).is_none());
+        assert!(validate_browser_header_block(url, &block).is_some());
+        assert!(validate_browser_header_block("https://example.org/file.zip", &block).is_none());
+    }
+    #[test]
+    fn local_payload_carries_only_validated_google_headers() {
+        let valid = json!({
+            "url":"https://drive.usercontent.google.com/download?id=1",
+            "filename":"export.zip",
+            "request_headers":"Cookie: SID=session\r\n"
+        });
+        let (_, _, headers) = validate_local_payload(&valid).unwrap();
+        assert_eq!(headers.as_deref(), Some("Cookie: SID=session\r\n"));
+        let invalid = json!({
+            "url":"https://example.org/file.zip",
+            "request_headers":"Cookie: SID=session\r\n"
+        });
+        assert!(validate_local_payload(&invalid).is_none());
     }
     #[test]
     fn framing() {

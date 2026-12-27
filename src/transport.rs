@@ -234,6 +234,140 @@ fn strong_etag(value: Option<String>) -> Option<String> {
                 .all(|&b| b == 0x21 || (0x23..=0x7e).contains(&b) || b >= 0x80)
     })
 }
+// RFC 9110 permits a Last-Modified date as a strong validator when the
+// client has a Date at least 60 seconds later and no entity tag exists.
+fn strong_modified_date(last_modified: Option<String>, date: Option<String>) -> Option<String> {
+    let modified = httpdate::parse_http_date(last_modified.as_deref()?).ok()?;
+    let response_date = httpdate::parse_http_date(date.as_deref()?).ok()?;
+    let age = response_date.duration_since(modified).ok()?;
+    (age.as_secs() >= 60).then(|| httpdate::fmt_http_date(modified))
+}
+fn google_range_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && matches!(parsed.host_str(), Some("drive.usercontent.google.com" | "takeout-download-drive.usercontent.google.com"))
+    })
+}
+const GOOGLE_ZIP_TAG_PREFIX: &str = "google-zip-tag:";
+fn google_archive_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed.host_str() == Some("takeout-download-drive.usercontent.google.com")
+            && parsed.port_or_known_default() == Some(443)
+            && parsed.username().is_empty() && parsed.password().is_none()
+            && parsed.query().is_some_and(|query| !query.is_empty())
+            && parsed.path().starts_with("/download/")
+            && parsed.path().to_ascii_lowercase().ends_with(".zip")
+    })
+}
+fn google_zip_tag(url: &str, etag: &str) -> Option<String> {
+    if !google_archive_url(url) || etag.is_empty() || etag.len() > 4096
+        || !etag.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+        return None;
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, etag.as_bytes());
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("{GOOGLE_ZIP_TAG_PREFIX}{hex}"))
+}
+fn is_google_zip_tag(value: &str) -> bool {
+    value.strip_prefix(GOOGLE_ZIP_TAG_PREFIX)
+        .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+fn append_if_range(headers: &mut String, validator: &str) {
+    // An opaque/weak Google archive tag is only a consistency check.
+    // RFC 9110 prohibits using an ETag that is weak in If-Range.
+    if !is_google_zip_tag(validator) {
+        headers.push_str(&format!("If-Range: {validator}\r\n"));
+    }
+}
+fn validate_google_zip(mut file: impl Read + Seek) -> io::Result<()> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|_| invalid("Arquivo ZIP do Google inválido; parcial preservado."))?;
+    let mut buffer = [0u8; 65536];
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)
+            .map_err(|_| invalid("Entrada ZIP do Google inválida; parcial preservado."))?;
+        let expected_size = entry.size();
+        let expected_crc = entry.crc32();
+        let mut crc = crc32fast::Hasher::new();
+        let mut size = 0u64;
+        loop {
+            let count = entry.read(&mut buffer)?;
+            if count == 0 { break; }
+            size = size.checked_add(count as u64).ok_or_else(|| invalid("Tamanho ZIP excedido."))?;
+            if size > expected_size { return Err(invalid("Tamanho ZIP divergente.")); }
+            crc.update(&buffer[..count]);
+        }
+        if size != expected_size || crc.finalize() != expected_crc {
+            return Err(invalid("CRC ou tamanho ZIP divergente; parcial preservado."));
+        }
+    }
+    Ok(())
+}
+fn verify_google_archive_before_publish(file: &mut File, validator: Option<&str>) -> io::Result<()> {
+    if validator.is_some_and(is_google_zip_tag) {
+        validate_google_zip(file)?;
+    }
+    Ok(())
+}
+fn valid_resume_validator(url: &str, value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        strong_etag(Some(value.to_owned())).is_some()
+            || (google_archive_url(url) && is_google_zip_tag(value))
+            || (google_range_url(url) && httpdate::parse_http_date(value)
+                .is_ok_and(|date| httpdate::fmt_http_date(date) == value))
+    })
+}
+unsafe fn response_validator(request: Handle, url: &str) -> io::Result<Option<String>> {
+    let etag = header(request, "ETag")?;
+    if let Some(etag) = etag {
+        return Ok(strong_etag(Some(etag.clone())).or_else(|| google_zip_tag(url, &etag)));
+    }
+    if !google_range_url(url) { return Ok(None); }
+    Ok(strong_modified_date(header(request, "Last-Modified")?, header(request, "Date")?))
+}
+#[cfg(test)]
+#[test]
+fn google_resume_requires_strong_date_or_etag() {
+    let url = "https://takeout-download-drive.usercontent.google.com/download/archive.zip";
+    let modified = "Wed, 21 Oct 2015 07:28:00 GMT";
+    let date = "Wed, 21 Oct 2015 07:29:00 GMT";
+    assert_eq!(strong_modified_date(Some(modified.into()), Some(date.into())).as_deref(), Some(modified));
+    assert!(strong_modified_date(Some(modified.into()), Some("Wed, 21 Oct 2015 07:28:59 GMT".into())).is_none());
+    assert!(strong_modified_date(Some(modified.into()), None).is_none());
+    assert!(valid_resume_validator(url, Some(modified)));
+    assert!(!valid_resume_validator("https://example.org/archive.zip", Some(modified)));
+    assert!(!valid_resume_validator(url, Some("W/\"weak\"")));
+    assert!(valid_resume_validator(url, Some("\"strong\"")));
+}
+#[cfg(test)]
+#[test]
+fn google_zip_weak_tag_is_scoped_and_never_sent_as_if_range() {
+    let url = "https://takeout-download-drive.usercontent.google.com/download/archive.zip?token=synthetic";
+    let tag = google_zip_tag(url, "W/\"archive\"").unwrap();
+    assert!(valid_resume_validator(url, Some(&tag)));
+    assert_ne!(tag, google_zip_tag(url, "W/\"changed\"").unwrap());
+    assert!(google_zip_tag("https://example.org/archive.zip?token=synthetic", "W/\"archive\"").is_none());
+    assert!(!valid_resume_validator("https://example.org/archive.zip", Some(&tag)));
+    assert!(google_zip_tag("https://takeout-download-drive.usercontent.google.com/download/archive.zip", "W/\"archive\"").is_none());
+    assert!(google_zip_tag(url, "bad\r\nvalue").is_none());
+    let mut headers = String::from("Range: bytes=0-65535\r\n");
+    append_if_range(&mut headers, &tag);
+    assert_eq!(headers, "Range: bytes=0-65535\r\n");
+}
+#[cfg(test)]
+#[test]
+fn google_zip_integrity_rejects_corrupt_entry() {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer.start_file("fixture.txt", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+    writer.write_all(b"fixture-payload").unwrap();
+    let mut data = writer.finish().unwrap().into_inner();
+    assert!(validate_google_zip(std::io::Cursor::new(&data)).is_ok());
+    let offset = data.windows(b"fixture-payload".len()).position(|window| window == b"fixture-payload").unwrap();
+    data[offset] ^= 0x01;
+    assert!(validate_google_zip(std::io::Cursor::new(&data)).is_err());
+}
 #[cfg(test)]
 #[test]
 fn rejects_invalid_etag_for_resume() {
@@ -251,9 +385,10 @@ fn part_path(destination: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
-// Redirects are opt-in and scoped to the same HTTP origin. A same-host
-// default-port HTTP -> HTTPS upgrade is also safe to follow. A redirected
-// representation must not reuse validators or partial ranges from another URL.
+// Redirects are opt-in. Cross-origin redirects are accepted only from HTTPS
+// to HTTPS; an HTTP -> HTTPS upgrade is also allowed for the same host and
+// default ports. Sensitive request headers are dropped across origins. A
+// redirected representation must not reuse validators or partial ranges.
 const MAX_TRANSFER_REDIRECTS: usize = 5;
 struct GetResponse {
     request: Internet,
@@ -279,11 +414,12 @@ fn transfer_redirect_target(base: &url::Url, location: &str) -> io::Result<url::
         && base.host_str() == target.host_str()
         && base.port_or_known_default() == Some(80)
         && target.port_or_known_default() == Some(443);
+    let secure_cross_origin = base.scheme() == "https" && target.scheme() == "https";
     if !matches!(target.scheme(), "http" | "https")
         || target.host_str().is_none()
         || !target.username().is_empty()
         || target.password().is_some()
-        || (!same_origin && !upgrade)
+        || (!same_origin && !upgrade && !secure_cross_origin)
     {
         return Err(invalid(
             "Redirecionamento para outra origem ou protocolo recusado. Use o link final.",
@@ -295,6 +431,23 @@ fn transfer_redirect_target(base: &url::Url, location: &str) -> io::Result<url::
     }
     Ok(target)
 }
+
+fn strip_sensitive_redirect_headers(headers: &str) -> String {
+    headers
+        .lines()
+        .filter(|line| {
+            let Some((name, _)) = line.split_once(':') else {
+                return true;
+            };
+            !name.trim().eq_ignore_ascii_case("Authorization")
+                && !name.trim().eq_ignore_ascii_case("Proxy-Authorization")
+                && !name.trim().eq_ignore_ascii_case("Cookie")
+                && !name.trim().eq_ignore_ascii_case("Referer")
+        })
+        .map(|line| format!("{line}\r\n"))
+        .collect()
+}
+
 #[path = "http_base64.rs"]
 mod http_base64;
 #[derive(Clone, Default)]
@@ -302,6 +455,8 @@ pub struct HttpRequestOptions {
     pub reference: String,
     pub username: String,
     pub password: Option<String>,
+    /// Session-only, allow-listed headers copied from an authenticated browser request.
+    pub browser_headers: String,
 }
 impl HttpRequestOptions {
     pub fn validate(&self, original: &str) -> io::Result<()> {
@@ -343,7 +498,41 @@ impl HttpRequestOptions {
             let plain = format!("{}:{}", self.username, self.password.as_deref().unwrap_or_default());
             headers.push_str(&format!("Authorization: Basic {}\r\n", http_base64::base64_encode(plain.as_bytes())));
         }
+        if !self.browser_headers.is_empty() {
+            let target = url::Url::parse(original).map_err(|_| invalid("URL inválida."))?;
+            if target.scheme() == "https"
+                && matches!(target.host_str(), Some("drive.usercontent.google.com" | "takeout-download-drive.usercontent.google.com"))
+            {
+                headers.push_str(&self.browser_headers);
+            }
+        }
         Ok(headers)
+    }
+}
+// Diagnostic for the two Drive download hosts. Never record URLs, raw ETags,
+ // cookies, request headers containing values, or response bodies.
+fn trace_google_range(url: &str, request: Handle, status: u32, sent: &str) {
+    if !google_range_url(url) { return; }
+    let get = |name| unsafe { header(request, name).ok().flatten() };
+    let etag = get("ETag");
+    let modified = get("Last-Modified");
+    let date = get("Date");
+    let range = sent.lines().find_map(|line| line.strip_prefix("Range: ")).unwrap_or("none");
+    let range = if range == "none" || range.strip_prefix("bytes=").is_some_and(|value| value.bytes().all(|b| b.is_ascii_digit() || b == b'-')) { range } else { "other" };
+    let content_range = get("Content-Range").and_then(|v| parse_content_range(&v).ok());
+    let accept_ranges = get("Accept-Ranges").map(|v| if v.eq_ignore_ascii_case("bytes") { "bytes" } else if v.eq_ignore_ascii_case("none") { "none" } else { "other" });
+    let etag_kind = if etag.is_none() { "absent" } else if strong_etag(etag.clone()).is_some() { "strong" } else if etag.as_deref().is_some_and(|tag| tag.starts_with("W/")) { "weak" } else { "nonstandard" };
+    let modified_kind = if modified.is_none() { "absent" } else if strong_modified_date(modified.clone(), date.clone()).is_some() { "strong-date" } else { "unverified-date" };
+    let length = unsafe { content_length(request).ok().flatten() };
+    let identity = identity_encoding(request).unwrap_or(false);
+    let has_cookie = sent.lines().any(|line| line.starts_with("Cookie:"));
+    let has_if_range = sent.lines().any(|line| line.starts_with("If-Range:"));
+    let archive_scope = google_archive_url(url);
+    let msg = format!("status={status} request_range={range} cookie={has_cookie} if_range={has_if_range} content_length={length:?} content_range={content_range:?} accept_ranges={accept_ranges:?} etag={etag_kind} last_modified={modified_kind} identity={identity} google_zip_scope={archive_scope}");
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("flowdm-google-range.log")) {
+        if file.metadata().is_ok_and(|metadata| metadata.len() < 131_072) {
+            let _ = writeln!(file, "{msg}");
+        }
     }
 }
 fn open_get(
@@ -353,7 +542,7 @@ fn open_get(
     options: &HttpRequestOptions,
     stopped: impl Fn() -> bool,
 ) -> io::Result<GetResponse> {
-    let headers = options.request_headers(original, headers)?;
+    let mut headers = options.request_headers(original, headers)?;
     let mut current = url::Url::parse(original).map_err(|_| invalid("URL invalida."))?;
     current.set_fragment(None);
     let mut wire_url = original.to_owned();
@@ -368,9 +557,19 @@ fn open_get(
             ));
         }
         let parsed = parse_url(&wire_url)?;
+        let browser_agent = headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("User-Agent").then(|| value.trim())
+        });
+        let user_agent = wide(browser_agent.unwrap_or(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))));
+        // WinHTTP supplies its own User-Agent from the session. Avoid a duplicate.
+        let wire_headers: String = headers.lines()
+            .filter(|line| !line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("User-Agent")))
+            .map(|line| format!("{line}\r\n"))
+            .collect();
         let response = unsafe {
             let session = Internet::new(WinHttpOpen(
-                wide(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))).as_ptr(),
+                user_agent.as_ptr(),
                 4,
                 null(),
                 null(),
@@ -402,7 +601,7 @@ fn open_get(
             ))?;
             check(WinHttpSendRequest(
                 request.0,
-                wide(&headers).as_ptr(),
+                wide(&wire_headers).as_ptr(),
                 u32::MAX,
                 null_mut(),
                 0,
@@ -411,6 +610,7 @@ fn open_get(
             ))?;
             check(WinHttpReceiveResponse(request.0, null_mut()))?;
             let status = range_status(request.0)?;
+            trace_google_range(current.as_str(), request.0, status, &headers);
             GetResponse {
                 request,
                 _connection: connection,
@@ -433,6 +633,9 @@ fn open_get(
         if !seen.insert(target.as_str().to_owned()) {
             return Err(invalid("Ciclo de redirecionamento."));
         }
+        if target.origin() != current.origin() {
+            headers = strip_sensitive_redirect_headers(&headers);
+        }
         wire_url = target.as_str().to_owned();
         current = target;
         redirected = true;
@@ -453,10 +656,10 @@ pub struct TransferState {
     file: Option<File>,
 }
 impl TransferState {
-    pub(crate) fn can_retry_network(&self) -> bool {
+    pub(crate) fn can_retry_network(&self, url: &str) -> bool {
         self.file.is_some()
             && self.total.is_some_and(|total| total > 0 && self.bytes <= total)
-            && strong_etag(self.validator.clone()).is_some()
+            && valid_resume_validator(url, self.validator.as_deref())
     }
 
     pub(crate) fn sync_partial(&self) -> io::Result<()> {
@@ -802,22 +1005,21 @@ fn run_transfer_into_with_probe(
     // A pause may arrive after the last body byte but before publication.
     if state.bytes > 0 && state.total == Some(state.bytes) {
         file.sync_all()?;
+        verify_google_archive_before_publish(file, state.validator.as_deref())?;
         drop(state.file.take());
         fs::hard_link(&state.part, &state.destination)?;
         let _ = fs::remove_file(&state.part);
         return Ok(TransferOutcome::Completed);
     }
     let resuming = retry || state.bytes > 0;
-    if resuming && (state.validator.is_none() || state.total.is_none_or(|n| state.bytes > n))
+    if resuming && (!valid_resume_validator(url, state.validator.as_deref()) || state.total.is_none_or(|n| state.bytes > n))
     {
         return Err(invalid("Estado não retomável."));
     }
     let headers = if resuming {
-        format!(
-            "Accept-Encoding: identity\r\nRange: bytes={}-\r\nIf-Range: {}\r\n",
-            state.bytes,
-            state.validator.as_ref().unwrap()
-        )
+        let mut headers = format!("Accept-Encoding: identity\r\nRange: bytes={}-\r\n", state.bytes);
+        append_if_range(&mut headers, state.validator.as_ref().unwrap());
+        headers
     } else {
         "Accept-Encoding: identity\r\n".to_owned()
     };
@@ -835,8 +1037,7 @@ fn run_transfer_into_with_probe(
     let request = &response.request;
     let status = response.status;
     unsafe {
-        let raw_etag = header(request.0, "ETag")?;
-        let response_etag = strong_etag(raw_etag.clone());
+        let validator = response_validator(request.0, url)?;
         if resuming {
             if status != 206 {
                 control.set_resume_capability(Some(false));
@@ -859,9 +1060,7 @@ fn run_transfer_into_with_probe(
                 control.set_resume_capability(Some(false));
                 return Err(invalid("Content-Range não corresponde ao estado original."));
             }
-            if raw_etag
-                .as_ref()
-                .is_none_or(|v| Some(v) != state.validator.as_ref())
+            if validator.as_ref().is_none_or(|v| Some(v) != state.validator.as_ref())
             {
                 control.set_resume_capability(Some(false));
                 return Err(invalid("ETag ausente ou divergente durante a retomada."));
@@ -876,7 +1075,7 @@ fn run_transfer_into_with_probe(
             state.validator = if response.redirected {
                 None
             } else {
-                response_etag
+                validator
             };
         }
         let response_len = content_length(request.0)?;
@@ -953,6 +1152,7 @@ fn run_transfer_into_with_probe(
             return Ok(outcome);
         }
         file.sync_all()?;
+        verify_google_archive_before_publish(file, state.validator.as_deref())?;
         let file = state.file.take().unwrap();
         drop(file);
         fs::hard_link(&state.part, &state.destination)?;
@@ -1152,6 +1352,7 @@ mod tests {
             "http://example.com/file.pdf?q=1"
         );
         assert!(transfer_redirect_target(&base, "https://example.com/file").is_ok());
+        assert!(transfer_redirect_target(&base, "https://elsewhere.example/file").is_err());
         for invalid in [
             "http://127.0.0.1/file",
             "//elsewhere.example/file",
@@ -1168,6 +1369,54 @@ mod tests {
         }
         let secure = url::Url::parse("https://example.com/a").unwrap();
         assert!(transfer_redirect_target(&secure, "http://example.com/b").is_err());
+        assert!(
+            transfer_redirect_target(
+                &secure,
+                "http://drive.usercontent.google.com/download?id=1"
+            )
+            .is_err()
+        );
+        let drive_redirect =
+            url::Url::parse("https://drive.google.com/uc?export=download&id=1").unwrap();
+        assert_eq!(
+            transfer_redirect_target(
+                &drive_redirect,
+                "https://drive.usercontent.google.com/download?id=1"
+            )
+            .unwrap()
+            .host_str(),
+            Some("drive.usercontent.google.com")
+        );
+    }
+
+    #[test]
+    fn browser_request_headers_are_sent_only_to_https_google_download_hosts() {
+        let options = HttpRequestOptions {
+            browser_headers: "Cookie: SID=session\r\nUser-Agent: Chrome/123\r\n".into(),
+            ..HttpRequestOptions::default()
+        };
+        let trusted = options.request_headers(
+            "https://takeout-download-drive.usercontent.google.com/download/export.zip",
+            "Accept-Encoding: identity\r\n",
+        ).unwrap();
+        assert!(trusted.contains("Cookie: SID=session\r\n"));
+        let foreign = options.request_headers("https://example.org/file.zip", "").unwrap();
+        assert!(!foreign.contains("SID=session"));
+        let insecure = options.request_headers("http://takeout-download-drive.usercontent.google.com/file.zip", "").unwrap();
+        assert!(!insecure.contains("SID=session"));
+    }
+    #[test]
+    fn cross_origin_redirect_strips_sensitive_request_headers() {
+        let headers = concat!(
+            "Accept-Encoding: identity\r\n",
+            "Authorization: Basic test-value\r\n",
+            "Proxy-Authorization: Basic proxy-value\r\n",
+            "Cookie: session=test-value\r\n",
+            "Referer: https://drive.google.com/uc?id=1\r\n",
+        );
+
+        let filtered = strip_sensitive_redirect_headers(headers);
+        assert_eq!(filtered, "Accept-Encoding: identity\r\n");
     }
     fn redirect_fixture(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -84,8 +84,8 @@ fn fingerprint_spans(
     }
     Ok(spans)
 }
-fn safe_resume_validator(value: Option<&str>) -> bool {
-    value.is_some_and(|v| strong_etag(Some(v.to_owned())).is_some())
+fn safe_resume_validator(url: &str, value: Option<&str>) -> bool {
+    valid_resume_validator(url, value)
 }
 fn verify_descriptor(meta: &RecoveryDescriptor, destination: &Path) -> io::Result<()> {
     validate_destination(destination)?;
@@ -94,7 +94,7 @@ fn verify_descriptor(meta: &RecoveryDescriptor, destination: &Path) -> io::Resul
     }
     if meta.segments.len() > 32
         || meta.segments.is_empty()
-        || !safe_resume_validator(meta.validator.as_deref())
+        || !safe_resume_validator(&meta.url, meta.validator.as_deref())
     {
         return Err(invalid("Dados de recuperação não são retomáveis."));
     }

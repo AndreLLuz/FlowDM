@@ -61,7 +61,7 @@ pub fn find_main_window() -> *mut std::ffi::c_void {
 
 #[cfg(windows)]
 pub fn forward_to_running(url: &str) -> ForwardResult {
-    forward_download(url, None)
+    forward_download(url, None, None)
 }
 
 #[cfg(windows)]
@@ -207,7 +207,7 @@ mod local {
         client.join().unwrap();
     }
 
-    pub fn forward(url: &str, filename: Option<&str>) -> super::ForwardResult {
+    pub fn forward(url: &str, filename: Option<&str>, request_headers: Option<&str>) -> super::ForwardResult {
         use super::ForwardResult;
         let window = super::find_main_window();
         if window.is_null() { return ForwardResult::NotRunning; }
@@ -224,6 +224,7 @@ mod local {
         }
         let mut payload = serde_json::json!({"url":url});
         if let Some(name) = filename { payload["filename"] = serde_json::json!(name); }
+        if let Some(headers) = request_headers { payload["request_headers"] = serde_json::json!(headers); }
         if crate::browser_bridge::write_frame(&mut file, &payload).is_err() { return ForwardResult::Busy; }
         let mut reply = [0u8; 1];
         if !wait_bytes(&file, 1, Instant::now() + Duration::from_secs(4)) || file.read_exact(&mut reply).is_err() {
@@ -235,7 +236,7 @@ mod local {
 }
 
 #[cfg(windows)]
-pub fn forward_download(url: &str, filename: Option<&str>) -> ForwardResult { local::forward(url, filename) }
+pub fn forward_download(url: &str, filename: Option<&str>, request_headers: Option<&str>) -> ForwardResult { local::forward(url, filename, request_headers) }
 
 #[cfg(windows)]
 pub use local::{poll, start};

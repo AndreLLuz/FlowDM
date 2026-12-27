@@ -39,6 +39,9 @@ pub struct Download {
     pub reference: String,
     pub http_username: String,
     pub http_password: Option<String>,
+    /// Session-only headers received from an authenticated browser handoff.
+    /// Never serialized with the task history.
+    pub browser_headers: String,
     pub total: u64,
     pub parts: [u64; 32],
     pub segment_lengths: [u64; 32],
@@ -76,6 +79,7 @@ impl Download {
             reference: String::new(),
             http_username: String::new(),
             http_password: None,
+            browser_headers: String::new(),
             total,
             parts: std::array::from_fn(|i| {
                 if i < 8 {

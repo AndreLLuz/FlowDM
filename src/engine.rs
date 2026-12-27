@@ -154,7 +154,7 @@ fn run_worker(
         if let Some(outcome) = control.stopped() {
             break state.sync_partial().map(|_| outcome);
         }
-        if !state.can_retry_network() { break Err(error); }
+        if !state.can_retry_network(&url) { break Err(error); }
         if retries == delays.len() {
             break Err(io::Error::other(format!("Tentativas automáticas esgotadas; é possível iniciar novamente. {error}")));
         }

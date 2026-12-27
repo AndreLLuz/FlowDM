@@ -423,6 +423,7 @@ struct App {
     add_url_window: Hwnd,
     confirm_windows: Vec<Hwnd>,
     suggested_destinations: HashMap<Hwnd, String>,
+    pending_browser_headers: HashMap<Hwnd, (String, String)>,
     metadata_service: crate::metadata_service::MetadataService,
     metadata_pending: HashMap<Hwnd, ConfirmationMetadata>,
     metadata_next_key: u64,
@@ -3469,6 +3470,7 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
                 reference: old.reference.clone(),
                 username: old.http_username.clone(),
                 password: old.http_password.clone(),
+                browser_headers: old.browser_headers.clone(),
             };
             if editable_options {
                 options.reference = get_text(item(h, 1974)).trim().to_owned();
@@ -4324,6 +4326,10 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
         return;
     }
     let mut d = Download::demo();
+    d.browser_headers = (*APP).pending_browser_headers.remove(&h)
+        .filter(|(original, _)| original == &url)
+        .map(|(_, headers)| headers)
+        .unwrap_or_default();
     d.real = true;
     d.total = 0;
     d.total_known = false;
@@ -8592,10 +8598,13 @@ unsafe fn notify(lp: isize) -> isize {
 }
 unsafe fn receive_browser_link(value: serde_json::Value) -> bool {
     if (*APP).closing { return false; }
-    let Some((url, filename)) = crate::browser_bridge::validate_local_payload(&value) else { return false; };
+    let Some((url, filename, request_headers)) = crate::browser_bridge::validate_local_payload(&value) else { return false; };
     let confirm = open_confirm(true);
     if confirm.is_null() { return false; }
     if filename.is_some() { (*APP).auto_capture_windows.insert(confirm); }
+    if let Some(headers) = request_headers.filter(|headers| !headers.is_empty()) {
+        (*APP).pending_browser_headers.insert(confirm, (url.to_owned(), headers));
+    }
     set_text(item(confirm, 301), url);
     refresh_confirmation_metadata(confirm, url, filename);
     ShowWindow(confirm, 5);
@@ -9076,6 +9085,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 (*APP).confirm_windows.retain(|&window| window != h);
                 (*APP).auto_capture_windows.remove(&h);
                 (*APP).suggested_destinations.remove(&h);
+                (*APP).pending_browser_headers.remove(&h);
                 (*APP).manual_category_selection.remove(&h);
                 if (*APP).confirm == h {
                     (*APP).confirm = (*APP).confirm_windows.last().copied().unwrap_or(null_mut());
@@ -9185,6 +9195,7 @@ pub fn run() {
             add_url_window: null_mut(),
             confirm_windows: Vec::new(),
             suggested_destinations: HashMap::new(),
+            pending_browser_headers: HashMap::new(),
             metadata_service: crate::metadata_service::MetadataService::new(Default::default()),
             metadata_pending: HashMap::new(),
             metadata_next_key: 1,
@@ -9891,6 +9902,10 @@ unsafe fn refresh_confirmation_metadata(h: Hwnd, url: &str, provided: Option<&st
     if !automatic_confirmation_destination(h) {
         return;
     }
+    // A generated Drive archive may reject or consume its signed URL on HEAD/range probes.
+    if crate::browser_bridge::google_download_url(url) {
+        return;
+    }
     let key = (*APP).metadata_next_key;
     (*APP).metadata_next_key = key.checked_add(1).expect("metadata key exhausted");
     let mut request = crate::metadata_service::MetadataRequest::automatic(key, key, url);
@@ -10276,6 +10291,7 @@ unsafe fn start_real(idx: usize) {
         reference: d.reference.clone(),
         username: d.http_username.clone(),
         password: d.http_password.clone(),
+        browser_headers: d.browser_headers.clone(),
     };
     if let Err(error) = options.validate(&d.url) {
         let task = &mut (&mut (*APP).downloads)[idx];

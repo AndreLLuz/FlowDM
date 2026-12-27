@@ -1,7 +1,7 @@
 // Included by transport.rs: private WinHTTP range engine.
 include!("transport_segmented_tests.rs");
 // A segmented session only starts after verifying 206, exact Content-Range,
-// strong ETag, identity transfer encoding and an explicit total length.
+// a strong validator, identity encoding and an explicit total length.
 #[derive(Debug, Clone)]
 struct SegmentProgress {
     start: u64,
@@ -38,7 +38,7 @@ fn range_request(
     options: &HttpRequestOptions,
 ) -> io::Result<RangeRequest> {
     let mut headers = format!("Accept-Encoding: identity\r\nRange: bytes={start}-{end}\r\n");
-    if let Some(etag) = validator { headers.push_str(&format!("If-Range: {etag}\r\n")); }
+    if let Some(validator) = validator { append_if_range(&mut headers, validator); }
     // Only the initial probe can follow a redirect. Real segments must refer
     // to the exact resource observed in the original probe.
     open_get(original_url, &headers, validator.is_none(), options, || false)
@@ -68,7 +68,10 @@ enum ProbeResult {
     RetryUnsegmented(Option<(u64, String)>),
 }
 fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeResult> {
-    let request = range_request(url, 0, 0, None, options)?;
+    // Some archive endpoints reject a one-byte probe. Request a small bounded
+    // range on Google and validate the exact returned interval before segmenting.
+    let probe_end = if google_range_url(url) { 65_535 } else { 0 };
+    let request = range_request(url, 0, probe_end, None, options)?;
     let status = range_status(request.request.0)?;
     if status == 200 {
         return Ok(ProbeResult::Stream(request));
@@ -76,7 +79,7 @@ fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeRe
     if request.redirected || status == 416 {
         return Ok(ProbeResult::RetryUnsegmented(None));
     }
-    if matches!(status, 405 | 501) {
+    if matches!(status, 405 | 501) || (google_range_url(url) && status == 400) {
         return Ok(ProbeResult::RetryUnsegmented(None));
     }
     if status != 206 {
@@ -87,13 +90,14 @@ fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeRe
     let content_range = unsafe { header(request.request.0, "Content-Range")? }
         .ok_or_else(|| invalid("Content-Range ausente no teste de segmentos."))?;
     let (start, end, total) = parse_content_range(&content_range)?;
-    if (start, end) != (0, 0)
-        || unsafe { content_length(request.request.0)? } != Some(1)
+    let expected_end = probe_end.min(total - 1);
+    if (start, end) != (0, expected_end)
+        || unsafe { content_length(request.request.0)? } != Some(expected_end + 1)
         || !identity_encoding(request.request.0)?
     {
         return Ok(ProbeResult::RetryUnsegmented(None));
     }
-    let etag = unsafe { strong_etag(header(request.request.0, "ETag")?) };
+    let etag = unsafe { response_validator(request.request.0, url)? };
     Ok(etag.map_or(ProbeResult::RetryUnsegmented(None), |tag| {
         if total < 2 * 65536 {
             ProbeResult::RetryUnsegmented(Some((total, tag)))
@@ -201,7 +205,7 @@ fn get_range(
         return Err(invalid("Content-Range divergente; segmento recusado."));
     }
     if unsafe { content_length(request.request.0)? } != Some(segment.end - start + 1)
-        || unsafe { header(request.request.0, "ETag")? }.as_deref() != Some(validator)
+        || unsafe { response_validator(request.request.0, url)? }.as_deref() != Some(validator)
         || !identity_encoding(request.request.0)?
     {
         return Err(invalid("Servidor mudou ETag, tamanho ou codificacao do segmento."));
@@ -281,6 +285,8 @@ pub(crate) fn run_transfer_attempt(
         return Err(invalid("Número de conexões deve ser 1, 2, 4, 8, 16 ou 32."));
     }
     let mut verified_range = None;
+    // Probe with the authenticated request options. Drive endpoints that reject
+    // Range fall back to an ordinary GET before any bytes are written.
     if !retry && state.segments.is_none() && state.bytes == 0 && control.stopped().is_none() {
         let probe = match probe_segments(url, &control.request_options) {
             Ok(result) => result,
@@ -339,7 +345,8 @@ pub(crate) fn run_transfer_attempt(
     validate_destination(&state.destination)?;
     let segments = state.segments.as_ref().unwrap().clone();
     let total = state.total.ok_or_else(|| invalid("Sem tamanho segmentado."))?;
-    let validator = state.validator.clone().ok_or_else(|| invalid("Sem ETag para segmentos."))?;
+    let validator = state.validator.clone().filter(|v| valid_resume_validator(url, Some(v)))
+        .ok_or_else(|| invalid("Sem validador seguro para segmentos."))?;
     if segments.len() > 32 || segments.is_empty()
         || segments.iter().map(SegmentProgress::length).sum::<u64>() != total
         || state.bytes != segments.iter().map(|s| s.received).sum::<u64>()
@@ -417,6 +424,7 @@ pub(crate) fn run_transfer_attempt(
     if state.bytes != total {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Segmentos incompletos."));
     }
+    verify_google_archive_before_publish(state.file.as_mut().unwrap(), state.validator.as_deref())?;
     drop(state.file.take());
     fs::hard_link(&state.part, &state.destination)?;
     let _ = fs::remove_file(&state.part);

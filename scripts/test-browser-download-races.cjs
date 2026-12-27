@@ -6,7 +6,7 @@ const stateRace="Download must be in progress";
 function fixture(options={}){
  const prefs={enabled:true,autoCapture:true,observeDownloads:true,observeMedia:true,excludedHosts:""};
  const session={},calls=[],unchecked=[],nativeMessages=[];
- let runtimeError=null,errorRead=false,determiningListener=null;
+ let runtimeError=null,errorRead=false,determiningListener=null,requestListener=null;
  const current={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress",paused:false};
  const errors={pause:options.pauseError,cancel:options.cancelError,resume:options.resumeError};
  if(options.pauseError===stateRace)current.state="complete";
@@ -21,9 +21,10 @@ function fixture(options={}){
     callback(options.reply||{ok:true})
    }
   },
+  webRequest:{onBeforeSendHeaders:{addListener:listener=>{requestListener=listener}}},
   storage:{
    local:{get:async defaults=>({...defaults,...prefs,captureRulesMigrated:true}),set:async values=>Object.assign(prefs,values),remove:async keys=>keys.forEach(key=>prefs[key]=undefined)},
-   session:{set:async values=>Object.assign(session,values)},
+   session:{get:async defaults=>({...defaults,...session}),set:async values=>Object.assign(session,values)},
    onChanged:{addListener:()=>{}}
   },
   action:{onClicked:{addListener:()=>{}},setBadgeText:async value=>calls.push(["badge",value.text]),setBadgeBackgroundColor:async()=>{},setTitle:async value=>calls.push(["title",value.title])},
@@ -55,7 +56,7 @@ function fixture(options={}){
  const context=vm.createContext({chrome,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
  context.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(extension,name),"utf8"),context);
  vm.runInContext(fs.readFileSync(path.join(extension,"background.js"),"utf8"),context);
- return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener}};
+ return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener},get requestListener(){return requestListener}};
 }
 const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress"};
 (async()=>{
@@ -65,6 +66,15 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  // Chromium implements suggest() by calling downloadsInternal.determineFilename
  // without a callback. A canceled item is rejected with kNotInProgress.
  let f=fixture();
+ const googleUrl="https://takeout-download-drive.usercontent.google.com/download/archive.zip?token=test";
+ assert.equal((await f.context.sendUrl(googleUrl,"archive.zip",true)).ok,false);
+ f.requestListener({method:"GET",url:googleUrl,requestHeaders:[{name:"Cookie",value:"SID=synthetic"},{name:"User-Agent",value:"Browser/123"},{name:"Authorization",value:"ignored"}]});
+ assert.equal((await f.context.sendUrl(googleUrl,"archive.zip",true)).ok,true);
+ const googleMessage=f.nativeMessages.find(message=>message.type==="download");
+ assert.equal(googleMessage.request_headers.cookie,"SID=synthetic");
+ assert.equal(googleMessage.request_headers["user-agent"],"Browser/123");
+ assert.equal(googleMessage.request_headers.authorization,undefined);
+ f=fixture();
  let suggestions=0;
  await new Promise(resolve=>{
   f.determiningListener(item,()=>{
