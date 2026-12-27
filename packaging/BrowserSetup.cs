@@ -159,6 +159,10 @@ sealed class BrowserSetup : Form {
                 NativeHostRegistration.ApplyRegistrationCommand(Store, Root, args);
                 return 0;
             }
+            if (HasArg(args, "--refresh-registration")) {
+                NativeHostRegistration.ApplyRefreshRegistrationCommand(Store, Root, args);
+                return 0;
+            }
             if (HasArg(args, "--uninstall")) {
                 int result = 0;
                 foreach (BrowserTarget target in Targets) {
@@ -190,6 +194,13 @@ sealed class BrowserSetup : Form {
             if (sharedReady || edgeReady || (!shared && !edge))
                 Application.Run(new BrowserSetup(initial, sharedReady || edgeReady));
             return errors.Length == 0 ? 0 : 1;
-        } catch (Exception ex) { MessageBox.Show(ex.Message, "FlowDM"); return 1; }
+        } catch (Exception ex) {
+            if (HasArg(args, "--set-registration") || HasArg(args, "--refresh-registration")) {
+                Console.Error.WriteLine(ex.Message);
+            } else {
+                MessageBox.Show(ex.Message, "FlowDM");
+            }
+            return 1;
+        }
     }
 }

@@ -6,7 +6,7 @@
 | -- | --- | --- |
 | 01 | Ativar e validar a inicialização automática do FlowDM com o Windows pela opção existente em Opções | 🟢 Concluído |
 | 02 | Na aba Conteúdo da janela Torrent, mostrar árvore de pastas expansível, caixas de seleção com estado parcial e progresso por arquivo. Prioridade por arquivo fica fora desta versão: librqbit 9.1.0 não oferece API pública para ajustá-la | 🟢 Concluído |
-| 03 | Implementar o botão “Reiniciar” da integração avançada do navegador, refazendo o registro da integração com Brave, Chrome e Edge | 🔴 Pendente |
+| 03 | Implementar o botão “Reiniciar” da integração avançada do navegador, refazendo o registro da integração com Brave, Chrome e Edge | 🟢 Concluído |
 | 04 | Ativar a opção “Iniciar downloads automaticamente de URLs da área de transferência”, inicialmente desativada, mas selecionável, como no IDM | 🔴 Pendente |
 | 05 | Corrigir a usabilidade da janela de seleção de colunas: rolagem e destaque legível da coluna selecionada | 🔴 Pendente |
 | 06 | Acompanhar as aprovações nas lojas e testar a oferta e instalação da extensão pelo instalador; manter o item 09 da 0.1.8 pendente até cumprir esses critérios | 🔴 Pendente |

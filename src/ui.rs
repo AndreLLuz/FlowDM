@@ -4496,6 +4496,8 @@ unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
 const BROWSER_REGISTRATION_DONE: u32 = 0x8006;
 static BROWSER_REGISTRATION_PENDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static BROWSER_REGISTRATION_RESULT: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
 
 unsafe fn refresh_browser_registration_status(h: Hwnd) {
     use std::sync::atomic::Ordering;
@@ -4521,6 +4523,67 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
         ui_text("Extensão já registrada: confira a versão na página de extensões do navegador.")
     } else {
         ui_text("Marque um navegador para registrar a extensão do FlowDM.")
+    });
+    enable(h, 5003, !pending && any_registered && !failed);
+}
+
+unsafe fn refresh_browser_registration(h: Hwnd) {
+    use std::sync::atomic::Ordering;
+    if BROWSER_REGISTRATION_PENDING.swap(true, Ordering::AcqRel) {
+        refresh_browser_registration_status(h);
+        return;
+    }
+
+    // Use the current checkbox snapshot: only explicitly enabled targets are
+    // refreshed. Brave and Chrome share one registration.
+    let mut targets = Vec::new();
+    if check(h, 5020) || check(h, 5021) {
+        targets.push(("--BraveChrome", "Brave e Chrome (integração compartilhada)"));
+    }
+    if check(h, 5022) {
+        targets.push(("--Edge", "Microsoft Edge"));
+    }
+    if targets.is_empty() {
+        BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
+        refresh_browser_registration_status(h);
+        return;
+    }
+
+    refresh_browser_registration_status(h);
+    let executable = std::env::current_exe().map(|path| path.with_file_name("FluxoDM-Browser.exe"));
+    let main = (*APP).main as usize;
+    std::thread::spawn(move || {
+        use std::process::Command;
+        let mut report = Vec::new();
+        for (argument, browser) in targets {
+            let result = executable.as_ref().map_err(|error| error.to_string()).and_then(|helper| {
+                Command::new(helper)
+                    .args(["--refresh-registration", argument])
+                    .output()
+                    .map_err(|error| error.to_string())
+            });
+            match result {
+                Ok(output) if output.status.success() => {
+                    report.push(format!("{browser}: registro atualizado."));
+                }
+                Ok(output) => {
+                    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    let detail = if detail.is_empty() {
+                        format!("o auxiliar terminou com código {}.", output.status)
+                    } else {
+                        detail
+                    };
+                    report.push(format!("{browser}: falha — {detail}"));
+                }
+                Err(error) => report.push(format!("{browser}: falha — {error}")),
+            }
+        }
+        let message = report.join("\n");
+        if let Ok(mut result) = BROWSER_REGISTRATION_RESULT.lock() {
+            *result = Some(message);
+        }
+        BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
+        unsafe { PostMessageW(main as Hwnd, BROWSER_REGISTRATION_DONE, 1, 0); }
     });
 }
 
@@ -7479,6 +7542,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 }
             }
         }
+        5003 if h == (*APP).options => refresh_browser_registration(h),
         5008 if h == (*APP).options => {
             MessageBoxW(h, wide(ui_text("Adicionar navegador manualmente ainda não está disponível nesta versão.")).as_ptr(),
                 wide("FlowDM").as_ptr(), 0x40);
@@ -7926,6 +7990,20 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         BROWSER_REGISTRATION_DONE if h == (*APP).main => {
             if !(*APP).options.is_null() {
                 refresh_browser_registration_status((*APP).options);
+            }
+            if w != 0 {
+                let report = BROWSER_REGISTRATION_RESULT
+                    .lock()
+                    .ok()
+                    .and_then(|mut result| result.take())
+                    .unwrap_or_else(|| "Não foi possível obter o resultado do registro.".to_string());
+                let failed = report.contains(": falha —");
+                MessageBoxW(
+                    if (*APP).options.is_null() { (*APP).main } else { (*APP).options },
+                    wide(&report).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    if failed { 0x30 } else { 0x40 },
+                );
             }
             0
         }

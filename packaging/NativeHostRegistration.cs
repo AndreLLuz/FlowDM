@@ -51,6 +51,14 @@ internal static class NativeHostRegistration {
         else Disable(store, target, root);
     }
 
+    internal static void ApplyRefreshRegistrationCommand(IHostRegistrationStore store, string root, string[] args) {
+        BrowserTarget target;
+        if (args.Length != 2 || args[0] != "--refresh-registration" ||
+            !TryParseTargetArgument(args[1], out target))
+            throw new ArgumentException("Comando de atualização da integração inválido.");
+        RefreshRegistration(store, target, root);
+    }
+
     internal static string TargetName(BrowserTarget target) {
         if (target == BrowserTarget.BraveChrome) return "Brave e Chrome (integração compartilhada)";
         if (target == BrowserTarget.Edge) return "Edge";
@@ -86,11 +94,22 @@ internal static class NativeHostRegistration {
     }
 
     internal static void Enable(IHostRegistrationStore store, BrowserTarget target, string root) {
+        Register(store, target, root, false);
+    }
+
+    // Explicitly invoked by the user's "Reiniciar" action. Unlike checkbox
+    // activation, this may replace a stale path so the current installation
+    // becomes the registered host.
+    internal static void RefreshRegistration(IHostRegistrationStore store, BrowserTarget target, string root) {
+        Register(store, target, root, true);
+    }
+
+    static void Register(IHostRegistrationStore store, BrowserTarget target, string root, bool replaceExisting) {
         if (store == null) throw new ArgumentNullException("store");
         string manifest = ManifestPath(root);
         string key = RegistrySubKey(target);
         string existing = store.ReadDefault(key);
-        if (!String.IsNullOrWhiteSpace(existing) && !PathsEqual(existing, manifest))
+        if (!replaceExisting && !String.IsNullOrWhiteSpace(existing) && !PathsEqual(existing, manifest))
             throw new IOException(TargetName(target) + " já aponta para outra instalação do host: " + existing);
 
         string bridge = HostPath(root);

@@ -108,6 +108,39 @@ static class NativeHostRegistrationTests {
         catch (ArgumentException) { rejected = true; }
         Assert(rejected && commands.ReadDefault(shared) == otherInstall, "unsupported target accepted");
 
+        var refreshCommands = new MemoryRegistrationStore();
+        refreshCommands.Put(shared, otherInstall);
+        refreshCommands.Put(edge, otherInstall);
+        NativeHostRegistration.ApplyRefreshRegistrationCommand(refreshCommands, root,
+            new[] { "--refresh-registration", "--BraveChrome" });
+        Assert(refreshCommands.ReadDefault(shared) == manifestPath,
+            "explicit shared refresh did not repair a stale manifest path");
+        Assert(refreshCommands.ReadDefault(edge) == otherInstall,
+            "shared refresh changed the unselected Edge registration");
+        NativeHostRegistration.ApplyRefreshRegistrationCommand(refreshCommands, root,
+            new[] { "--refresh-registration", "--Edge" });
+        Assert(refreshCommands.ReadDefault(edge) == manifestPath,
+            "explicit Edge refresh did not repair a stale manifest path");
+        Assert(refreshCommands.ReadDefault(shared) == manifestPath,
+            "Edge refresh changed the shared registration");
+        bool badRefreshRejected = false;
+        try {
+            NativeHostRegistration.ApplyRefreshRegistrationCommand(refreshCommands, root,
+                new[] { "--refresh-registration", "--Firefox" });
+        } catch (ArgumentException) { badRefreshRejected = true; }
+        Assert(badRefreshRejected && refreshCommands.ReadDefault(shared) == manifestPath &&
+            refreshCommands.ReadDefault(edge) == manifestPath,
+            "refresh accepted an unsupported target or altered registrations");
+
+        var missingCommands = new MemoryRegistrationStore();
+        missingCommands.Put(edge, otherInstall);
+        NativeHostRegistration.ApplyRefreshRegistrationCommand(missingCommands, root,
+            new[] { "--refresh-registration", "--BraveChrome" });
+        Assert(missingCommands.ReadDefault(shared) == manifestPath,
+            "explicit refresh did not recreate an erased registration");
+        Assert(missingCommands.ReadDefault(edge) == otherInstall,
+            "recreating the shared registration changed the unselected Edge registration");
+
         Directory.Delete(root, true);
         Console.WriteLine("PASS: " + checks + " registration checks (mapping, manifest, owned removal, foreign-install refusal).");
         return 0;
