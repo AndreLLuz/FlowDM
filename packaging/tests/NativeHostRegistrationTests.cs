@@ -69,8 +69,15 @@ static class NativeHostRegistrationTests {
         Assert((string)manifest["path"] == NativeHostRegistration.HostPath(root), "manifest host path is not installation-local");
         Assert((string)manifest["type"] == "stdio", "protocol type changed");
         var origins = manifest["allowed_origins"] as object[];
-        Assert(origins != null && origins.Length == 1 && (string)origins[0] == NativeHostRegistration.ExtensionOrigin,
-            "manifest must allow only the exact stable extension origin");
+        Assert(NativeHostRegistration.ExtensionOrigin == "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/" &&
+            NativeHostRegistration.ChromeStoreExtensionOrigin == "chrome-extension://cjiphijefhdnifffnohppmlphmahecff/" &&
+            NativeHostRegistration.EdgeStoreExtensionOrigin == "chrome-extension://ekcndpjplneiebpfchciobpfkhiegfpn/",
+            "exact dev, Chrome Store, and Edge Store ids must remain pinned");
+        Assert(origins != null && origins.Length == NativeHostRegistration.ExtensionOrigins.Length,
+            "manifest must contain every explicitly approved extension origin");
+        for (int i = 0; i < NativeHostRegistration.ExtensionOrigins.Length; i++)
+            Assert((string)origins[i] == NativeHostRegistration.ExtensionOrigins[i],
+                "manifest extension origin differs at index " + i);
 
         Assert(NativeHostRegistration.Disable(store, BrowserTarget.BraveChrome, root), "owned registration was not removed");
         Assert(store.ReadDefault(shared) == null, "owned registration remains");

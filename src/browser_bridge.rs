@@ -10,6 +10,13 @@ use std::{
 pub const MAX_MESSAGE: usize = 65536;
 pub const MAX_URL: usize = 8192;
 const OFFICIAL_ORIGIN: &str = "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/";
+const CHROME_STORE_ORIGIN: &str = "chrome-extension://cjiphijefhdnifffnohppmlphmahecff/";
+const EDGE_STORE_ORIGIN: &str = "chrome-extension://ekcndpjplneiebpfchciobpfkhiegfpn/";
+const OFFICIAL_ORIGINS: [&str; 3] = [OFFICIAL_ORIGIN, CHROME_STORE_ORIGIN, EDGE_STORE_ORIGIN];
+
+fn is_official_origin(origin: &str) -> bool {
+    OFFICIAL_ORIGINS.iter().any(|approved| *approved == origin)
+}
 /// Tempo maximo para o FlowDM recem-iniciado abrir a confirmacao e aceitar a URL.
 /// A extensao so cancela o download do navegador depois de `ok:true`; em timeout o
 /// navegador retoma o download.
@@ -333,7 +340,7 @@ pub fn process_message(
     approved: &[String],
     executable: &Path,
 ) -> Value {
-    if origin != OFFICIAL_ORIGIN || !valid_origin(origin) || !approved.iter().any(|o| o == origin) {
+    if !is_official_origin(origin) || !valid_origin(origin) || !approved.iter().any(|o| o == origin) {
         return json!({"ok":false,"error":"origem nao autorizada"});
     }
     let Some(obj) = message.as_object() else {
@@ -480,7 +487,7 @@ pub fn run_host() -> io::Result<()> {
         .filter_map(Value::as_str)
         .map(ToOwned::to_owned)
         .collect::<Vec<_>>();
-    if origin != OFFICIAL_ORIGIN || !valid_origin(&origin) || !origins.iter().any(|x| x == &origin) {
+    if !is_official_origin(&origin) || !valid_origin(&origin) || !origins.iter().any(|x| x == &origin) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "origem nao autorizada",
@@ -524,6 +531,23 @@ mod tests {
         assert!(valid_origin(ORIGIN));
         assert!(!valid_origin("https://example.com/"));
         assert!(!valid_origin("chrome-extension://evil/"));
+        for origin in OFFICIAL_ORIGINS {
+            assert!(valid_origin(origin));
+            assert!(is_official_origin(origin));
+        }
+        assert!(!is_official_origin("chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/"));
+    }
+    #[test]
+    fn store_origins_are_accepted_only_when_present_in_manifest_allowlist() {
+        let approved = OFFICIAL_ORIGINS.iter().map(|origin| (*origin).to_owned()).collect::<Vec<_>>();
+        let hello = json!({"version":1,"type":"hello"});
+        let exe = Path::new("absent.exe");
+        for origin in OFFICIAL_ORIGINS {
+            assert_eq!(process_message(&hello, origin, &approved, exe)["ok"], true, "{origin}");
+        }
+        let unlisted = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/";
+        assert_eq!(process_message(&hello, unlisted, &approved, exe)["ok"], false);
+        assert_eq!(process_message(&hello, CHROME_STORE_ORIGIN, &[ORIGIN.into()], exe)["ok"], false);
     }
     #[test]
     fn url_rules() {

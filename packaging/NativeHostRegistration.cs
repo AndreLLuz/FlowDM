@@ -17,6 +17,13 @@ internal interface IHostRegistrationStore {
 internal static class NativeHostRegistration {
     internal const string HostName = "br.com.fluxodm.bridge";
     internal const string ExtensionOrigin = "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/";
+    internal const string ChromeStoreExtensionOrigin = "chrome-extension://cjiphijefhdnifffnohppmlphmahecff/";
+    internal const string EdgeStoreExtensionOrigin = "chrome-extension://ekcndpjplneiebpfchciobpfkhiegfpn/";
+    internal static readonly string[] ExtensionOrigins = {
+        ExtensionOrigin,
+        ChromeStoreExtensionOrigin,
+        EdgeStoreExtensionOrigin
+    };
 
     internal static string RegistrySubKey(BrowserTarget target) {
         if (target == BrowserTarget.BraveChrome)
@@ -88,7 +95,7 @@ internal static class NativeHostRegistration {
             description = "FlowDM Native Messaging host",
             path = HostPath(root),
             type = "stdio",
-            allowed_origins = new[] { ExtensionOrigin }
+            allowed_origins = ExtensionOrigins
         };
         return new JavaScriptSerializer().Serialize(manifest);
     }

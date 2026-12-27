@@ -485,6 +485,31 @@ pub fn automatic_capture_allowed(url: &str) -> bool {
     rules.auto_capture && !is_excluded_with_rules(url, &rules)
 }
 
+#[allow(dead_code)] // browser_rules.rs is also compiled into the native-host binary.
+pub fn clipboard_download_candidate(value: &str, rules: &BrowserExclusions) -> Option<String> {
+    if !crate::browser_bridge::valid_url(value) || value.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if is_excluded_with_rules(value, rules) {
+        return None;
+    }
+    let parsed = Url::parse(value).ok()?;
+    let filename = parsed.path().rsplit('/').next()?;
+    let extension = filename.rsplit_once('.')?.1.to_ascii_lowercase();
+    let configured = |rule: &str| {
+        if rule.eq_ignore_ascii_case("r0*") {
+            extension.starts_with("r0")
+        } else if rule.eq_ignore_ascii_case("r1*") {
+            extension.starts_with("r1")
+        } else {
+            rule.eq_ignore_ascii_case(&extension)
+        }
+    };
+    let is_file = rules.capture_files && rules.file_extensions.iter().any(|rule| configured(rule));
+    let is_media = rules.capture_media && rules.media_extensions.iter().any(|rule| configured(rule));
+    (is_file || is_media).then(|| value.to_owned())
+}
+
 fn is_excluded_with_rules(url: &str, rules: &BrowserExclusions) -> bool {
     let Ok(parsed) = Url::parse(url) else { return false; };
     let host = parsed
@@ -928,6 +953,41 @@ mod tests {
         rules.auto_capture = false;
         assert!(!rules.auto_capture);
         assert!(!is_excluded_with_rules("https://example.test/file.zip", &rules));
+    }
+
+    #[test]
+    fn clipboard_candidates_require_a_configured_direct_file_type() {
+        let mut rules = BrowserExclusions::default();
+        rules.auto_capture = false; // Clipboard preference is independent from browser capture.
+        assert_eq!(
+            clipboard_download_candidate("https://example.test/releases/flow.zip?token=x", &rules).as_deref(),
+            Some("https://example.test/releases/flow.zip?token=x")
+        );
+        for ignored in [
+            "plain text",
+            "https://example.test/",
+            "https://example.test/download",
+            "ftp://example.test/file.zip",
+            "https://download.windowsupdate.com/file.zip",
+            "https://example.test/file.unknown",
+        ] {
+            assert_eq!(clipboard_download_candidate(ignored, &rules), None, "{ignored}");
+        }
+
+        rules.capture_files = false;
+        assert_eq!(clipboard_download_candidate("https://example.test/file.zip", &rules), None);
+        assert!(clipboard_download_candidate("https://example.test/audio.mp3", &rules).is_some());
+        rules.capture_media = false;
+        assert_eq!(clipboard_download_candidate("https://example.test/audio.mp3", &rules), None);
+
+        rules.capture_files = true;
+        rules.file_extensions = vec!["R0*".into()];
+        assert!(clipboard_download_candidate("https://example.test/book.r01", &rules).is_some());
+        rules.excluded_url_patterns = vec!["https://example.test/private/*".into()];
+        assert_eq!(
+            clipboard_download_candidate("https://example.test/private/book.r01", &rules),
+            None
+        );
     }
 
     #[test]

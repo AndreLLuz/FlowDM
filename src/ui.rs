@@ -284,6 +284,9 @@ struct App {
     metadata_next_key: u64,
     manual_category_selection: HashSet<Hwnd>,
     auto_capture_windows: HashSet<Hwnd>,
+    clipboard_auto_capture: bool,
+    clipboard_listener_active: bool,
+    last_clipboard_candidate: Option<String>,
     cancel_warning: Hwnd,
     cancel_warning_parent: Hwnd,
     capture_rules_baseline: Option<crate::browser_rules::BrowserExclusions>,
@@ -5459,8 +5462,7 @@ unsafe fn open_options() {
         5005,
         [32, 181, 456, 20],
     );
-    set_check(h, 5005, false);
-    enable(h, 5005, false);
+    set_check(h, 5005, (*APP).clipboard_auto_capture);
     checkbox(h, ui_text("update_check_startup"), 5027, [32, 199, 470, 20]);
     set_check(h, 5027, update_preference(&(*APP).persistence_dir));
     label(
@@ -5503,7 +5505,7 @@ unsafe fn open_options() {
     }
     button(h, ui_text("Editar..."), 5011, [402, 548, 86, 26]);
     for id in 5003..=5011 {
-        enable(h, id, matches!(id, 5004 | 5008 | 5009 | 5010 | 5011));
+        enable(h, id, matches!(id, 5004 | 5005 | 5008 | 5009 | 5010 | 5011));
     }
     checkbox(h, ui_text("Usar tema escuro"), 533, [0, 0, 1, 1]);
     set_check(h, 533, (*APP).dark);
@@ -7689,6 +7691,23 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 MessageBoxW(h, wide(ui_text("update_failed")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                 return;
             }
+            let clipboard_requested = check(h, 5005);
+            let clipboard_previous = (*APP).clipboard_auto_capture;
+            if let Err(error) = write_clipboard_capture_preference(&(*APP).persistence_dir, clipboard_requested) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar a preferência da área de transferência: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(), 0x30);
+                return;
+            }
+            if clipboard_requested != clipboard_previous {
+                if let Err(error) = set_clipboard_capture_listener(clipboard_requested) {
+                    let _ = write_clipboard_capture_preference(&(*APP).persistence_dir, clipboard_previous);
+                    set_check(h, 5005, clipboard_previous);
+                    MessageBoxW(h, wide(&format!("Não foi possível alterar o monitoramento da área de transferência: {error}")).as_ptr(),
+                        wide("FlowDM").as_ptr(), 0x30);
+                    return;
+                }
+                (*APP).clipboard_auto_capture = clipboard_requested;
+            }
             let theme_changed = (*APP).dark != settings.dark;
             (*APP).default_connections = settings.connections;
             (*APP).show_complete = settings.show_complete;
@@ -7935,6 +7954,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         message if h == (*APP).main && TASKBAR_CREATED_MESSAGE != 0 && message == TASKBAR_CREATED_MESSAGE => {
             (*APP).tray_added = false;
             tray_ensure_icon();
+            0
+        }
+        0x031d if h == (*APP).main => {
+            handle_clipboard_update();
             0
         }
         0x0006 if h == (*APP).options => {
@@ -8316,6 +8339,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 (*APP).add_url_window = null_mut();
             }
             if h == (*APP).main {
+                if (*APP).clipboard_listener_active {
+                    let _ = set_clipboard_capture_listener(false);
+                }
                 let icons: Vec<_> = (*APP).download_tray.keys().copied().collect();
                 for uid in icons {
                     download_tray_remove(uid);
@@ -8451,6 +8477,9 @@ pub fn run() {
             metadata_next_key: 1,
             manual_category_selection: HashSet::new(),
             auto_capture_windows: HashSet::new(),
+            clipboard_auto_capture: false,
+            clipboard_listener_active: false,
+            last_clipboard_candidate: None,
             cancel_warning: null_mut(),
             cancel_warning_parent: null_mut(),
             capture_rules_baseline: None,
@@ -8651,6 +8680,7 @@ pub fn run() {
         torrent_load();
         queue_load();
         restore_user_settings();
+        (*APP).clipboard_auto_capture = read_clipboard_capture_preference(&(*APP).persistence_dir);
         (*APP).double_click_open = std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt")).ok().as_deref() == Some("open");
         UI_LANGUAGE.store((*APP).language, std::sync::atomic::Ordering::Relaxed);
         let font_preferences_error = match read_font_preferences(&(*APP).persistence_dir) {
@@ -8673,6 +8703,16 @@ pub fn run() {
         }
         (*APP).startup_enabled = startup_is_enabled();
         create_main();
+        if (*APP).clipboard_auto_capture {
+            if let Err(error) = set_clipboard_capture_listener(true) {
+                MessageBoxW(
+                    (*APP).main,
+                    wide(&format!("O monitoramento da área de transferência não pôde ser ativado: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+            }
+        }
         crate::browser_ipc::start();
         check_for_update(false);
         if let Some(error) = (*APP).volume_quota.error() {
@@ -10060,6 +10100,7 @@ include!("ui_duplicate.rs");
 include!("ui_delete.rs");
 include!("ui_settings.rs");
 include!("ui_update.rs");
+include!("ui_clipboard.rs");
 include!("ui_torrent.rs");
 include!("ui_persistence.rs");
 include!("ui_queues.rs");
