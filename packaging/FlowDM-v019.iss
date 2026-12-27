@@ -18,6 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 WizardStyle=modern
+ShowLanguageDialog=yes
 SetupIconFile=..\assets\fluxodm.ico
 UninstallDisplayIcon={app}\fluxodm.exe
 Compression=lzma2
@@ -34,9 +35,14 @@ brazilianportuguese.UpdatePreference=Procurar atualizações ao iniciar
 english.UpdatePreference=Check for updates at startup
 brazilianportuguese.UpdateGroup=Atualizações:
 english.UpdateGroup=Updates:
+brazilianportuguese.StartupPreference=Iniciar o FlowDM com o Windows
+english.StartupPreference=Start FlowDM with Windows
+brazilianportuguese.StartupGroup=Inicialização:
+english.StartupGroup=Startup:
 [Tasks]
 Name: "checkupdates"; Description: "{cm:UpdatePreference}"; GroupDescription: "{cm:UpdateGroup}"
-Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "startup"; Description: "{cm:StartupPreference}"; GroupDescription: "{cm:StartupGroup}"; Flags: checkedonce
+Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"
 Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração e oferecer extensão oficial na loja"; Flags: unchecked
 Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração e oferecer extensão oficial na loja"; Flags: unchecked
 [Files]
@@ -99,13 +105,34 @@ begin
   if WizardIsTaskSelected('Edge') then Result := Result + ' --Edge';
 end;
 procedure CurStepChanged(CurStep: TSetupStep);
-var PreferencePath, Value: String;
+var PreferencePath, Value, ExistingStartup, StartupCommand: String;
 begin
-  if (CurStep = ssPostInstall) and not WizardSilent then begin
-    PreferencePath := ExpandConstant('{localappdata}\FluxoDM-Chat\check-updates-at-startup.txt');
-    if WizardIsTaskSelected('checkupdates') then Value := '1' else Value := '0';
-    if not ForceDirectories(ExtractFileDir(PreferencePath)) or not SaveStringToFile(PreferencePath, Value, False) then
-      Log('Unable to write startup update preference');
+  if CurStep = ssPostInstall then begin
+    StartupCommand := '"' + ExpandConstant('{app}\fluxodm.exe') + '" --tray';
+    if WizardIsTaskSelected('startup') then begin
+      if not RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FluxoDM', StartupCommand) then
+        Log('Unable to write FlowDM startup command');
+    end else if UpgradingExistingInstall and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FluxoDM', ExistingStartup) and
+      (CompareText(ExistingStartup, StartupCommand) = 0) then begin
+      if not RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FluxoDM') then
+        Log('Unable to remove FlowDM startup command');
+    end;
+    if not WizardSilent then begin
+      PreferencePath := ExpandConstant('{localappdata}\FluxoDM-Chat\check-updates-at-startup.txt');
+      if WizardIsTaskSelected('checkupdates') then Value := '1' else Value := '0';
+      if not ForceDirectories(ExtractFileDir(PreferencePath)) or not SaveStringToFile(PreferencePath, Value, False) then
+        Log('Unable to write startup update preference');
+    end;
+  end;
+end;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var ExistingStartup, StartupCommand: String;
+begin
+  if CurUninstallStep = usUninstall then begin
+    StartupCommand := '"' + ExpandConstant('{app}\fluxodm.exe') + '" --tray';
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FluxoDM', ExistingStartup) and
+      (CompareText(ExistingStartup, StartupCommand) = 0) then
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FluxoDM');
   end;
 end;
 [Run]

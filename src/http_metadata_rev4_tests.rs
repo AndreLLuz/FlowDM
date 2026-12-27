@@ -465,6 +465,33 @@ fn connect_pinned_gives_up_on_a_stalled_address_then_tries_the_next_one() {
 
 #[test]
 fn winsock_connect_closes_its_socket_on_every_exit_path() {
+    // GetProcessHandleCount mede o processo inteiro. Execute somente este
+    // teste em um processo filho para excluir os handles dos testes paralelos.
+    const CHILD_FLAG: &str = "FLOWDM_WINSOCK_HANDLE_TEST_CHILD";
+    if std::env::var_os(CHILD_FLAG).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "http_metadata::rev4_tests::winsock_connect_closes_its_socket_on_every_exit_path",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD_FLAG, "1")
+            .output()
+            .expect("nao foi possivel iniciar o teste isolado de sockets");
+        assert!(
+            output.status.success(),
+            "teste isolado falhou:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed; 0 ignored"),
+            "o processo filho nao executou exatamente o teste de sockets"
+        );
+        return;
+    }
+
     // Cada SOCKET e um handle do processo: se algum caminho vazasse o socket,
     // a contagem cresceria pelo menos uma unidade por iteracao.
     let good = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -476,37 +503,55 @@ fn winsock_connect_closes_its_socket_on_every_exit_path() {
     let before = handles::count();
     let iterations = 120u32;
     for _ in 0..iterations {
-        // sucesso (o TcpStream devolvido fecha o socket ao ser descartado)
-        drop(winsock_connect::connect_cancellable(
+        // Sucesso: fecha ambos os lados e libera a fila do listener.
+        match winsock_connect::connect_cancellable(
             &good_address,
             Instant::now() + Duration::from_secs(2),
             &cancel,
             &stop,
+        ) {
+            winsock_connect::Outcome::Connected(stream) => {
+                drop(good.accept().unwrap());
+                drop(stream);
+            }
+            _ => panic!("o caminho de sucesso nao foi exercitado"),
+        }
+        // Falha imediata.
+        assert!(matches!(
+            winsock_connect::connect_cancellable(
+                &unspecified_address(),
+                Instant::now() + Duration::from_secs(2),
+                &cancel,
+                &stop,
+            ),
+            winsock_connect::Outcome::Failed
         ));
-        // falha imediata
-        drop(winsock_connect::connect_cancellable(
-            &unspecified_address(),
-            Instant::now() + Duration::from_secs(2),
-            &cancel,
-            &stop,
+        // Limite deste endereco atingido.
+        assert!(matches!(
+            winsock_connect::connect_cancellable(
+                &held.addr(),
+                Instant::now() + Duration::from_millis(20),
+                &cancel,
+                &stop,
+            ),
+            winsock_connect::Outcome::Failed
         ));
-        // limite deste endereco atingido
-        drop(winsock_connect::connect_cancellable(
-            &held.addr(),
-            Instant::now() + Duration::from_millis(20),
-            &cancel,
-            &stop,
-        ));
-        // aborto durante a espera (o socket ja foi criado e o connect iniciado)
-        drop(winsock_connect::connect_cancellable(
-            &held.addr(),
-            Instant::now() + Duration::from_secs(2),
-            &cancelled,
-            &stop,
-        ));
+        // Aborto por cancelamento e por encerramento, depois de criar o socket.
+        for (cancel_flag, stop_flag) in [(&cancelled, &stop), (&cancel, &cancelled)] {
+            assert!(matches!(
+                winsock_connect::connect_cancellable(
+                    &held.addr(),
+                    Instant::now() + Duration::from_secs(2),
+                    cancel_flag,
+                    stop_flag,
+                ),
+                winsock_connect::Outcome::Aborted
+            ));
+        }
     }
     thread::sleep(Duration::from_millis(200));
     let after = handles::count();
+    println!("handles isolados: {before} -> {after} em {iterations} iteracoes");
     assert!(
         after < before + iterations,
         "possivel vazamento de sockets: handles {before} -> {after} em {iterations} iteracoes"
