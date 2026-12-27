@@ -6995,6 +6995,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             torrent_render_view();
         }
         710 | 712 | 729 if h == (*APP).torrent_window => torrent_render_view(),
+        735 | 736 if h == (*APP).torrent_window => torrent_command(h, id),
         700..=720 => torrent_command(h, id),
         112 => support_open(),
         111 => {
@@ -7842,7 +7843,7 @@ unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rec
             0x14, // SWP_NOZORDER | SWP_NOACTIVATE
         );
     }
-    if h != (*APP).progress || IsZoomed(h) == 0 {
+    if h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0) {
         refit_window_at_dpi(h, dpi_value.max(96));
     }
     make_font(h);
@@ -7889,6 +7890,16 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
             apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
             layout_progress(h);
+            0
+        }
+        0x0005 if h == (*APP).torrent_window => {
+            layout_torrent(h);
+            0
+        }
+        0x02e0 if h == (*APP).torrent_window => {
+            let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
+            apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
+            layout_torrent(h);
             0
         }
         0x0005 if h == (*APP).main => {
@@ -8056,6 +8067,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x24 => {
+            if h == (*APP).torrent_window {
+                let mm = &mut *(l as *mut MinMax);
+                mm.min_track = Point { x: sc(h, 1150) + 16, y: sc(h, 750) + 40 };
+            }
             if h == (*APP).main {
                 let mm = &mut *(l as *mut MinMax);
                 mm.min_track = Point {

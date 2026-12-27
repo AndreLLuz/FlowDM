@@ -9,8 +9,12 @@ struct TorrentJob {
     info_hash: Option<String>,
     destination: PathBuf,
     files: Vec<crate::torrent::FileEntry>,
+    torrent_name: Option<String>,
     selected_files: Vec<usize>,
     draft_files: Option<Vec<usize>>,
+    collapsed_folders: std::collections::HashSet<String>,
+    content_rows: Vec<ContentRow>,
+    file_progress: Vec<u64>,
     live: Option<crate::torrent::LiveTransfer>,
     trackers: Vec<String>,
     history: TorrentSpeedHistory,
@@ -38,8 +42,12 @@ impl TorrentJob {
             info_hash,
             destination,
             files: Vec::new(),
+            torrent_name: None,
             selected_files: Vec::new(),
             draft_files: None,
+            collapsed_folders: Default::default(),
+            content_rows: Vec::new(),
+            file_progress: Vec::new(),
             live: None,
             trackers: Vec::new(),
             history: TorrentSpeedHistory::new(),
@@ -121,7 +129,7 @@ unsafe fn torrent_begin_transfer(id: u64) {
             let count = active_transfer_count() + u64::from((&(*APP).downloads)[idx].status != Status::Running);
             let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);
             worker.send(crate::torrent::Command::Limits { down, up: job.up });
-            worker.send(crate::torrent::Command::Resume);
+            worker.send(crate::torrent::Command::ResumeSelected(job.selected_files.clone()));
             let d = &mut (&mut (*APP).downloads)[idx];
             d.status = Status::Running;
             d.pause_reason = PauseReason::Shutdown;
@@ -187,7 +195,6 @@ unsafe fn torrent_entry_name(source: &str, id: u64) -> String {
     }
 }
 unsafe fn torrent_new_view() {
-    torrent_save_selection_draft();
     (*APP).torrent_focus = None;
     (*APP).torrent_displayed_id = None;
     if !(*APP).torrent_window.is_null() {
@@ -214,7 +221,6 @@ unsafe fn torrent_show_entry(id: u64) {
         return;
     }
     if (*APP).torrent_focus != Some(id) {
-        torrent_save_selection_draft();
         (*APP).torrent_focus = Some(id);
     }
     open_torrent();
@@ -237,12 +243,9 @@ unsafe fn open_torrent() {
         return;
     }
     let title = format!("FlowDM v{} - Torrent / Magnet", env!("CARGO_PKG_VERSION"));
-    let h = window(
-        &title,
-        1160,
-        810,
-        (*APP).main,
-        false,
+    let h = window_with_style(
+        &title, 1160, 810, (*APP).main, false,
+        DIALOG_STYLE | 0x00040000 | 0x00010000, 0, // WS_THICKFRAME | WS_MAXIMIZEBOX
     );
     (*APP).torrent_window = h;
     list_create(h, 721, [20, 15, 1100, 191],
@@ -304,18 +307,24 @@ unsafe fn open_torrent() {
     label(h, ui_text("Histórico desta sessão; amostras antigas são espaçadas para limitar a memória."), 727, [35, 410, 1060, 22]);
     label(
         h,
-        ui_text("Arquivos: Ctrl+clique seleciona individualmente; Shift seleciona intervalo."),
+        "Arquivos: clique na seta para expandir a pasta e na caixa para selecionar.",
         706,
-        [35, 410, 1060, 22],
+        [365, 414, 730, 22],
     );
-    ctrl(
+    button(h, ui_text("Selecionar tudo"), 735, [35, 410, 155, 29]);
+    button(h, ui_text("Selecionar nada"), 736, [200, 410, 155, 29]);
+    for (index, title) in [ui_text("Nome"), ui_text("Tamanho"), ui_text("Progresso"), ui_text("Restante")].iter().enumerate() {
+        ctrl(h, "STATIC", title, 737 + index as i32, 0x00800000 | 0x200, [35, 444, 100, 24]);
+    }
+    let content = ctrl(
         h,
         "LISTBOX",
         "",
         707,
-        TABSTOP | 0x00800000 | 0x00200000 | 0x0801 | 0x0010 | 0x0040, // LBS_OWNERDRAWFIXED | LBS_HASSTRINGS
-        [35, 436, 1060, 142],
+        TABSTOP | 0x00800000 | 0x00200000 | 0x0001 | 0x0010 | 0x0040 | 0x0100 | 0x1000, // LBS_OWNERDRAWFIXED | LBS_HASSTRINGS
+        [35, 468, 1060, 110],
     );
+    SetWindowSubclass(content, Some(torrent_content_subclass), 7, 0);
     label(
         h,
         ui_text("Limites em KiB/s (0 = ilimitado):"),
@@ -343,10 +352,80 @@ unsafe fn open_torrent() {
     // The page controls are siblings of the native tab strip, above its background.
     SetWindowPos(tabs, 1isize as Hwnd, 0, 0, 0, 0, 0x13);
     SendMessageW(tabs, 0x130c, 3, 0);
+    layout_torrent(h);
     torrent_render_view();
     theme();
     ShowWindow(h, 5);
 }
+// The header and owner-drawn rows share the exact client-width column edges.
+unsafe fn torrent_content_columns(h: Hwnd, width: i32) -> [i32; 5] {
+    let remaining = sc(h, 135).min(width / 5);
+    let progress = sc(h, 190).min(width / 4);
+    let size = sc(h, 135).min(width / 5);
+    let name = width - size - progress - remaining;
+    [0, name, name + size, name + size + progress, width]
+}
+
+// The content cells depend on the final width, so preserved pixels from the
+// old geometry are invalid. Move all children before queuing a single repaint
+// of the complete window, including the native list views and their headers.
+unsafe fn torrent_place(h: Hwnd, id: i32, r: [i32; 4]) {
+    let child = item(h, id);
+    if let Some(control) = (*APP).controls.iter_mut().find(|c| c.h == child) {
+        control.r = r;
+    }
+    SetWindowPos(child, null_mut(), sc(h, r[0]), sc(h, r[1]), sc(h, r[2]), sc(h, r[3]),
+        0x0100 | 0x0008 | 0x0010 | 0x0004); // NOCOPYBITS | NOREDRAW | NOACTIVATE | NOZORDER
+}
+
+unsafe fn layout_torrent(h: Hwnd) {
+    if IsIconic(h) != 0 || item(h, 719).is_null() { return; }
+    let mut rect = Rect::default();
+    GetClientRect(h, &mut rect);
+    let scale = sc(h, 10000).max(1) as i64;
+    let logical = |pixels: i32| (pixels as i64 * 10000 / scale) as i32;
+    let dx = logical(rect.right) - 1160;
+    let dy = logical(rect.bottom) - 780;
+    let wide = (1060 + dx).max(600);
+    let content_height = (110 + dy).max(45);
+    torrent_place(h, 721, [20, 15, (1100 + dx).max(650), 191]);
+    torrent_place(h, 700, [20, 214, (1100 + dx).max(650), 22]);
+    torrent_place(h, 701, [20, 239, (850 + dx).max(400), 28]);
+    torrent_place(h, 720, [885 + dx, 239, 235, 28]);
+    torrent_place(h, 702, [20, 274, (1100 + dx).max(650), 22]);
+    torrent_place(h, 703, [20, 298, (1100 + dx).max(650), 28]);
+    for id in [723, 724, 725] { torrent_place(h, id, [35, 410, wide, (169 + dy).max(70)]); }
+    torrent_place(h, 726, [35, 435, wide, (144 + dy).max(45)]);
+    torrent_place(h, 727, [35, 410, wide, 22]);
+    torrent_place(h, 706, [365, 414, (730 + dx).max(270), 22]);
+    torrent_place(h, 707, [35, 468, wide, content_height]);
+    // A permanently reserved scrollbar keeps headers aligned even with few rows.
+    let mut list_rect = Rect::default();
+    GetClientRect(item(h, 707), &mut list_rect);
+    let edges = torrent_content_columns(h, list_rect.right);
+    for col in 0..4 {
+        SetWindowPos(item(h, 737 + col as i32), null_mut(), sc(h, 35) + 1 + edges[col], sc(h, 444),
+            edges[col + 1] - edges[col], sc(h, 24), 0x0100 | 0x0008 | 0x0010 | 0x0004);
+    }
+    for (id, x, y, w, ht) in [
+        (708,20,605,275,22), (709,265,605,130,22), (710,400,600,70,28),
+        (711,480,605,120,22), (712,605,600,70,28), (728,685,605,45,22),
+        (729,735,600,55,28), (713,810,600,120,30), (714,20,640,200,32),
+        (715,240,640,140,32), (716,400,640,140,32),
+    ] { torrent_place(h, id, [x, y + dy, w, ht]); }
+    torrent_place(h, 717, [20, 682 + dy, (1100 + dx).max(650), 24]);
+    torrent_place(h, 718, [20, 710 + dy, (930 + dx).max(500), 55]);
+    torrent_place(h, 719, [960 + dx, 725 + dy, 160, 30]);
+    // RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN. Let WM_PAINT coalesce
+    // consecutive resize messages, with every child invalidated in full.
+    redraw_options_window(h, null(), null_mut(), 0x0085);
+}
+
+unsafe fn torrent_content_depth_offset(h: Hwnd, row: &ContentRow, width: i32) -> i32 {
+    let edges = torrent_content_columns(h, width);
+    sc(h, 4 + row.depth.min(30) as i32 * 20).min((edges[1] - sc(h, 100)).max(sc(h, 4)))
+}
+
 #[repr(C)]
 struct TorrentTabItem {
     mask: u32,
@@ -486,26 +565,76 @@ unsafe fn torrent_content_item_height(h: Hwnd) -> u32 {
 }
 
 unsafe fn draw_torrent_content_item(h: Hwnd, d: &DrawItem) {
+    // The row's vertical position comes from the list box; the horizontal
+    // bounds always come from its current client area, not a pre-resize rect.
+    let mut client = Rect::default();
+    GetClientRect(d.hwnd, &mut client);
+    let row_rect = Rect { left: client.left, right: client.right, ..d.rect };
     let (background, foreground) = torrent_content_colors((*APP).dark, d.state & 1 != 0);
-    fill(d.dc, d.rect, background);
+    fill(d.dc, row_rect, background);
     if d.item_id == u32::MAX {
         return;
     }
-    let len = SendMessageW(d.hwnd, 0x18a, d.item_id as usize, 0);
-    if len < 0 {
-        return;
+
+    let Some(job) = (*APP).torrent_focus.and_then(|id| (*APP).torrent_jobs.get(&id)) else { return };
+    let Some(row) = job.content_rows.get(d.item_id as usize) else { return };
+    let selected = job.draft_files.as_ref().unwrap_or(&job.selected_files);
+    let all_default = job.draft_files.is_none() && selected.is_empty();
+    let count = if all_default { row.indices.len() } else { row.indices.iter().filter(|i| selected.binary_search(i).is_ok()).count() };
+    let marker = if count == 0 { "☐" } else if count == row.indices.len() { "☑" } else { "▣" };
+    let arrow = row.folder.as_ref().map(|path| if job.collapsed_folders.contains(path) { "▸" } else { "▾" }).unwrap_or("");
+    let width = row_rect.right - row_rect.left;
+    let edges = torrent_content_columns(h, width);
+    let mut rect = row_rect;
+    rect.left += torrent_content_depth_offset(h, row, width);
+    rect.right = rect.left + sc(h, 20);
+    draw_text(d.dc, h, arrow, rect, foreground, 0x20 | 0x4 | 1);
+    rect.left = rect.right;
+    rect.right += sc(h, 22);
+    draw_text(d.dc, h, marker, rect, foreground, 0x20 | 0x4 | 1);
+    let icon_x = rect.right + sc(h, 3);
+    let icon_y = row_rect.top + (row_rect.bottom - row_rect.top - sc(h, 15)) / 2;
+    let icon_rect = |x1, y1, x2, y2| Rect { left: icon_x + sc(h, x1), top: icon_y + sc(h, y1), right: icon_x + sc(h, x2), bottom: icon_y + sc(h, y2) };
+    // Small GDI pictograms use the FlowDM palette and remain visible over selection.
+    if row.folder.is_some() {
+        fill(d.dc, icon_rect(0, 1, 8, 5), 0x278ac1);
+        fill(d.dc, icon_rect(0, 4, 16, 14), 0x278ac1);
+        fill(d.dc, icon_rect(1, 5, 15, 13), 0x6bd6ff);
+    } else {
+        fill(d.dc, icon_rect(2, 0, 14, 15), 0x9d8271);
+        fill(d.dc, icon_rect(3, 1, 13, 14), 0xf2f2f2);
+        fill(d.dc, icon_rect(9, 1, 13, 5), 0xd2b9a5);
+        fill(d.dc, icon_rect(5, 7, 11, 8), 0x9d8271);
+        fill(d.dc, icon_rect(5, 10, 11, 11), 0x9d8271);
     }
-    let mut chars = vec![0u16; len as usize + 1];
-    if SendMessageW(d.hwnd, 0x189, d.item_id as usize, chars.as_mut_ptr() as isize) < 0 {
-        return;
+    let total: u64 = row.indices.iter().map(|&i| job.files[i].length).sum();
+    let progress = row.indices.iter().try_fold(0u64, |sum, &i| job.file_progress.get(i).map(|&n| sum.saturating_add(n.min(job.files[i].length))));
+    rect.left = icon_x + sc(h, 20);
+    rect.right = row_rect.left + edges[1] - sc(h, 4);
+    draw_text(d.dc, h, &row.name, rect, foreground, 0x20 | 0x4 | 0x8000);
+    let cell = |col: usize| Rect { left: row_rect.left + edges[col] + sc(h, 5), right: row_rect.left + edges[col + 1] - sc(h, 5), ..row_rect };
+    draw_text(d.dc, h, &size(total), cell(1), foreground, 0x20 | 0x4 | 2 | 0x8000);
+    let bar = Rect { top: row_rect.top + sc(h, 2), bottom: row_rect.bottom - sc(h, 2), ..cell(2) };
+    let (track, filled, caption) = if (*APP).dark {
+        (0x003b3b3b, 0x00904e12, 0x00ffffff)
+    } else { (0x00eeeeee, 0x00fac891, 0x00161616) };
+    fill(d.dc, bar, track);
+    let percentage = if let Some(bytes) = progress {
+        let fraction = if total == 0 { 1.0 } else { bytes as f64 / total as f64 };
+        let extent = ((bar.right - bar.left).max(0) as f64 * fraction) as i32;
+        if extent > 0 { fill(d.dc, Rect { right: bar.left + extent, ..bar }, filled); }
+        format!("{:.2}%", fraction * 100.0)
+    } else { "—".into() };
+    frame(d.dc, bar, if (*APP).dark { 0x00777777 } else { 0x00999999 });
+    draw_text(d.dc, h, &percentage, bar, caption, 0x20 | 0x4 | 1);
+    let remaining = progress.map(|bytes| size(total.saturating_sub(bytes))).unwrap_or_else(|| "—".into());
+    draw_text(d.dc, h, &remaining, cell(3), foreground, 0x20 | 0x4 | 2 | 0x8000);
+    for edge in &edges[1..4] {
+        let x = row_rect.left + edge;
+        fill(d.dc, Rect { left: x, right: x + 1, ..row_rect }, if (*APP).dark { 0x00505050 } else { 0x00dddddd });
     }
-    let text = String::from_utf16_lossy(&chars[..len as usize]);
-    let mut text_rect = d.rect;
-    text_rect.left += sc(h, 4);
-    text_rect.right -= sc(h, 4);
-    draw_text(d.dc, h, &text, text_rect, foreground, 0x20 | 0x4 | 0x8000);
     if d.state & 0x10 != 0 && d.state & 0x200 == 0 {
-        frame(d.dc, d.rect, foreground);
+        frame(d.dc, row_rect, foreground);
     }
 }
 
@@ -532,15 +661,146 @@ mod torrent_content_color_tests {
     }
 }
 
-unsafe fn torrent_save_selection_draft() {
-    let h = (*APP).torrent_window;
-    if h.is_null() { return; }
-    let Some(id) = (*APP).torrent_displayed_id else { return; };
-    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else { return; };
-    if job.files.is_empty() { return; }
-    let list = item(h, 707);
-    if SendMessageW(list, 0x18b, 0, 0) != job.files.len() as isize { return; }
-    job.draft_files = Some((0..job.files.len()).filter(|&i| SendMessageW(list, 0x187, i, 0) > 0).collect());
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ContentRow {
+    name: String,
+    folder: Option<String>,
+    depth: usize,
+    indices: Vec<usize>,
+}
+
+#[derive(Default)]
+struct ContentFolder {
+    folders: std::collections::BTreeMap<String, ContentFolder>,
+    files: Vec<(String, usize)>,
+    indices: Vec<usize>,
+}
+
+fn content_tree_rows(name: &str, files: &[crate::torrent::FileEntry], collapsed: &std::collections::HashSet<String>) -> Vec<ContentRow> {
+    let mut root = ContentFolder::default();
+    for (i, file) in files.iter().enumerate() {
+        let parts: Vec<_> = file.name.split(['/', '\\']).collect();
+        let Some((name, folders)) = parts.split_last() else { continue };
+        let mut folder = &mut root;
+        for part in folders {
+            folder = folder.folders.entry((*part).to_owned()).or_default();
+            folder.indices.push(i);
+        }
+        folder.files.push(((*name).to_owned(), i));
+    }
+    fn append(folder: &ContentFolder, prefix: &str, depth: usize, collapsed: &std::collections::HashSet<String>, rows: &mut Vec<ContentRow>) {
+        for (name, child) in &folder.folders {
+            let path = format!("{prefix}/{name}");
+            rows.push(ContentRow { name: name.clone(), folder: Some(path.clone()), depth, indices: child.indices.clone() });
+            if !collapsed.contains(&path) {
+                append(child, &path, depth + 1, collapsed, rows);
+            }
+        }
+        for (name, index) in &folder.files {
+            rows.push(ContentRow { name: name.clone(), folder: None, depth, indices: vec![*index] });
+        }
+    }
+    if files.is_empty() { return Vec::new(); }
+    let mut rows = vec![ContentRow { name: name.to_owned(), folder: Some(String::new()), depth: 0, indices: (0..files.len()).collect() }];
+    if !collapsed.contains("") { append(&root, "", 1, collapsed, &mut rows); }
+    rows
+}
+
+#[cfg(test)]
+#[test]
+fn torrent_content_tree_preserves_indices_and_hidden_descendants() {
+    use crate::torrent::FileEntry;
+    let files = vec![
+        FileEntry { name: "root/sub/b.bin".into(), length: 2 },
+        FileEntry { name: "root/a.bin".into(), length: 3 },
+        FileEntry { name: "other.bin".into(), length: 4 },
+    ];
+    let mut collapsed = std::collections::HashSet::new();
+    let rows = content_tree_rows("Torrent", &files, &collapsed);
+    assert_eq!(rows[0].indices, vec![0, 1, 2]);
+    assert_eq!(rows[1].indices, vec![0, 1]);
+    assert_eq!(rows[2].indices, vec![0]);
+    assert_eq!(rows[3].name, "b.bin");
+    assert_eq!(rows[4].indices, vec![1]);
+    collapsed.insert("/root".into());
+    let rows = content_tree_rows("Torrent", &files, &collapsed);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].indices, vec![0, 1]);
+    assert_eq!(rows[2].indices, vec![2]);
+    collapsed.insert(String::new());
+    assert_eq!(content_tree_rows("Torrent", &files, &collapsed).len(), 1);
+    let flat = content_tree_rows("Sintel", &files[2..], &Default::default());
+    assert_eq!(flat[0].name, "Sintel");
+    assert_eq!(flat[0].indices, vec![0]);
+    assert_eq!(flat[1].depth, 1);
+}
+
+fn content_selection(job: &TorrentJob) -> Vec<usize> {
+    job.draft_files.clone().unwrap_or_else(|| {
+        if job.selected_files.is_empty() { (0..job.files.len()).collect() } else { job.selected_files.clone() }
+    })
+}
+
+unsafe extern "system" fn torrent_content_subclass(h: Hwnd, m: u32, w: usize, l: isize, _id: usize, _data: usize) -> isize {
+    if m == 0x82 {
+        RemoveWindowSubclass(h, Some(torrent_content_subclass), 7);
+    }
+    if m == 0x0005 { // WM_SIZE
+        let result = DefSubclassProc(h, m, w, l);
+        InvalidateRect(h, null(), 1);
+        return result;
+    }
+    if m == 0x201 || (m == 0x100 && matches!(w, 0x20 | 0x25 | 0x27)) {
+        let row = if m == 0x201 {
+            let hit = SendMessageW(h, 0x1a9, 0, l) as u32;
+            if hit >> 16 != 0 { return DefSubclassProc(h, m, w, l); }
+            (hit & 0xffff) as usize
+        } else {
+            SendMessageW(h, 0x188, 0, 0) as usize
+        };
+        if let Some(id) = (*APP).torrent_focus {
+            if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+                if let Some(entry) = job.content_rows.get(row).cloned() {
+                    let x = (l as u16 as i16) as i32;
+                    let mut client = Rect::default();
+                    GetClientRect(h, &mut client);
+                    let left = torrent_content_depth_offset(h, &entry, client.right);
+                    let expand = if m == 0x201 { x >= left && x < left + sc(h, 20) } else { w == 0x25 || w == 0x27 };
+                    let check = if m == 0x201 { x >= left + sc(h, 20) && x < left + sc(h, 42) } else { w == 0x20 };
+                    if expand && entry.folder.is_some() {
+                        let path = entry.folder.unwrap();
+                        if m == 0x201 {
+                            if !job.collapsed_folders.remove(&path) { job.collapsed_folders.insert(path); }
+                        } else if w == 0x25 {
+                            job.collapsed_folders.insert(path);
+                        } else {
+                            job.collapsed_folders.remove(&path);
+                        }
+                        SendMessageW(h, 0x186, row, 0);
+                        SetFocus(h);
+                        job.content_rows.clear();
+                        torrent_render_view();
+                        return 0;
+                    }
+                    let editable = !job.pending_start && !(*APP).waiting_for_slot.contains(&id) && torrent_index(id).is_some_and(|i| matches!((&(*APP).downloads)[i].status, Status::Queued | Status::Paused));
+                    if check && editable {
+                        let mut selected: std::collections::BTreeSet<_> = content_selection(job).into_iter().collect();
+                        let all = entry.indices.iter().all(|i| selected.contains(i));
+                        for i in entry.indices {
+                            if all { selected.remove(&i); } else { selected.insert(i); }
+                        }
+                        job.draft_files = Some(selected.into_iter().collect());
+                        SendMessageW(h, 0x186, row, 0);
+                        SetFocus(h);
+                        InvalidateRect(h, null(), 0);
+                        return 0;
+                    }
+                }
+            }
+        }
+    }
+    DefSubclassProc(h, m, w, l)
 }
 
 unsafe fn torrent_render_table(h: Hwnd) {
@@ -614,7 +874,6 @@ unsafe fn torrent_notify(hdr: &NmHdr) -> bool {
             if row >= 0 {
                 if let Some(id) = (&(*APP).torrent_rows).get(row as usize).copied() {
                     if (*APP).torrent_focus != Some(id) {
-                        torrent_save_selection_draft();
                         (*APP).torrent_focus = Some(id);
                         torrent_render_view();
                     }
@@ -638,6 +897,7 @@ unsafe fn torrent_render_view() {
     }
     show(h, 706, tab == 3);
     show(h, 707, tab == 3);
+    for id in 735..=740 { show(h, id, tab == 3); }
     show(h, 723, tab == 0);
     show(h, 724, tab == 1);
     show(h, 725, tab == 2);
@@ -647,7 +907,7 @@ unsafe fn torrent_render_view() {
         for ctl in [701, 703, 704, 720] {
             enable(h, ctl, true)
         }
-        for ctl in [713, 714, 715, 716, 707] {
+        for ctl in [713, 714, 715, 716, 707, 735, 736] {
             enable(h, ctl, false)
         }
         if SendMessageW(item(h, 707), 0x18b, 0, 0) > 0 {
@@ -660,7 +920,7 @@ unsafe fn torrent_render_view() {
         (*APP).torrent_history_view = None;
         return;
     };
-    let Some(job) = (*APP).torrent_jobs.get(&id) else {
+    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else {
         (*APP).torrent_focus = None;
         return;
     };
@@ -678,19 +938,35 @@ unsafe fn torrent_render_view() {
         enable(h, ctl, false)
     }
     let list = item(h, 707);
-    let old_count = SendMessageW(list, 0x18b, 0, 0);
-    if new_focus || old_count != job.files.len() as isize {
+
+    if new_focus || job.content_rows.is_empty() || SendMessageW(list, 0x18b, 0, 0) != job.content_rows.len() as isize {
+        let rows = content_tree_rows(job.torrent_name.as_deref().unwrap_or(&task.name), &job.files, &job.collapsed_folders);
+        let top = if new_focus { 0 } else { SendMessageW(list, 0x18e, 0, 0).max(0) };
+        let selected = if new_focus { -1 } else { SendMessageW(list, 0x188, 0, 0) };
+        SendMessageW(list, 0x0b, 0, 0);
         SendMessageW(list, 0x184, 0, 0);
-        for (i, file) in job.files.iter().enumerate() {
-            let line = format!("{} - {}", file.name, size(file.length));
-            SendMessageW(list, 0x180, 0, wide(&line).as_ptr() as isize);
-            if job.draft_files.as_ref().map_or_else(|| job.selected_files.is_empty() || job.selected_files.contains(&i), |draft| draft.contains(&i)) {
-                SendMessageW(list, 0x185, 1, i as isize);
-            }
+        job.content_rows = rows;
+        for row in &job.content_rows {
+            SendMessageW(list, 0x180, 0, wide(&row.name).as_ptr() as isize);
         }
+        SendMessageW(list, 0x186, selected as usize, 0);
+        SendMessageW(list, 0x197, top as usize, 0);
+        SendMessageW(list, 0x0b, 1, 0);
         (*APP).torrent_displayed_id = Some(id);
     }
+    InvalidateRect(list, null(), 0);
     let prepared = !job.files.is_empty();
+    let editable = prepared && !job.pending_start && !(*APP).waiting_for_slot.contains(&id) && matches!(task.status, Status::Queued | Status::Paused);
+    enable(h, 735, editable);
+    enable(h, 736, editable);
+    if tab == 3 {
+        let message = if task.status == Status::Running || job.pending_start {
+            "Arquivos: clique na seta para expandir. Pause para alterar a seleção."
+        } else {
+            "Arquivos: clique na seta para expandir a pasta e na caixa para selecionar."
+        };
+        set_text(item(h, 706), message);
+    }
     // Geral is filled on every render, not only while its tab is active:
     // opening the window and clicking Geral must show the details at once
     // (0.1.7 item 06).
@@ -723,7 +999,7 @@ unsafe fn torrent_render_view() {
     enable(
         h,
         707,
-        prepared && matches!(task.status, Status::Queued | Status::Paused),
+        prepared,
     );
     enable(
         h,
@@ -779,6 +1055,17 @@ unsafe fn torrent_limits(h: Hwnd) -> Option<(u32, u32, u32)> {
 unsafe fn torrent_command(h: Hwnd, id: i32) {
     use crate::torrent::{Command, Worker};
     match id {
+        735 | 736 => {
+            if let Some(task_id) = (*APP).torrent_focus {
+                if let Some(job) = (*APP).torrent_jobs.get_mut(&task_id) {
+                    let editable = !job.pending_start && !(*APP).waiting_for_slot.contains(&task_id) && torrent_index(task_id).is_some_and(|i| matches!((&(*APP).downloads)[i].status, Status::Queued | Status::Paused));
+                    if editable {
+                        job.draft_files = Some(if id == 735 { (0..job.files.len()).collect() } else { Vec::new() });
+                        InvalidateRect(item(h, 707), null(), 0);
+                    }
+                }
+            }
+        }
         704 => {
             if (*APP).torrent_focus.is_some() || (*APP).torrent_jobs.len() >= 100 {
                 return;
@@ -918,16 +1205,12 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 if job.files.is_empty() {
                     return;
                 }
-                let selected = (0..job.files.len())
-                    .filter(|&i| SendMessageW(item(h, 707), 0x187, i, 0) > 0)
-                    .collect::<Vec<_>>();
+                let selected = content_selection(job);
                 if selected.is_empty() {
                     set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
                     return;
                 }
-                if !job.started {
-                    job.selected_files = selected;
-                }
+                job.selected_files = selected;
                 job.draft_files = None;
                 (*APP).requeue_after_stop.remove(&id_task);
                 if torrent_slot_available(id_task) {
@@ -977,6 +1260,17 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
         }
         716 => {
             if let Some(id) = (*APP).torrent_focus {
+                if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
+                    if let Some(draft) = job.draft_files.take() {
+                        if draft.is_empty() {
+                            job.draft_files = Some(draft);
+                            set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
+                            return;
+                        }
+                        job.selected_files = draft;
+                        (*APP).torrent_dirty = true;
+                    }
+                }
                 torrent_resume_id(id)
             }
         }
@@ -1036,11 +1330,20 @@ unsafe fn torrent_resume_id(id: u64) {
     ) {
         return;
     }
-    let Some(job) = (*APP).torrent_jobs.get(&id) else {
+    let Some(job) = (*APP).torrent_jobs.get_mut(&id) else {
         return;
     };
     if job.pending_start {
         return;
+    }
+    if let Some(draft) = job.draft_files.take() {
+        if draft.is_empty() {
+            job.draft_files = Some(draft);
+            torrent_show_entry(id);
+            return;
+        }
+        job.selected_files = draft;
+        (*APP).torrent_dirty = true;
     }
     if job.selected_files.is_empty() {
         if job.worker.is_some() {
@@ -1296,6 +1599,11 @@ unsafe fn poll_torrent() {
                         (*APP).torrent_dirty = true;
                         refresh = true;
                     }
+                    Event::Name(name) => {
+                        job.torrent_name = Some(name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect());
+                        job.content_rows.clear();
+                        refresh = true;
+                    }
                     Event::Trackers(trackers) => {
                         job.trackers = trackers;
                         refresh = true;
@@ -1303,6 +1611,8 @@ unsafe fn poll_torrent() {
                     Event::Prepared(files) => {
                         let total = files.iter().map(|x| x.length).sum::<u64>();
                         job.files = files;
+                        if job.file_progress.is_empty() && !job.destination.exists() { job.file_progress = vec![0; job.files.len()]; }
+                        job.content_rows.clear();
                         let d = &mut (&mut (*APP).downloads)[idx];
                         d.total = total;
                         d.total_known = true;
@@ -1349,11 +1659,13 @@ unsafe fn poll_torrent() {
                         progress_bytes,
                         total_bytes,
                         uploaded_bytes,
+                        file_progress,
                         live,
                     } => {
                         job.live = if paused || complete { None } else { live };
                         if let Some(live) = &job.live { job.history.record(live); }
                         job.uploaded_bytes = Some(uploaded_bytes);
+                        if file_progress.len() == job.files.len() { job.file_progress = file_progress; }
                         job.last_text = text;
                         let d = &mut (&mut (*APP).downloads)[idx];
                         d.description = ui_format("BitTorrent: enviado {}", &[format!("{}", size(uploaded_bytes))]);
@@ -1569,6 +1881,7 @@ unsafe fn torrent_load() {
         );
         let mut job = TorrentJob::new(entry.source, info_hash, entry.destination, None);
         job.selected_files = entry.files;
+        job.selected_files.sort_unstable();
         job.down = entry.down;
         job.up = entry.up;
         job.peers = entry.peers;

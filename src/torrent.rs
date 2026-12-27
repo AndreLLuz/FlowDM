@@ -207,6 +207,7 @@ fn tracker_addresses(metainfo: &[u8]) -> Vec<String> {
 }
 pub enum Event {
     Prepared(Vec<FileEntry>),
+    Name(String),
     Trackers(Vec<String>),
     Status(String),
     PauseConfirmed {
@@ -221,6 +222,7 @@ pub enum Event {
         progress_bytes: u64,
         total_bytes: u64,
         uploaded_bytes: u64,
+        file_progress: Vec<u64>,
         live: Option<LiveTransfer>,
     },
     Error(String),
@@ -236,7 +238,7 @@ pub enum Command {
         concurrency: u8,
     },
     Pause,
-    Resume,
+    ResumeSelected(Vec<usize>),
     Limits {
         down: u32,
         up: u32,
@@ -704,6 +706,9 @@ async fn run(
         // Release the search slot before waiting for file selection or transfer.
         // On error/cancellation it remains held until session cleanup below.
         drop(metadata_slot.take());
+        if let Some(name) = preview.info.name() {
+            let _ = tx.send(Event::Name(name.into_owned()));
+        }
         let _ = tx.send(Event::Prepared(entries));
         let (files, concurrency) = loop {
             match commands.recv().await.context("Comando interrompido.")? {
@@ -791,8 +796,14 @@ async fn run(
                                 });
                             }
                         }
-                        Command::Resume => {
+                        Command::ResumeSelected(files) => {
                             if !completed && h.is_paused() {
+                                if files.is_empty() || files.iter().any(|&i| i >= count) { bail!("Selecione ao menos um arquivo válido."); }
+                                let selected: std::collections::HashSet<_> = files.into_iter().collect();
+                                let previous = h.only_files().map(|files| files.into_iter().collect::<std::collections::HashSet<_>>());
+                                if previous.as_ref() != Some(&selected) {
+                                    session.update_only_files(&h, &selected).await?;
+                                }
                                 let _ = tx.send(Event::Status("Aguardando vaga no limite global de peers".into()));
                                 let reservation = TRANSFER_PEERS.acquire_many(peer_share);
                                 tokio::pin!(reservation);
@@ -886,7 +897,7 @@ async fn run(
                     };
                     if let Some(error)=stats.error {text.push_str(&format!("\r\n{error}"));}
                     let _=tx.send(Event::Stats {text,paused:h.is_paused(),complete:completed,
-                        progress_bytes:stats.progress_bytes,total_bytes:stats.total_bytes,uploaded_bytes:stats.uploaded_bytes,live});
+                        progress_bytes:stats.progress_bytes,total_bytes:stats.total_bytes,uploaded_bytes:stats.uploaded_bytes,file_progress:stats.file_progress,live});
                 }
             }
         }
@@ -1536,8 +1547,18 @@ mod transfer_tests {
             worker.send(Command::Pause);
             let paused = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { complete: false, .. }));
             let Event::PauseConfirmed { progress_bytes: before, .. } = paused else { unreachable!() };
-            worker.send(Command::Resume);
-            wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, .. }));
+            // Switch to the other file once. The already verified bytes of the
+            // deselected file must remain on disk and in the per-file counters.
+            if index == 0 {
+                let previous = std::fs::read(dest.join("a.bin")).unwrap();
+                worker.send(Command::ResumeSelected(vec![1]));
+                wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before && file_progress[1] > 0));
+                worker.send(Command::Pause);
+                wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { .. }));
+                assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), previous);
+            }
+            worker.send(Command::ResumeSelected(vec![0]));
+            wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before));
             worker.stop();
             let final_event = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { .. }));
             let Event::PauseConfirmed { progress_bytes, total_bytes, .. } = final_event else { unreachable!() };
