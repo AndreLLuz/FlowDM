@@ -11,7 +11,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/Idiomas-39-7556D8)
+![39 idiomas](https://img.shields.io/badge/Idiomas-39-7556D8?style=flat)
 
 [Baixar FlowDM 0.2.0](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.0) · [Notas da versão 0.2.0](docs/release-v0.2.0.md) · [Relatar um problema](../../issues)
 
