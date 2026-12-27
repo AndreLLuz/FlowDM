@@ -5,8 +5,10 @@ using System.Collections.Generic;
 
 sealed class MemoryRegistrationStore : IHostRegistrationStore {
     readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> namedValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public Action BeforeRemove;
     public int Writes;
+    static string Named(string subKey, string name) { return subKey + "|" + name; }
     public string ReadDefault(string subKey) { string value; return values.TryGetValue(subKey, out value) ? value : null; }
     public void WriteDefault(string subKey, string manifestPath) { Writes++; values[subKey] = manifestPath; }
     public void RemoveOwnedDefault(string subKey, string expectedManifestPath) {
@@ -16,7 +18,17 @@ sealed class MemoryRegistrationStore : IHostRegistrationStore {
             throw new IOException("registration changed to another installation");
         values.Remove(subKey);
     }
+    public string ReadValue(string subKey, string valueName) { string value; return namedValues.TryGetValue(Named(subKey, valueName), out value) ? value : null; }
+    public void WriteValue(string subKey, string valueName, string value) { namedValues[Named(subKey, valueName)] = value; }
+    public bool RemoveOwnedValue(string subKey, string valueName, string expectedValue) {
+        string named = Named(subKey, valueName);
+        string current;
+        if (!namedValues.TryGetValue(named, out current) || !String.Equals(current, expectedValue, StringComparison.OrdinalIgnoreCase)) return false;
+        namedValues.Remove(named);
+        return true;
+    }
     public void Put(string subKey, string value) { values[subKey] = value; }
+    public void PutValue(string subKey, string name, string value) { namedValues[Named(subKey, name)] = value; }
 }
 
 static class NativeHostRegistrationTests {
@@ -78,6 +90,25 @@ static class NativeHostRegistrationTests {
         for (int i = 0; i < NativeHostRegistration.ExtensionOrigins.Length; i++)
             Assert((string)origins[i] == NativeHostRegistration.ExtensionOrigins[i],
                 "manifest extension origin differs at index " + i);
+        Assert(NativeHostRegistration.StoreUpdateUrl(BrowserTarget.BraveChrome) ==
+            "https://clients2.google.com/service/update2/crx" &&
+            NativeHostRegistration.StoreUpdateUrl(BrowserTarget.Edge) ==
+            "https://edge.microsoft.com/extensionwebstorebase/v1/crx",
+            "store update URLs do not match their browsers");
+        Assert(NativeHostRegistration.StorePageUrl(BrowserTarget.BraveChrome) ==
+            "https://chromewebstore.google.com/detail/cjiphijefhdnifffnohppmlphmahecff" &&
+            NativeHostRegistration.StorePageUrl(BrowserTarget.Edge) ==
+            "https://microsoftedge.microsoft.com/addons/detail/ekcndpjplneiebpfchciobpfkhiegfpn",
+            "store offer pages do not match their browsers");
+        string[] sharedExtensionKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.BraveChrome);
+        string[] edgeExtensionKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.Edge);
+        Assert(sharedExtensionKeys.Length == 2 &&
+            sharedExtensionKeys[0] == @"Software\Google\Chrome\Extensions\cjiphijefhdnifffnohppmlphmahecff" &&
+            sharedExtensionKeys[1] == @"Software\BraveSoftware\Brave-Browser\Extensions\cjiphijefhdnifffnohppmlphmahecff",
+            "Chrome Web Store extension keys must cover Chrome and Brave");
+        Assert(edgeExtensionKeys.Length == 1 &&
+            edgeExtensionKeys[0] == @"Software\Microsoft\Edge\Extensions\ekcndpjplneiebpfchciobpfkhiegfpn",
+            "Edge must use the Edge Add-ons extension ID");
 
         Assert(NativeHostRegistration.Disable(store, BrowserTarget.BraveChrome, root), "owned registration was not removed");
         Assert(store.ReadDefault(shared) == null, "owned registration remains");
@@ -148,8 +179,62 @@ static class NativeHostRegistrationTests {
         Assert(missingCommands.ReadDefault(edge) == otherInstall,
             "recreating the shared registration changed the unselected Edge registration");
 
+        string installerRoot = Path.Combine(root, "installer-fixture");
+        Directory.CreateDirectory(installerRoot);
+        Directory.CreateDirectory(Path.Combine(installerRoot, "browser-extension"));
+        File.WriteAllText(Path.Combine(installerRoot, "fluxodm-native-host.exe"), "host fixture");
+        File.WriteAllText(Path.Combine(installerRoot, "fluxodm.exe"), "app fixture");
+        File.WriteAllText(Path.Combine(installerRoot, "browser-extension", "manifest.json"), "{}");
+        var installerStore = new MemoryRegistrationStore();
+        NativeHostRegistration.ApplyInstallerSetupCommand(installerStore, installerRoot,
+            new[] { "--installer-sync", "--BraveChrome", "--Edge" });
+        string[] installerSharedKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.BraveChrome);
+        string[] installerEdgeKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.Edge);
+        Assert(installerStore.ReadDefault(shared) == NativeHostRegistration.ManifestPath(installerRoot) &&
+            installerStore.ReadDefault(edge) == NativeHostRegistration.ManifestPath(installerRoot),
+            "installer did not register native messaging for both selected browser groups");
+        Assert(installerStore.ReadValue(installerSharedKeys[0], "update_url") == NativeHostRegistration.ChromeStoreUpdateUrl &&
+            installerStore.ReadValue(installerSharedKeys[1], "update_url") == NativeHostRegistration.ChromeStoreUpdateUrl &&
+            installerStore.ReadValue(installerEdgeKeys[0], "update_url") == NativeHostRegistration.EdgeStoreUpdateUrl,
+            "installer did not use the correct store update URL for each browser group");
+        Assert(File.ReadAllLines(Path.Combine(installerRoot, "store-extension-registration.txt")).Length == 3,
+            "installer did not record ownership of the three store keys it created");
+        installerStore.PutValue(installerEdgeKeys[0], "update_url", "https://other-install.example/update");
+        NativeHostRegistration.UninstallOwnedRegistrations(installerStore, installerRoot);
+        Assert(installerStore.ReadDefault(shared) == null && installerStore.ReadDefault(edge) == null,
+            "uninstall did not remove native host registrations owned by this install");
+        Assert(installerStore.ReadValue(installerSharedKeys[0], "update_url") == null &&
+            installerStore.ReadValue(installerSharedKeys[1], "update_url") == null,
+            "uninstall did not remove unchanged store keys created by this install");
+        Assert(installerStore.ReadValue(installerEdgeKeys[0], "update_url") == "https://other-install.example/update",
+            "uninstall removed an Edge store registration changed by another installation");
+        Assert(!File.Exists(Path.Combine(installerRoot, "store-extension-registration.txt")),
+            "uninstall left its ownership marker behind");
+
+        var conflictingInstallerStore = new MemoryRegistrationStore();
+        conflictingInstallerStore.PutValue(installerEdgeKeys[0], "update_url", "https://other-install.example/update");
+        Throws(delegate {
+            NativeHostRegistration.ApplyInstallerSetupCommand(conflictingInstallerStore, installerRoot,
+                new[] { "--installer-sync", "--BraveChrome", "--Edge" });
+        }, "outra origem");
+        Assert(conflictingInstallerStore.ReadDefault(shared) == null && conflictingInstallerStore.ReadDefault(edge) == null &&
+            conflictingInstallerStore.ReadValue(installerSharedKeys[0], "update_url") == null,
+            "installer changed another install's extension registration or left a partial host setup");
+
+        var partialInstallerStore = new MemoryRegistrationStore();
+        NativeHostRegistration.ApplyInstallerSetupCommand(partialInstallerStore, installerRoot,
+            new[] { "--installer-sync", "--BraveChrome" });
+        Assert(partialInstallerStore.ReadDefault(shared) == NativeHostRegistration.ManifestPath(installerRoot) &&
+            partialInstallerStore.ReadDefault(edge) == null,
+            "installer changed native host registration for an unselected browser");
+        Assert(partialInstallerStore.ReadValue(installerSharedKeys[0], "update_url") == NativeHostRegistration.ChromeStoreUpdateUrl &&
+            partialInstallerStore.ReadValue(installerSharedKeys[1], "update_url") == NativeHostRegistration.ChromeStoreUpdateUrl &&
+            partialInstallerStore.ReadValue(installerEdgeKeys[0], "update_url") == null,
+            "installer changed store extension registration for an unselected browser");
+        NativeHostRegistration.UninstallOwnedRegistrations(partialInstallerStore, installerRoot);
+
         Directory.Delete(root, true);
-        Console.WriteLine("PASS: " + checks + " registration checks (mapping, manifest, owned removal, foreign-install refusal).");
+        Console.WriteLine("PASS: " + checks + " registration checks (store routing, installer sync, ownership-safe uninstall, foreign-install preservation).");
         return 0;
     }
 }

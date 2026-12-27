@@ -26,6 +26,25 @@ sealed class RegistryHostStore : IHostRegistrationStore {
         }
         Registry.CurrentUser.DeleteSubKey(subKey, false);
     }
+    public string ReadValue(string subKey, string valueName) {
+        using (var key = Registry.CurrentUser.OpenSubKey(subKey))
+            return key == null ? null : Convert.ToString(key.GetValue(valueName));
+    }
+    public void WriteValue(string subKey, string valueName, string value) {
+        using (var key = Registry.CurrentUser.CreateSubKey(subKey))
+            key.SetValue(valueName, value, RegistryValueKind.String);
+    }
+    public bool RemoveOwnedValue(string subKey, string valueName, string expectedValue) {
+        using (var key = Registry.CurrentUser.OpenSubKey(subKey, true)) {
+            if (key == null) return false;
+            string current = Convert.ToString(key.GetValue(valueName));
+            if (!String.Equals(current, expectedValue, StringComparison.OrdinalIgnoreCase)) return false;
+            key.DeleteValue(valueName, false);
+            if (key.ValueCount != 0 || key.SubKeyCount != 0) return true;
+        }
+        Registry.CurrentUser.DeleteSubKey(subKey, false);
+        return true;
+    }
 }
 
 sealed class BrowserSetup : Form {
@@ -42,6 +61,17 @@ sealed class BrowserSetup : Form {
     }
     static void Enable(BrowserTarget target) { NativeHostRegistration.Enable(Store, target, Root); }
     static void Disable(BrowserTarget target) { NativeHostRegistration.Disable(Store, target, Root); }
+
+    static bool StoreExtensionRegistered(BrowserTarget target) {
+        foreach (string subKey in NativeHostRegistration.StoreExtensionRegistrySubKeys(target)) {
+            using (var key = Registry.CurrentUser.OpenSubKey(subKey)) {
+                string updateUrl = key == null ? null : Convert.ToString(key.GetValue("update_url"));
+                if (String.Equals(updateUrl, NativeHostRegistration.StoreUpdateUrl(target), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     static string BrowserExecutable(BrowserTarget target) {
         string[] names = target == BrowserTarget.Edge ? new[] { "msedge.exe" } : new[] { "brave.exe", "chrome.exe" };
@@ -65,11 +95,16 @@ sealed class BrowserSetup : Form {
         return null;
     }
     static void OpenExtensionPage(BrowserTarget target) {
-        Clipboard.SetText(Extension);
+        bool storeOffer = StoreExtensionRegistered(target);
+        if (!storeOffer) Clipboard.SetText(Extension);
         string executable = BrowserExecutable(target);
-        string url = Pages[Array.IndexOf(Targets, target)];
+        string url = storeOffer
+            ? NativeHostRegistration.StorePageUrl(target)
+            : Pages[Array.IndexOf(Targets, target)];
         if (executable == null) {
-            MessageBox.Show("Não encontrei o navegador. Abra " + url + ". O caminho da extensão já foi copiado.", "FlowDM");
+            MessageBox.Show(
+                "Não encontrei o navegador. Abra " + url + (storeOffer ? "." : ". O caminho da extensão foi copiado."),
+                "FlowDM");
             return;
         }
         Process.Start(executable, url);
@@ -77,14 +112,28 @@ sealed class BrowserSetup : Form {
 
     ComboBox browser = new ComboBox();
     Label status = new Label();
+    Label firstGuide;
+    Label secondGuide;
     TextBox page = new TextBox();
     BrowserTarget SelectedTarget() { return Targets[Math.Max(0, browser.SelectedIndex)]; }
     void RefreshState() {
         BrowserTarget target = SelectedTarget();
-        page.Text = Pages[Array.IndexOf(Targets, target)];
+        bool storeOffer = StoreExtensionRegistered(target);
+        page.Text = storeOffer
+            ? NativeHostRegistration.StorePageUrl(target)
+            : Pages[Array.IndexOf(Targets, target)];
         status.Text = Owned(target)
-            ? "Esta cópia está registrada para " + NativeHostRegistration.TargetName(target) + "."
+            ? "Esta cópia está registrada para " + NativeHostRegistration.TargetName(target) +
+                (storeOffer ? "; a extensão oficial foi oferecida pela loja." : ".")
             : "Esta cópia ainda não está registrada para " + NativeHostRegistration.TargetName(target) + ".";
+        if (firstGuide != null)
+            firstGuide.Text = storeOffer
+                ? "Confirme a ativação da extensão oficial no navegador."
+                : "Abra a página de extensões e ative o Modo do desenvolvedor.";
+        if (secondGuide != null)
+            secondGuide.Text = storeOffer
+                ? "A loja correta para este navegador foi aberta."
+                : "Clique em Carregar sem compactação e selecione a pasta browser-extension copiada.";
     }
     void AddButton(string name, int x, int y, int width, Action<BrowserTarget> action) {
         var button = new Button { Text = name };
@@ -93,10 +142,11 @@ sealed class BrowserSetup : Form {
             catch (Exception ex) { MessageBox.Show(ex.Message, "FlowDM"); } };
         Controls.Add(button);
     }
-    void Note(string text, int y, int height) {
+    Label Note(string text, int y, int height) {
         var note = new Label { Text = text };
         note.SetBounds(20, y, 540, height);
         Controls.Add(note);
+        return note;
     }
 
     BrowserSetup(int initial, bool guided) {
@@ -135,12 +185,12 @@ sealed class BrowserSetup : Form {
         });
         status.SetBounds(20, 164, 540, 26);
         Controls.Add(status);
-        Note("Abra a página de extensões e ative o Modo do desenvolvedor.", 202, 28);
+        firstGuide = Note("Abra a página de extensões e ative o Modo do desenvolvedor.", 202, 28);
         page.ReadOnly = true;
         page.SetBounds(20, 235, 355, 30);
         Controls.Add(page);
         AddButton("Abrir navegador", 385, 232, 175, OpenExtensionPage);
-        Note("Clique em Carregar sem compactação e selecione a pasta browser-extension copiada.", 278, 34);
+        secondGuide = Note("Clique em Carregar sem compactação e selecione a pasta browser-extension copiada.", 278, 34);
         AddButton("Abrir pasta", 20, 326, 155, delegate(BrowserTarget target) { Process.Start(Extension); });
         AddButton("Copiar caminho da pasta", 188, 326, 224, delegate(BrowserTarget target) { Clipboard.SetText(Extension); });
         Note("Depois, abra a extensão e clique em Testar conexão.", 374, 28);
@@ -155,6 +205,12 @@ sealed class BrowserSetup : Form {
     static int Main(string[] args) {
         Application.EnableVisualStyles();
         try {
+            if (HasArg(args, "--installer-sync")) {
+                NativeHostRegistration.ApplyInstallerSetupCommand(Store, Root, args);
+                if (HasArg(args, "--BraveChrome")) OpenExtensionPage(BrowserTarget.BraveChrome);
+                if (HasArg(args, "--Edge")) OpenExtensionPage(BrowserTarget.Edge);
+                return 0;
+            }
             if (HasArg(args, "--set-registration")) {
                 NativeHostRegistration.ApplyRegistrationCommand(Store, Root, args);
                 return 0;
@@ -164,11 +220,8 @@ sealed class BrowserSetup : Form {
                 return 0;
             }
             if (HasArg(args, "--uninstall")) {
-                int result = 0;
-                foreach (BrowserTarget target in Targets) {
-                    try { Disable(target); } catch (Exception ex) { result = 1; MessageBox.Show(ex.Message, "FlowDM"); }
-                }
-                return result;
+                NativeHostRegistration.UninstallOwnedRegistrations(Store, Root);
+                return 0;
             }
             bool shared = false;
             bool edge = false;
@@ -195,7 +248,9 @@ sealed class BrowserSetup : Form {
                 Application.Run(new BrowserSetup(initial, sharedReady || edgeReady));
             return errors.Length == 0 ? 0 : 1;
         } catch (Exception ex) {
-            if (HasArg(args, "--set-registration") || HasArg(args, "--refresh-registration")) {
+            if (HasArg(args, "--installer-sync")) {
+                MessageBox.Show("A integração da extensão não foi concluída. " + ex.Message, "FlowDM");
+            } else if (HasArg(args, "--set-registration") || HasArg(args, "--refresh-registration") || HasArg(args, "--uninstall")) {
                 Console.Error.WriteLine(ex.Message);
             } else {
                 MessageBox.Show(ex.Message, "FlowDM");
