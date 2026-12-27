@@ -1353,6 +1353,11 @@ const TRAY_CALLBACK_MESSAGE: u32 = 0x8001;
 const DOWNLOAD_TRAY_CALLBACK_MESSAGE: u32 = 0x8005;
 const RESTORE_INSTANCE_MESSAGE: u32 = 0x8003;
 const TRAY_UID: u32 = 1;
+static mut TASKBAR_CREATED_MESSAGE: u32 = 0;
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterWindowMessageW(name: *const u16) -> u32;
+}
 unsafe fn tray_data() -> NotifyIconDataW {
     let mut data: NotifyIconDataW = zeroed();
     data.cb_size = size_of::<NotifyIconDataW>() as u32;
@@ -1399,46 +1404,120 @@ fn write_tray_style(dir: &std::path::Path, style: u8) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     std::fs::write(tray_style_path(dir), [style])
 }
-fn startup_is_enabled() -> bool {
-    crate::browser_registration::query_string(
-        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-        Some("FlowDM"),
-    ).is_ok_and(|value| value.is_some())
-}
-fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    if enabled {
-        let exe = std::env::current_exe()?;
-        let value = format!("\"{}\" --tray", exe.to_string_lossy());
-        let output = std::process::Command::new("reg.exe")
-            .args([
-                "add", key, "/v", "FluxoDM", "/t", "REG_SZ", "/d", &value, "/f",
-            ])
-            .output()?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(std::io::Error::other(
-                String::from_utf8_lossy(&output.stderr).to_string(),
-            ))
-        }
+const STARTUP_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+// Keep the value name historically owned by this app; the Run command itself
+// uses the current public executable path and must not collide with other apps.
+const STARTUP_VALUE_NAME: &str = "FluxoDM";
+
+fn startup_command_parts(command: &str) -> Option<(&str, &str)> {
+    let command = command.trim_start();
+    if let Some(quoted) = command.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        Some((&quoted[..end], quoted[end + 1..].trim()))
     } else {
-        let output = std::process::Command::new("reg.exe")
-            .args(["delete", key, "/v", "FluxoDM", "/f"])
-            .output()?;
-        if output.status.success() {
-            Ok(())
-        } else if String::from_utf8_lossy(&output.stderr)
-            .to_lowercase()
-            .contains("unable to find")
-        {
-            Ok(())
-        } else {
-            Err(std::io::Error::other(
-                String::from_utf8_lossy(&output.stderr).to_string(),
-            ))
+        let end = command.find(char::is_whitespace).unwrap_or(command.len());
+        (end > 0).then(|| (&command[..end], command[end..].trim()))
+    }
+}
+
+fn windows_path_eq(left: &str, right: &str) -> bool {
+    let normalize = |path: &str| {
+        path.trim()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_owned()
+    };
+    normalize(left).eq_ignore_ascii_case(&normalize(right))
+}
+
+fn startup_command_for(exe: &std::path::Path) -> String {
+    format!("\"{}\" --tray", exe.to_string_lossy())
+}
+
+fn startup_command_targets_exe(command: &str, exe: &std::path::Path) -> bool {
+    startup_command_parts(command)
+        .is_some_and(|(path, _)| windows_path_eq(path, &exe.to_string_lossy()))
+}
+
+fn startup_command_is_enabled(command: &str, exe: &std::path::Path) -> bool {
+    startup_command_parts(command).is_some_and(|(path, arguments)| {
+        windows_path_eq(path, &exe.to_string_lossy()) && arguments == "--tray"
+    })
+}
+
+fn startup_is_enabled() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false; };
+    crate::browser_registration::query_string(STARTUP_RUN_KEY, Some(STARTUP_VALUE_NAME))
+        .ok()
+        .flatten()
+        .is_some_and(|command| startup_command_is_enabled(&command, &exe))
+}
+
+fn stale_startup_entry_error() -> std::io::Error {
+    std::io::Error::other(
+        "A entrada de inicialização existente aponta para outro executável; ela foi preservada.",
+    )
+}
+
+fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
+    let existing = crate::browser_registration::query_string(
+        STARTUP_RUN_KEY,
+        Some(STARTUP_VALUE_NAME),
+    )?;
+    let exe = std::env::current_exe()?;
+    if existing
+        .as_deref()
+        .is_some_and(|command| !startup_command_targets_exe(command, &exe))
+    {
+        // The named value may belong to an older installation. Never silently
+        // replace or delete it; the checkbox stays off until that path is resolved.
+        return Err(stale_startup_entry_error());
+    }
+
+    if enabled {
+        let value = startup_command_for(&exe);
+        crate::browser_registration::write_user_string(STARTUP_RUN_KEY, STARTUP_VALUE_NAME, Some(&value))
+    } else if existing.is_none() {
+        Ok(())
+    } else {
+        crate::browser_registration::write_user_string(STARTUP_RUN_KEY, STARTUP_VALUE_NAME, None)
+    }
+}
+
+unsafe fn refresh_startup_checkbox(h: Hwnd) {
+    (*APP).startup_enabled = startup_is_enabled();
+    set_check(h, 5004, (*APP).startup_enabled);
+}
+
+unsafe fn show_startup_change_error(h: Hwnd, error: &str) {
+    MessageBoxW(
+        h,
+        wide(&ui_format(
+            "Não foi possível alterar a inicialização com o Windows: {e}",
+            &[error.to_owned()],
+        ))
+        .as_ptr(),
+        wide("FlowDM").as_ptr(),
+        0x30,
+    );
+}
+
+fn startup_flag_present(args: impl IntoIterator<Item = std::ffi::OsString>, name: &str) -> bool {
+    let mut args = args.into_iter();
+    let _program = args.next();
+    while let Some(arg) = args.next() {
+        if arg == name {
+            return true;
+        }
+        if arg == "--url" || arg == "--output" || arg == "--torrent" {
+            let _value = args.next();
         }
     }
+    false
+}
+
+fn startup_has_flag(name: &str) -> bool {
+    startup_flag_present(std::env::args_os(), name)
 }
 unsafe fn tray_remove() {
     if (*APP).tray_added {
@@ -1517,19 +1596,25 @@ unsafe fn download_tray_refresh() {
     }
 }
 unsafe fn tray_apply_style() {
-    tray_remove();
     (*APP).tray_icon = match (*APP).tray_style {
         1 => LoadIconW(GetModuleHandleW(null()), 1usize as *const u16),
         2 => LoadIconW(GetModuleHandleW(null()), 2usize as *const u16),
         _ => null_mut(),
     };
     if (*APP).tray_style == 0 || (*APP).tray_icon.is_null() {
+        tray_remove();
         return;
     }
-    let mut data = tray_data();
-    if Shell_NotifyIconW(0, &mut data) != 0 {
-        (*APP).tray_added = true;
+    tray_ensure_icon();
+}
+unsafe fn tray_ensure_icon() -> bool {
+    if (*APP).closing || (*APP).exit_requested || (*APP).tray_style == 0 || (*APP).tray_icon.is_null() {
+        return false;
     }
+    let mut data = tray_data();
+    (*APP).tray_added = Shell_NotifyIconW(1, &mut data) != 0
+        || Shell_NotifyIconW(0, &mut data) != 0;
+    (*APP).tray_added
 }
 unsafe fn tray_show_main() {
     ShowWindow((*APP).main, 9);
@@ -2569,15 +2654,26 @@ unsafe fn create_main() {
     rebuild_list();
     update_controls();
     theme();
-    if !std::env::args_os().any(|arg| arg == "--host-spawn") {
-        ShowWindow(h, 5);
-    }
-    // Re-measure after the window is attached to its monitor: GetDpiForWindow
-    // can report the fallback DPI before the first ShowWindow on PMv2 systems.
     fit_at_dpi(h, 1160, 720, MAIN_STYLE, true, dpi(h));
     layout_main();
     apply_toolbar_size();
     SetTimer(h, 1, 50, null_mut());
+}
+unsafe fn show_main_initial() {
+    let h = (*APP).main;
+    // Keep the compositor from presenting an unpainted client area while
+    // ShowWindow and the final per-monitor layout run.
+    let cloak = 1i32;
+    let cloaked = DwmSetWindowAttribute(h, 13, (&cloak as *const i32).cast(), 4) == 0;
+    ShowWindow(h, 5);
+    fit_at_dpi(h, 1160, 720, MAIN_STYLE, true, dpi(h));
+    layout_main();
+    apply_toolbar_size();
+    repaint_options(h);
+    if cloaked {
+        let cloak = 0i32;
+        DwmSetWindowAttribute(h, 13, (&cloak as *const i32).cast(), 4);
+    }
 }
 unsafe fn layout_main() {
     let h = (*APP).main;
@@ -3306,7 +3402,9 @@ unsafe fn close_window(h: Hwnd) {
     }
     if h == (*APP).main && !h.is_null() {
         if (*APP).tray_style != 0 && !(*APP).exit_requested {
-            ShowWindow(h, 0);
+            if tray_ensure_icon() {
+                ShowWindow(h, 0);
+            }
             return;
         }
         request_shutdown();
@@ -5208,6 +5306,7 @@ unsafe fn open_site_user(index: Option<usize>) {
 
 unsafe fn open_options() {
     if !(*APP).options.is_null() {
+        refresh_startup_checkbox((*APP).options);
         ShowWindow((*APP).options, 5);
         present_window((*APP).options);
         return;
@@ -5290,8 +5389,7 @@ unsafe fn open_options() {
         5004,
         [32, 158, 456, 20],
     );
-    set_check(h, 5004, true);
-    enable(h, 5004, false);
+    refresh_startup_checkbox(h);
     checkbox(
         h,
         ui_text("Iniciar downloads automaticamente de URLs da área de transferência"),
@@ -5342,7 +5440,7 @@ unsafe fn open_options() {
     }
     button(h, ui_text("Editar..."), 5011, [402, 548, 86, 26]);
     for id in 5003..=5011 {
-        enable(h, id, id == 5008 || id == 5009 || id == 5010 || id == 5011);
+        enable(h, id, matches!(id, 5004 | 5008 | 5009 | 5010 | 5011));
     }
     checkbox(h, ui_text("Usar tema escuro"), 533, [0, 0, 1, 1]);
     set_check(h, 533, (*APP).dark);
@@ -7362,6 +7460,24 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         1942 if h == (*APP).add_address_exception_window => commit_address_exception(h),
         1943 if h == (*APP).add_address_exception_window => close_window(h),
+        5004 if h == (*APP).options => {
+            let requested = check(h, 5004);
+            match set_startup_enabled(requested) {
+                Ok(()) => {
+                    refresh_startup_checkbox(h);
+                    if (*APP).startup_enabled != requested {
+                        show_startup_change_error(
+                            h,
+                            "O estado lido do Registro não corresponde à alteração solicitada.",
+                        );
+                    }
+                }
+                Err(error) => {
+                    refresh_startup_checkbox(h);
+                    show_startup_change_error(h, &error.to_string());
+                }
+            }
+        }
         5008 if h == (*APP).options => {
             MessageBoxW(h, wide(ui_text("Adicionar navegador manualmente ainda não está disponível nesta versão.")).as_ptr(),
                 wide("FlowDM").as_ptr(), 0x40);
@@ -7751,6 +7867,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         return DefWindowProcW(h, m, w, l);
     }
     match m {
+        message if h == (*APP).main && TASKBAR_CREATED_MESSAGE != 0 && message == TASKBAR_CREATED_MESSAGE => {
+            (*APP).tray_added = false;
+            tray_ensure_icon();
+            0
+        }
         0x0006 if h == (*APP).options => {
             if (w & 0xffff) != 0 && (*APP).options_tab == 0 && !item(h, 5026).is_null() {
                 refresh_browser_registration_status(h);
@@ -7778,6 +7899,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         0xf => {
             paint(h);
             0
+        }
+        0x14 if h == (*APP).main => {
+            let mut rect = Rect::default();
+            GetClientRect(h, &mut rect);
+            fill(w as Handle, rect, pal().0);
+            1
         }
         0x14 => 1,
         0x4a if h == (*APP).main => 0,
@@ -8004,6 +8131,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 }
                 if (*APP).shine % 20 == 0 {
                     queue_tick();
+                    if !(*APP).tray_added {
+                        tray_ensure_icon();
+                    }
                     download_tray_refresh();
                 }
                 if (*APP).shine % 20 == 0 && (*APP).persistence_dirty && !(*APP).closing {
@@ -8201,9 +8331,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
 pub fn run() {
     unsafe {
         SetProcessDpiAwarenessContext(-4);
+        TASKBAR_CREATED_MESSAGE = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
         let Some(_persistence_lock) = acquire_persistence_lock() else {
             return;
         };
+        let start_in_tray = startup_has_flag("--tray");
         let ic = InitControls {
             size: size_of::<InitControls>() as u32,
             flags: 0x4000 | 0xff,
@@ -8441,6 +8573,11 @@ pub fn run() {
         (*APP).columns_visible = column_visible;
         (*APP).columns_widths = column_widths;
         (*APP).tray_style = read_tray_style(&(*APP).persistence_dir);
+        // A hidden startup must always leave a way to restore the window. Keep
+        // this fallback in memory only; do not rewrite the user's tray setting.
+        if start_in_tray && (*APP).tray_style == 0 {
+            (*APP).tray_style = 1;
+        }
         (*APP).startup_enabled = startup_is_enabled();
         create_main();
         crate::browser_ipc::start();
@@ -8453,10 +8590,12 @@ pub fn run() {
                 wide("FlowDM — gerenciador de downloads").as_ptr(), 0x30);
         }
         tray_apply_style();
-        if startup_argument("--tray").is_some() && (*APP).tray_style != 0 {
-            ShowWindow((*APP).main, 0);
-        }
         update_controls();
+        if (!start_in_tray && !startup_has_flag("--host-spawn"))
+            || (start_in_tray && !(*APP).tray_added)
+        {
+            show_main_initial();
+        }
         if let Some(error) = &(*APP).persistence_error {
             let message = ui_format("O histórico anterior não pôde ser carregado: {error}\\n\\nO arquivo original foi preservado e a gravação automática está bloqueada para evitar perda dos dados.", &[format!("{}", error)]);
             MessageBoxW(
@@ -9780,6 +9919,45 @@ fn startup_argument(name: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    #[test]
+    fn startup_run_command_is_quoted_and_matches_only_the_current_executable() {
+        let current = Path::new(r"C:\Users\Andre LL\FlowDM\fluxodm.exe");
+        let current_command = r#""C:\Users\Andre LL\FlowDM\fluxodm.exe" --tray"#;
+        let stale_command = r#""C:\Old FlowDM\fluxodm.exe" --tray"#;
+        assert_eq!(startup_command_for(current), current_command);
+        assert!(startup_command_is_enabled(current_command, current));
+        assert!(!startup_command_is_enabled(stale_command, current));
+        assert!(!startup_command_is_enabled(
+            r#""C:\Users\Andre LL\FlowDM\fluxodm.exe""#,
+            current,
+        ));
+        assert!(!startup_command_targets_exe("malformed command", current));
+        assert!(startup_command_is_enabled(
+            r#""c:/users/andre ll/flowdm/FLUXODM.EXE" --tray"#,
+            current,
+        ));
+    }
+
+    #[test]
+    fn startup_flag_is_standalone_and_not_consumed_as_another_argument_value() {
+        let args = ["fluxodm.exe", "--tray"].map(OsString::from);
+        assert!(startup_flag_present(args, "--tray"));
+
+        let args = ["fluxodm.exe", "--url", "--tray"].map(OsString::from);
+        assert!(!startup_flag_present(args, "--tray"));
+
+        let args = ["fluxodm.exe", "--url", "https://example.test/a", "--tray"]
+            .map(OsString::from);
+        assert!(startup_flag_present(args, "--tray"));
+    }
 }
 
 include!("ui_file_actions.rs");

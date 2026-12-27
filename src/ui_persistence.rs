@@ -51,7 +51,9 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
             // (dois downloads simultaneos). A copia perdedora do mutex nao deve
             // restaurar/trazer a janela principal para frente nem exibir aviso:
             // apenas encerra; o host que a iniciou continua consultando a janela.
-            if pending_url.is_none() && std::env::args_os().any(|arg| arg == "--host-spawn") {
+            if pending_url.is_none()
+                && (startup_has_flag("--host-spawn") || startup_has_flag("--tray"))
+            {
                 return None;
             }
             // Retry briefly if the first instance is still creating its window.

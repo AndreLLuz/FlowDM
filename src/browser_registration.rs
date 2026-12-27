@@ -18,6 +18,39 @@ extern "system" {
         key: isize, subkey: *const u16, value: *const u16, flags: u32,
         kind: *mut u32, data: *mut std::ffi::c_void, size: *mut u32,
     ) -> i32;
+    fn RegOpenKeyExW(key: isize, subkey: *const u16, options: u32, access: u32, result: *mut isize) -> i32;
+    fn RegSetValueExW(key: isize, name: *const u16, reserved: u32, kind: u32, data: *const u8, size: u32) -> i32;
+    fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
+}
+
+#[cfg(windows)]
+pub fn write_user_string(key: &str, name: &str, value: Option<&str>) -> std::io::Result<()> {
+    let subkey = key.strip_prefix("HKCU\\").ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "Expected HKCU registry path")
+    })?;
+    let subkey: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    let mut handle = 0;
+    let result = unsafe { RegOpenKeyExW(0x80000001u32 as i32 as isize, subkey.as_ptr(), 0, 2, &mut handle) };
+    if result != 0 {
+        return Err(std::io::Error::from_raw_os_error(result));
+    }
+    let result = unsafe {
+        let result = if let Some(value) = value {
+            let value: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+            RegSetValueExW(handle, name.as_ptr(), 0, 1, value.as_ptr().cast(), (value.len() * 2) as u32)
+        } else {
+            RegDeleteValueW(handle, name.as_ptr())
+        };
+        RegCloseKey(handle);
+        result
+    };
+    match result {
+        0 => Ok(()),
+        2 if value.is_none() => Ok(()),
+        code => Err(std::io::Error::from_raw_os_error(code)),
+    }
 }
 
 #[cfg(windows)]
