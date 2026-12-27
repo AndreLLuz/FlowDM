@@ -9,6 +9,11 @@ use std::{
     ptr::{null, null_mut},
 };
 
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmGetWindowAttribute(h: Hwnd, a: u32, v: *mut c_void, s: u32) -> i32;
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct LogFontW {
@@ -406,6 +411,8 @@ impl ConfirmationMetadata {
 struct App {
     main: Hwnd,
     progress: Hwnd,
+    progress_tray_caption: Hwnd,
+    progress_tray_hovered: bool,
     delete_window: Hwnd,
     delete_target: Vec<u64>,
     selected_ids: Vec<u64>,
@@ -1344,7 +1351,8 @@ unsafe fn window(title: &str, w: i32, h: i32, owner: Hwnd, main: bool) -> Hwnd {
     let style = if main { MAIN_STYLE } else { DIALOG_STYLE };
     window_with_style(title, w, h, owner, main, style, 0)
 }
-const PROGRESS_STYLE: u32 = DIALOG_STYLE | 0x00030000; // WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+// Independent resizable window using the native Windows title bar.
+const PROGRESS_STYLE: u32 = DIALOG_STYLE | 0x00070000; // WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
 unsafe fn window_with_style(title: &str, w: i32, h: i32, owner: Hwnd, main: bool, style: u32, ex_style: u32) -> Hwnd {
     let handle = CreateWindowExW(
         ex_style,
@@ -1402,6 +1410,7 @@ unsafe fn theme() {
         }
         let dark = (*APP).dark as i32;
         DwmSetWindowAttribute(h, 20, &dark as *const _ as *const c_void, 4);
+        if h == (*APP).progress { sync_progress_tray_caption(h); }
         InvalidateRect(h, null(), 1);
     }
     for l in [(*APP).list, (*APP).connections, (*APP).columns_list, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626), item((*APP).torrent_window, 721), item((*APP).torrent_window, 724), item((*APP).torrent_window, 725), item((*APP).torrent_window, 726)] {
@@ -1692,6 +1701,129 @@ unsafe fn download_tray_remove(uid: u32) {
 unsafe fn download_tray_remove_id(id: u64) {
     if let Some(uid) = (*APP).download_tray.iter().find_map(|(&uid, &value)| (value == id).then_some(uid)) {
         download_tray_remove(uid);
+    }
+}
+// Windows does not expose an extra native caption button. Keep the normal
+// caption controls and use a small, non-activating owned window for our icon.
+unsafe fn progress_tray_caption_color() -> u32 {
+    if (*APP).dark { 0x202020 } else { 0xf0f0f0 }
+}
+unsafe extern "system" fn progress_tray_caption_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        0x21 => 3, // WM_MOUSEACTIVATE: MA_NOACTIVATE
+        0x14 => 1,
+        0xf => {
+            let mut ps: Paint = zeroed();
+            let dc = BeginPaint(h, &mut ps);
+            let mut r = Rect::default();
+            GetClientRect(h, &mut r);
+            let color = if (*APP).progress_tray_hovered {
+                if (*APP).dark { rgb(39, 100, 174) } else { rgb(69, 131, 211) }
+            } else {
+                progress_tray_caption_color()
+            };
+            fill(dc, r, color);
+            let extent = (dpi((*APP).progress) as i32 * 16 / 96).min(r.bottom - 4).min(r.right - 4).max(1);
+            let icon = LoadIconW(GetModuleHandleW(null()), 3usize as *const u16);
+            if !icon.is_null() {
+                DrawIconEx(dc, (r.right - extent) / 2, (r.bottom - extent) / 2,
+                    icon, extent, extent, 0, null_mut(), 3);
+            }
+            EndPaint(h, &mut ps);
+            0
+        }
+        0x200 => { // WM_MOUSEMOVE
+            if !(*APP).progress_tray_hovered {
+                let mut tracking = TrackMouse { size: size_of::<TrackMouse>() as u32,
+                    flags: 2, hwnd: h, time: 0 }; // TME_LEAVE
+                if TrackMouseEvent(&mut tracking) != 0 {
+                    (*APP).progress_tray_hovered = true;
+                    InvalidateRect(h, null(), 0);
+                }
+            }
+            0
+        }
+        0x2a3 => { // WM_MOUSELEAVE
+            (*APP).progress_tray_hovered = false;
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        0x18 => { // WM_SHOWWINDOW
+            if w == 0 { (*APP).progress_tray_hovered = false; }
+            DefWindowProcW(h, m, w, l)
+        }
+        0x201 => { SetCapture(h); 0 }
+        0x202 => {
+            ReleaseCapture();
+            let mut r = Rect::default();
+            GetClientRect(h, &mut r);
+            let x = (l as i16) as i32;
+            let y = ((l >> 16) as i16) as i32;
+            if x >= 0 && x < r.right && y >= 0 && y < r.bottom && !(*APP).progress.is_null() {
+                download_tray_hide((*APP).progress);
+            }
+            0
+        }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+unsafe fn create_progress_tray_caption(h: Hwnd) {
+    let class = wide("FluxoDM.ProgressTrayCaption");
+    let wc = WndClass {
+        style: 0,
+        proc: Some(progress_tray_caption_proc),
+        cls: 0,
+        wnd: 0,
+        instance: GetModuleHandleW(null()),
+        icon: null_mut(),
+        cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
+        background: null_mut(),
+        menu: null(),
+        name: class.as_ptr(),
+    };
+    // The class remains registered for subsequent progress windows.
+    RegisterClassW(&wc);
+    (*APP).progress_tray_caption = CreateWindowExW(
+        0x08000080, // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        class.as_ptr(), wide(ui_text("Minimizar para a bandeja")).as_ptr(),
+        0x80000000, // WS_POPUP; owned by the progress window
+        0, 0, 1, 1, h, null_mut(), GetModuleHandleW(null()), null_mut(),
+    );
+}
+unsafe fn sync_progress_tray_caption(h: Hwnd) {
+    if h.is_null() || h != (*APP).progress { return; }
+    let caption = (*APP).progress_tray_caption;
+    if caption.is_null() { return; }
+    if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+        ShowWindow(caption, 0);
+        return;
+    }
+    let mut bounds = Rect::default();
+    let mut window = Rect::default();
+    let color = progress_tray_caption_color();
+    // The explicit caption color keeps the small window consistent with DWM.
+    // Older Windows builds can use the existing in-window button instead.
+    let valid = DwmGetWindowAttribute(h, 5, (&mut bounds as *mut Rect).cast(), size_of::<Rect>() as u32) == 0
+        && GetWindowRect(h, &mut window) != 0
+        && bounds.right > bounds.left && bounds.bottom > bounds.top
+        && bounds.left > (bounds.right - bounds.left) / 3
+        && DwmSetWindowAttribute(h, 35, (&color as *const u32).cast(), 4) == 0;
+    if !valid {
+        ShowWindow(caption, 0);
+        show(h, 203, true);
+        return;
+    }
+    let width = (bounds.right - bounds.left) / 3;
+    let height = bounds.bottom - bounds.top;
+    let x = window.left + bounds.left - width;
+    let y = window.top + bounds.top;
+    // SHOWWINDOW | NOACTIVATE | NOZORDER
+    if SetWindowPos(caption, null_mut(), x, y, width, height, 0x0054) != 0 {
+        show(h, 203, false);
+        InvalidateRect(caption, null(), 0);
+    } else {
+        ShowWindow(caption, 0);
+        show(h, 203, true);
     }
 }
 unsafe fn download_tray_hide(h: Hwnd) {
@@ -3401,14 +3533,14 @@ unsafe fn open_progress() {
         ui_text("FlowDM — Progresso"),
         820,
         if (*APP).details { 690 } else { 375 },
-        (*APP).main,
+        null_mut(),
         false,
         PROGRESS_STYLE,
         0x00040000, // WS_EX_APPWINDOW: normal minimize is restorable from the taskbar.
     );
     (*APP).progress = h;
     (*APP).progress_normal_details = (*APP).details;
-    button(h, ui_text("Minimizar para a bandeja"), 203, [758, 12, 42, 26]);
+    button(h, ui_text("Minimizar para a bandeja"), 203, [596, 12, 204, 26]);
     for (i, s) in [
         ui_text("Progresso do download"),
         ui_text("Limitar velocidade"),
@@ -3524,10 +3656,12 @@ unsafe fn open_progress() {
         else if (*APP).remember_limit { if let Some(l) = (*APP).remembered_limit { set_text(item(h,244), &(l/1024).to_string()); } }
     }
     set_check(h, 246, (*APP).remember_limit);
+    create_progress_tray_caption(h);
     tab_visibility();
     update_progress();
     theme();
     ShowWindow(h, 5);
+    sync_progress_tray_caption(h);
 }
 unsafe fn completion_options_enable(h: Hwnd) {
     let available = !check(h, 261);
@@ -3573,7 +3707,7 @@ unsafe fn tab_visibility() {
             ui_text("Mostrar detalhes >>")
         },
     );
-    if IsZoomed(h) == 0 && IsIconic(h) == 0 {
+    if IsZoomed(h) == 0 && IsIconic(h) == 0 && (*APP).progress_normal_details != (*APP).details {
         fit_progress_normal(h);
     }
     layout_progress(h);
@@ -3597,7 +3731,7 @@ unsafe fn layout_progress(h: Hwnd) {
     let (width, height) = progress_dimensions(h);
     let extra_width = width - 820;
     let extra_height = (height - 690).max(0);
-    place(h, 203, [758 + extra_width, 12, 42, 26]);
+    place(h, 203, [596 + extra_width, 12, 204, 26]);
     place(h, 210, [38, 49, 745 + extra_width, 24]);
     place(h, 228, [226, 242, 555 + extra_width, 24]);
     place(h, 247, [620 + extra_width, 194, 160, 30]);
@@ -6612,11 +6746,17 @@ unsafe fn draw_button(d: &DrawItem) {
     }
     let text = get_text(d.hwnd);
     if d.ctl_id == 203 && parent == (*APP).progress {
+        let extent = sc(parent, 16).max(1).min(d.rect.bottom - d.rect.top - 2);
+        let icon_x = d.rect.right - sc(parent, 7) - extent;
+        let icon_y = (d.rect.top + d.rect.bottom - extent) / 2;
+        let mut text_rect = d.rect;
+        text_rect.left += sc(parent, 4);
+        text_rect.right = icon_x - sc(parent, 4);
+        draw_text(d.dc, parent, &text, text_rect, if disabled { 0x777777 } else { fg }, 1 | 4 | 0x20 | 0x8000);
         let icon = LoadIconW(GetModuleHandleW(null()), 3usize as *const u16);
-        let extent = sc(parent, 24).min(d.rect.bottom - d.rect.top);
-        let x = (d.rect.left + d.rect.right - extent) / 2;
-        let y = (d.rect.top + d.rect.bottom - extent) / 2;
-        DrawIconEx(d.dc, x, y, icon, extent, extent, 0, null_mut(), 3);
+        if !icon.is_null() {
+            DrawIconEx(d.dc, icon_x, icon_y, icon, extent, extent, 0, null_mut(), 3);
+        }
     } else if is_arrow {
         let center = (d.rect.left + d.rect.right) / 2;
         let top = d.rect.top + sc(parent, 30);
@@ -8406,6 +8546,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             apply_toolbar_size();
             0
         }
+        0x47 | 0x18 | 0x06 if h == (*APP).progress => {
+            let result = DefWindowProcW(h, m, w, l);
+            sync_progress_tray_caption(h);
+            result
+        }
         0x02e0 if h == (*APP).progress => {
             let suggested = if l != 0 { &*(l as *const Rect) } else { null() };
             apply_window_dpi_change(h, ((w >> 16) & 0xffff) as u32, suggested);
@@ -8601,6 +8746,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x24 => {
+            if h == (*APP).progress {
+                let mm = &mut *(l as *mut MinMax);
+                let mut bounds = Rect { left: 0, top: 0, right: sc(h, 820), bottom: sc(h, if (*APP).details { 690 } else { 375 }) };
+                AdjustWindowRectExForDpi(&mut bounds, PROGRESS_STYLE, 0, 0x00040000, dpi(h));
+                mm.min_track = Point { x: bounds.right - bounds.left, y: bounds.bottom - bounds.top };
+            }
             if h == (*APP).torrent_window {
                 let mm = &mut *(l as *mut MinMax);
                 mm.min_track = Point { x: sc(h, 1150) + 16, y: sc(h, 750) + 40 };
@@ -8785,6 +8936,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 PostQuitMessage(0);
             }
             if h == (*APP).progress {
+                if !(*APP).progress_tray_caption.is_null() {
+                    DestroyWindow((*APP).progress_tray_caption);
+                    (*APP).progress_tray_caption = null_mut();
+                }
+                (*APP).progress_tray_hovered = false;
                 (*APP).progress = null_mut();
                 (*APP).connections = null_mut();
             }
@@ -8897,6 +9053,8 @@ pub fn run() {
         APP = Box::into_raw(Box::new(App {
             main: null_mut(),
             progress: null_mut(),
+            progress_tray_caption: null_mut(),
+            progress_tray_hovered: false,
             delete_window: null_mut(),
             delete_target: Vec::new(),
             selected_ids: Vec::new(),
