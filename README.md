@@ -44,19 +44,19 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.1.8 - prévia experimental
-
-A 0.1.8 reúne melhorias de Torrent/Magnet: buscas de metadados limitadas, abertura fria coordenada, limitador global aplicado desde o início, teto agregado de peers e passkeys de trackers ocultas na interface. Inclui WEBP nos tipos padrão, consulta automática de atualizações ao iniciar, integração de instalação da extensão da Chrome Web Store e seleção múltipla com ações em lote. Downloads concluídos mostram “Completo” e a lista Conteúdo da janela Torrent mantém o texto legível nos temas claro e escuro.
-
-A extensão oficial, para Brave, Chrome e Edge, foi enviada para análise na Chrome Web Store e na Microsoft Edge Add-ons e ficará disponível nas lojas assim que Google e Microsoft aprovarem. Enquanto isso, o carregamento manual sem compactação continua funcionando. Firefox e Opera ainda não têm suporte. A suíte automatizada completa passou com 417 testes aprovados e nenhuma falha. Em máquina virtual, a instalação da 0.1.8 por cima da 0.1.7 foi aprovada, preservando uma tarefa pausada e confirmando as opções de atualização no instalador e em Opções.
-
-Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
-
 ## Versão 0.1.9 — prévia experimental publicada
 
 A 0.1.9 inclui inicialização opcional com o Windows, árvore de arquivos Torrent com seleção parcial e progresso por arquivo, configuração de integração do navegador renovável, captura opcional de links copiados, melhorias na janela de Colunas e na janela de progresso, além de correções de estabilidade. A prioridade por arquivo Torrent não está incluída: o librqbit 9.1.0 não oferece API pública para ajustá-la.
 
 A extensão oficial está publicada na Chrome Web Store para Chrome e Brave e na Microsoft Edge Add-ons para Edge. Firefox e Opera ainda não têm suporte. A suíte automatizada completa passou com 441 testes aprovados e nenhuma falha; os testes da extensão, do helper/instalador e dos catálogos de idiomas também passaram. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual.
+
+Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
+
+## Versão 0.1.8 - prévia experimental
+
+A 0.1.8 reúne melhorias de Torrent/Magnet: buscas de metadados limitadas, abertura fria coordenada, limitador global aplicado desde o início, teto agregado de peers e passkeys de trackers ocultas na interface. Inclui WEBP nos tipos padrão, consulta automática de atualizações ao iniciar, integração de instalação da extensão da Chrome Web Store e seleção múltipla com ações em lote. Downloads concluídos mostram “Completo” e a lista Conteúdo da janela Torrent mantém o texto legível nos temas claro e escuro.
+
+A extensão oficial, para Brave, Chrome e Edge, foi enviada para análise na Chrome Web Store e na Microsoft Edge Add-ons e ficará disponível nas lojas assim que Google e Microsoft aprovarem. Enquanto isso, o carregamento manual sem compactação continua funcionando. Firefox e Opera ainda não têm suporte. A suíte automatizada completa passou com 417 testes aprovados e nenhuma falha. Em máquina virtual, a instalação da 0.1.8 por cima da 0.1.7 foi aprovada, preservando uma tarefa pausada e confirmando as opções de atualização no instalador e em Opções.
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
