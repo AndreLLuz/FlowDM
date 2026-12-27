@@ -410,6 +410,7 @@ impl ConfirmationMetadata {
 }
 struct App {
     main: Hwnd,
+    main_presented: bool,
     progress: Hwnd,
     progress_tray_caption: Hwnd,
     progress_tray_hovered: bool,
@@ -1891,7 +1892,9 @@ unsafe fn tray_ensure_icon() -> bool {
     (*APP).tray_added
 }
 unsafe fn tray_show_main() {
-    ShowWindow((*APP).main, 9);
+    if !(*APP).main_presented {
+        show_main_initial();
+    }
     present_window((*APP).main);
 }
 /// Traz uma janela do FlowDM para frente mesmo quando o navegador esta em foco.
@@ -3174,21 +3177,131 @@ unsafe fn create_main() {
     apply_toolbar_size();
     SetTimer(h, 1, 50, null_mut());
 }
+#[repr(C)]
+struct MainWindowPlacement {
+    length: u32,
+    flags: u32,
+    show_cmd: u32,
+    min_position: Point,
+    max_position: Point,
+    normal_position: Rect,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetWindowPlacement(h: Hwnd, placement: *mut MainWindowPlacement) -> i32;
+    fn SetWindowPlacement(h: Hwnd, placement: *const MainWindowPlacement) -> i32;
+    fn SetLayeredWindowAttributes(h: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
+}
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmFlush() -> i32;
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SavedMainWindow {
+    normal: [i32; 4],
+    maximized: bool,
+}
+impl SavedMainWindow {
+    fn from_placement(p: &MainWindowPlacement) -> Option<Self> {
+        let r = p.normal_position;
+        let width = i64::from(r.right) - i64::from(r.left);
+        let height = i64::from(r.bottom) - i64::from(r.top);
+        if !(1..=32768).contains(&width) || !(1..=32768).contains(&height) {
+            return None;
+        }
+        Some(Self {
+            normal: [r.left, r.top, r.right, r.bottom],
+            maximized: p.show_cmd == 3 || (p.show_cmd == 2 && p.flags & 2 != 0),
+        })
+    }
+    fn placement(&self) -> MainWindowPlacement {
+        let [left, top, right, bottom] = self.normal;
+        MainWindowPlacement {
+            length: size_of::<MainWindowPlacement>() as u32,
+            flags: 0,
+            show_cmd: if self.maximized { 3 } else { 1 },
+            min_position: Point::default(),
+            max_position: Point::default(),
+            normal_position: Rect { left, top, right, bottom },
+        }
+    }
+}
+#[cfg(test)]
+mod main_window_placement_tests {
+    use super::*;
+
+    #[test]
+    fn window_placement_roundtrips_normal_and_maximized() {
+        for maximized in [false, true] {
+            let saved = SavedMainWindow { normal: [-900, 70, 300, 790], maximized };
+            let native = saved.placement();
+            assert_eq!(native.show_cmd, if maximized { 3 } else { 1 });
+            let encoded = serde_json::to_vec(&saved).unwrap();
+            let decoded: SavedMainWindow = serde_json::from_slice(&encoded).unwrap();
+            assert_eq!(SavedMainWindow::from_placement(&native), Some(decoded));
+        }
+    }
+
+    #[test]
+    fn minimized_from_maximized_keeps_restore_rectangle() {
+        let mut native = SavedMainWindow { normal: [100, 50, 1300, 800], maximized: true }.placement();
+        native.show_cmd = 2;
+        native.flags = 2;
+        let saved = SavedMainWindow::from_placement(&native).unwrap();
+        assert!(saved.maximized);
+        assert_eq!(saved.normal, [100, 50, 1300, 800]);
+        native.flags = 0;
+        assert!(!SavedMainWindow::from_placement(&native).unwrap().maximized);
+        native.normal_position.right = native.normal_position.left;
+        assert!(SavedMainWindow::from_placement(&native).is_none());
+    }
+}
+unsafe fn save_main_window() {
+    let h = (*APP).main;
+    if !(*APP).main_presented || IsWindowVisible(h) == 0 { return; }
+    let mut placement: MainWindowPlacement = zeroed();
+    placement.length = size_of::<MainWindowPlacement>() as u32;
+    if GetWindowPlacement(h, &mut placement) == 0 { return; }
+    if let Some(saved) = SavedMainWindow::from_placement(&placement) {
+        let path = (*APP).persistence_dir.join("main-window.json");
+        if let Ok(bytes) = serde_json::to_vec(&saved) {
+            let temporary = path.with_extension("tmp");
+            if std::fs::write(&temporary, bytes).is_ok() {
+                let _ = publish_replacement(&temporary, &path);
+            }
+        }
+    }
+}
 unsafe fn show_main_initial() {
     let h = (*APP).main;
-    // Keep the compositor from presenting an unpainted client area while
-    // ShowWindow and the final per-monitor layout run.
-    let cloak = 1i32;
-    let cloaked = DwmSetWindowAttribute(h, 13, (&cloak as *const i32).cast(), 4) == 0;
-    ShowWindow(h, 5);
-    fit_at_dpi(h, 1160, 720, MAIN_STYLE, true, dpi(h));
+    // The window remains fully transparent to the compositor until all
+    // visible children have been laid out and painted synchronously.
+    let style = GetWindowLongPtrW(h, -20);
+    SetWindowLongPtrW(h, -20, style | 0x80000); // WS_EX_LAYERED
+    let transparent = SetLayeredWindowAttributes(h, 0, 0, 2) != 0;
+    let saved = std::fs::read((*APP).persistence_dir.join("main-window.json"))
+        .ok().and_then(|bytes| serde_json::from_slice::<SavedMainWindow>(&bytes).ok())
+        .filter(|saved| SavedMainWindow::from_placement(&saved.placement()).is_some());
+    let restored = saved.as_ref().is_some_and(|saved| SetWindowPlacement(h, &saved.placement()) != 0);
+    if !restored {
+        ShowWindow(h, 5);
+    }
     layout_main();
     apply_toolbar_size();
     repaint_options(h);
-    if cloaked {
-        let cloak = 0i32;
-        DwmSetWindowAttribute(h, 13, (&cloak as *const i32).cast(), 4);
+    DwmFlush();
+    if transparent {
+        SetLayeredWindowAttributes(h, 0, 255, 2);
+        DwmFlush();
     }
+    // Do not replace the composited surface immediately after revealing it:
+    // clearing WS_EX_LAYERED would invalidate the first painted frame.
+    if !transparent {
+        SetWindowLongPtrW(h, -20, style);
+    }
+    (*APP).main_presented = true;
 }
 unsafe fn layout_main() {
     let h = (*APP).main;
@@ -3918,6 +4031,7 @@ unsafe fn close_window(h: Hwnd) {
         return;
     }
     if h == (*APP).main && !h.is_null() {
+        save_main_window();
         if (*APP).tray_style != 0 && !(*APP).exit_requested {
             if tray_ensure_icon() {
                 ShowWindow(h, 0);
@@ -8501,7 +8615,7 @@ unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rec
             0x14, // SWP_NOZORDER | SWP_NOACTIVATE
         );
     }
-    if h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0) {
+    if h != (*APP).main && h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0) {
         refit_window_at_dpi(h, dpi_value.max(96));
     }
     make_font(h);
@@ -8570,6 +8684,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             0
         }
         0x0005 if h == (*APP).main => {
+            if w == 1 {
+                save_main_window();
+                return 0;
+            }
             layout_main();
             apply_toolbar_size();
             0
@@ -9054,6 +9172,7 @@ pub fn run() {
         InitCommonControlsEx(&ic);
         APP = Box::into_raw(Box::new(App {
             main: null_mut(),
+            main_presented: false,
             progress: null_mut(),
             progress_tray_caption: null_mut(),
             progress_tray_hovered: false,
@@ -10601,6 +10720,7 @@ unsafe fn poll_real() {
     }
 }
 unsafe fn request_shutdown() {
+    save_main_window();
     (*APP).closing = true;
     (*APP).metadata_service.shutdown();
     (*APP).metadata_pending.clear();
