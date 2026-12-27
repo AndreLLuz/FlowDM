@@ -226,6 +226,7 @@ pub enum Event {
         live: Option<LiveTransfer>,
     },
     Error(String),
+    Destination(PathBuf),
     PauseBeforeStart,
     Stopped,
 }
@@ -272,16 +273,24 @@ pub struct Worker {
 }
 impl Worker {
     pub fn prepare(source: String, destination: PathBuf, peers: u32) -> Result<Self> {
-        Self::prepare_internal(source, destination, peers, false)
+        Self::prepare_internal(source, destination, peers, false, false)
+    }
+    /// Resolves the final child directory from metainfo before any files are written.
+    pub fn prepare_auto_named(source: String, download_root: PathBuf, peers: u32) -> Result<Self> {
+        Self::prepare_internal(source, download_root, peers, false, true)
     }
     pub fn resume_saved(source: String, destination: PathBuf, peers: u32) -> Result<Self> {
-        Self::prepare_internal(source, destination, peers, true)
+        Self::prepare_internal(source, destination, peers, true, false)
     }
-    fn prepare_internal(source: String, destination: PathBuf, peers: u32, resume: bool) -> Result<Self> {
+    fn prepare_internal(source: String, destination: PathBuf, peers: u32, resume: bool, auto_named: bool) -> Result<Self> {
         let peers = if valid_peer_limit(peers) { peers } else { DEFAULT_PEER_LIMIT };
         let _info_hash = torrent_info_hash(&source)?;
         if resume {
             validate_resume_destination(&destination, &source)?;
+        } else if auto_named {
+            if !destination.is_absolute() || !destination.is_dir() {
+                bail!("Destino inválido: a pasta base não existe ou não é absoluta.");
+            }
         } else {
             validate_destination(&destination)?;
         }
@@ -296,7 +305,7 @@ impl Worker {
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, &METADATA_SEARCHES, &worker_limits))
+                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, auto_named, &METADATA_SEARCHES, &worker_limits))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -401,7 +410,7 @@ fn check_existing_tree(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn write_resume_marker(dest: &Path, source: &str) -> Result<()> {
+pub(crate) fn write_resume_marker(dest: &Path, source: &str) -> Result<()> {
     use std::io::Write;
     let path = dest.join(MARKER);
     let mut f = std::fs::OpenOptions::new()
@@ -445,6 +454,37 @@ pub fn validate_destination(path: &Path) -> Result<()> {
         bail!("Destino já existente: escolha uma nova pasta para evitar sobrescritas.");
     }
     Ok(())
+}
+
+/// Picks a safe per-torrent directory name, adding a numeric suffix only on collision.
+pub fn torrent_destination_for_name(root: &Path, name: &str) -> Result<PathBuf> {
+    if !root.is_absolute() || !root.is_dir() {
+        bail!("Destino inválido: a pasta base não existe.");
+    }
+    let mut component = name.trim().trim_end_matches(['.', ' ']).chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect::<String>();
+    if component.is_empty() || component == "." || component == ".." {
+        component = "Torrent".to_owned();
+    }
+    if component.encode_utf16().count() > 180 {
+        component = component.chars().take(180).collect::<String>();
+        component = component.trim_end_matches(['.', ' ']).to_owned();
+    }
+    if validate_component(&component).is_err() {
+        component = "Torrent".to_owned();
+    }
+    let first = root.join(&component);
+    if !first.exists() {
+        return Ok(first);
+    }
+    for suffix in 2u32..=10_000 {
+        let candidate = root.join(format!("{component} ({suffix})"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+    bail!("Não foi possível encontrar um nome de pasta livre para o torrent.")
 }
 pub(crate) fn validate_component(s: &str) -> Result<()> {
     let stem = s
@@ -504,6 +544,33 @@ fn validate_path(
     }
     Ok(())
 }
+#[cfg(test)]
+#[test]
+fn torrent_destination_uses_name_and_suffix_only_for_collision() {
+    let root = std::env::temp_dir().join(format!("flowdm-item08-name-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel"));
+    std::fs::create_dir(root.join("Sintel")).unwrap();
+    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel (2)"));
+    std::fs::create_dir(root.join("Sintel (2)")).unwrap();
+    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel (3)"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn torrent_destination_sanitizes_windows_path_characters() {
+    let root = std::env::temp_dir().join(format!("flowdm-item08-sanitize-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&root).unwrap();
+    let destination = torrent_destination_for_name(&root, "Sintel: movie").unwrap();
+    assert_eq!(destination.file_name().unwrap(), "Sintel_ movie");
+    assert_eq!(destination.parent(), Some(root.as_path()));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn rejects_path_conflicts_in_both_orders() {
@@ -579,12 +646,13 @@ fn engine_error_message(detail: Option<&str>) -> String {
 
 async fn run(
     source: String,
-    dest: PathBuf,
+    mut dest: PathBuf,
     peers: u32,
     mut commands: channel::UnboundedReceiver<Command>,
     mut stop: watch::Receiver<bool>,
     tx: &mpsc::Sender<Event>,
     resume: bool,
+    auto_named: bool,
     metadata_searches: &Semaphore,
     limits: &Mutex<WorkerLimits>,
 ) -> Result<()> {
@@ -700,6 +768,14 @@ async fn run(
             bail!("Torrent não contém arquivos.");
         }
         let count = entries.len();
+        if auto_named {
+            let root = dest.clone();
+            let name = preview.info.name().map(|name| name.into_owned()).unwrap_or_else(|| "Torrent".to_owned());
+            dest = torrent_destination_for_name(&root, &name)?;
+            std::fs::create_dir(&dest).context("Não foi possível reservar a pasta do torrent.")?;
+            write_resume_marker(&dest, &source)?;
+            let _ = tx.send(Event::Destination(dest.clone()));
+        }
         // ListOnly retains the resolved metainfo, including its announce URLs.
         let trackers = tracker_addresses(&preview.torrent_bytes);
         let _ = tx.send(Event::Trackers(trackers));
@@ -738,7 +814,7 @@ async fn run(
                 }
             }
         }
-        if resume {
+        if resume || auto_named {
             validate_resume_destination(&dest, &source)?;
         } else {
             validate_destination(&dest)?;
@@ -1013,7 +1089,7 @@ mod tests {
             let (tx, events) = mpsc::channel();
             let limits = Mutex::new(WorkerLimits::default());
             let work = run(source.clone(), root.join("dest"), DEFAULT_PEER_LIMIT,
-                rx, stop, &tx, false, &gate, &limits);
+                rx, stop, &tx, false, false, &gate, &limits);
             tokio::pin!(work);
             // Poll once with both slots occupied: no session or metadata search may start.
             std::future::poll_fn(|cx| {
@@ -1032,7 +1108,7 @@ mod tests {
             let (tx, events) = mpsc::channel();
             let limits = Mutex::new(WorkerLimits::default());
             let work = run(source, root.join("dest"), DEFAULT_PEER_LIMIT,
-                rx, stop, &tx, false, &gate, &limits);
+                rx, stop, &tx, false, false, &gate, &limits);
             tokio::pin!(work);
             std::future::poll_fn(|cx| {
                 use std::future::Future;

@@ -71,6 +71,9 @@ impl TorrentJob {
 fn torrent_source(source: &str) -> bool {
     crate::torrent::is_torrent_source(source)
 }
+fn torrent_placeholder_destination(root: &std::path::Path, id: u64) -> PathBuf {
+    root.join(format!("Torrents-{id}"))
+}
 unsafe fn torrent_index(id: u64) -> Option<usize> {
     (*APP).downloads.iter().position(|d| d.id == id)
 }
@@ -200,16 +203,11 @@ unsafe fn torrent_new_view() {
     if !(*APP).torrent_window.is_null() {
         let h = (*APP).torrent_window;
         set_text(item(h, 701), "");
-        let folder = format!(
-            "{}\\Torrents-{}-{}",
-            (*APP).remembered_paths[6],
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-            (*APP).next_id
+        let folder = torrent_placeholder_destination(
+            std::path::Path::new(&(*APP).remembered_paths[6]),
+            (*APP).next_id,
         );
-        set_text(item(h, 703), &folder);
+        set_text(item(h, 703), &folder.to_string_lossy());
         set_text(item(h, 710), "0");
         set_text(item(h, 712), "256");
         set_text(item(h, 729), "40");
@@ -269,15 +267,10 @@ unsafe fn open_torrent() {
         702,
         [20, 274, 1100, 22],
     );
-    let folder = format!(
-        "{}\\Torrents-{}-{}",
-        (*APP).remembered_paths[6],
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-        (*APP).next_id
-    );
+    let folder = torrent_placeholder_destination(
+        std::path::Path::new(&(*APP).remembered_paths[6]),
+        (*APP).next_id,
+    ).to_string_lossy().into_owned();
     edit(
         h,
         &startup_argument("--torrent-output").unwrap_or(folder),
@@ -1095,7 +1088,15 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 set_text(item(h, 718), "Este torrent já está na lista (infohash duplicado).");
                 return;
             }
-            if let Err(error) = crate::torrent::validate_destination(&dest) {
+            let id = (*APP).next_id;
+            let automatic_root = PathBuf::from((*APP).remembered_paths[6].clone());
+            let auto_named = dest == torrent_placeholder_destination(&automatic_root, id);
+            if auto_named {
+                if !automatic_root.is_absolute() || !automatic_root.is_dir() {
+                    set_text(item(h, 718), "Destino inválido: a pasta base não existe.");
+                    return;
+                }
+            } else if let Err(error) = crate::torrent::validate_destination(&dest) {
                 set_text(item(h, 718), &format!("Destino: {error:#}"));
                 return;
             }
@@ -1110,9 +1111,13 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             let Some((down, up, peers)) = torrent_limits(h) else {
                 return;
             };
-            match Worker::prepare(source.clone(), dest.clone(), peers) {
+            let prepared = if auto_named {
+                Worker::prepare_auto_named(source.clone(), automatic_root, peers)
+            } else {
+                Worker::prepare(source.clone(), dest.clone(), peers)
+            };
+            match prepared {
                 Ok(worker) => {
-                    let id = (*APP).next_id;
                     (*APP).next_id = (*APP).next_id.saturating_add(1);
                     let mut task = Download::demo();
                     task.id = id;
@@ -1411,39 +1416,27 @@ unsafe fn torrent_resume_id(id: u64) {
 /// directories left empty by these deletions are pruned, up to but not
 /// including the destination folder itself.
 fn delete_torrent_files(destination: &std::path::Path, source: &str, files: &[crate::torrent::FileEntry]) -> std::io::Result<()> {
-    let mut first_error: Option<std::io::Error> = None;
-    if files.is_empty() {
-        // Task restored but never started in this session: the file list
-        // is unknown. The destination is a per-task folder whose marker
-        // binds it to this exact source; only then clear its contents.
-        if crate::torrent::validate_resume_destination(destination, source).is_ok() {
-            if let Ok(entries) = std::fs::read_dir(destination) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let result = if path.is_dir() {
-                        std::fs::remove_dir_all(&path)
-                    } else {
-                        std::fs::remove_file(&path)
-                    };
-                    if let Err(e) = result {
-                        if first_error.is_none() {
-                            first_error = Some(e);
-                        }
-                    }
-                }
-            }
-        } else if first_error.is_none() {
-            first_error = Some(std::io::Error::other(
-                "lista de arquivos do torrent desconhecida e marcador não confere; arquivos mantidos",
-            ));
-        }
-        return match first_error {
-            Some(e) => Err(e),
-            None => Ok(()),
-        };
+    if crate::torrent::validate_resume_destination(destination, source).is_err() {
+        return Err(std::io::Error::other(
+            "pasta de destino não pertence a esta tarefa; arquivos mantidos",
+        ));
     }
-    // The internal resume marker goes with the listed files.
-    let _ = std::fs::remove_file(destination.join(".fluxodm-torrent-v009"));
+    let marker = destination.join(".fluxodm-torrent-v009");
+    if files.is_empty() {
+        // Without the metainfo file list, preserve every unknown user file.
+        let entries = std::fs::read_dir(destination)?
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if entries.iter().all(|entry| entry.path() == marker) {
+            std::fs::remove_file(&marker)?;
+            match std::fs::remove_dir(destination) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+                Err(error) => return Err(error),
+            }
+        }
+        return Ok(());
+    }
+    let mut first_error: Option<std::io::Error> = None;
     for entry in files {
         let rel = std::path::Path::new(&entry.name);
         let safe = !entry.name.is_empty()
@@ -1476,6 +1469,21 @@ fn delete_torrent_files(destination: &std::path::Path, source: &str, files: &[cr
                     first_error = Some(e);
                 }
             }
+        }
+    }
+    if first_error.is_none() {
+        let entries = std::fs::read_dir(destination)?
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if entries.iter().all(|entry| entry.path() == marker) {
+            std::fs::remove_file(&marker)?;
+            match std::fs::remove_dir(destination) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+                Err(error) => return Err(error),
+            }
+        } else {
+            // Remove our marker when unrelated user data keeps the folder alive.
+            let _ = std::fs::remove_file(&marker);
         }
     }
     match first_error {
@@ -1599,8 +1607,16 @@ unsafe fn poll_torrent() {
                         (*APP).torrent_dirty = true;
                         refresh = true;
                     }
+                    Event::Destination(destination) => {
+                        job.destination = destination.clone();
+                        (&mut (*APP).downloads)[idx].destination = destination.to_string_lossy().into_owned();
+                        (*APP).torrent_dirty = true;
+                        refresh = true;
+                    }
                     Event::Name(name) => {
-                        job.torrent_name = Some(name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect());
+                        let name = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+                        job.torrent_name = Some(name.clone());
+                        (&mut (*APP).downloads)[idx].name = name;
                         job.content_rows.clear();
                         refresh = true;
                     }
@@ -1897,6 +1913,8 @@ fn delete_torrent_files_only_removes_listed_files() {
     let root = std::env::temp_dir().join(format!("flowdm-item04-{}", std::process::id()));
     let dest = root.join("dest");
     std::fs::create_dir_all(dest.join("sub")).unwrap();
+    let source = "magnet:?xt=urn:btih:0000000000000000000000000000000000000000";
+    crate::torrent::write_resume_marker(&dest, source).unwrap();
     std::fs::write(dest.join("a.iso"), b"a").unwrap();
     std::fs::write(dest.join("sub/b.txt"), b"b").unwrap();
     std::fs::write(dest.join("keep.txt"), b"k").unwrap();
@@ -1906,12 +1924,48 @@ fn delete_torrent_files_only_removes_listed_files() {
         crate::torrent::FileEntry { name: "sub/b.txt".into(), length: 1 },
         crate::torrent::FileEntry { name: "../outside.txt".into(), length: 1 },
     ];
-    let result = delete_torrent_files(&dest, "magnet:?xt=urn:btih:0000000000000000000000000000000000000000", &files);
+    let result = delete_torrent_files(&dest, source, &files);
     assert!(result.is_err(), "escaping path must be refused");
     assert!(!dest.join("a.iso").exists());
     assert!(!dest.join("sub").exists(), "emptied folder pruned");
     assert!(dest.join("keep.txt").exists(), "unlisted file kept");
     assert!(root.join("outside.txt").exists(), "outside file kept");
-    assert!(dest.exists(), "destination folder kept");
+    assert!(dest.exists(), "folder with unlisted user data kept");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(test)]
+#[test]
+fn delete_torrent_removes_its_owned_destination_when_empty() {
+    let root = std::env::temp_dir().join(format!("flowdm-item08-empty-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let dest = root.join("Sintel");
+    std::fs::create_dir_all(&dest).unwrap();
+    let source = "magnet:?xt=urn:btih:0000000000000000000000000000000000000000";
+    crate::torrent::write_resume_marker(&dest, source).unwrap();
+    std::fs::write(dest.join("Sintel.mp4"), b"owned torrent file").unwrap();
+    let files = vec![crate::torrent::FileEntry { name: "Sintel.mp4".into(), length: 18 }];
+    delete_torrent_files(&dest, source, &files).unwrap();
+    assert!(!dest.exists(), "owned folder should be removed after becoming empty");
+    assert!(root.exists(), "parent folder is not part of the task destination");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(test)]
+#[test]
+fn delete_torrent_preserves_unlisted_user_files_and_folder() {
+    let root = std::env::temp_dir().join(format!("flowdm-item08-preserve-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let dest = root.join("Sintel");
+    std::fs::create_dir_all(&dest).unwrap();
+    let source = "magnet:?xt=urn:btih:0000000000000000000000000000000000000000";
+    crate::torrent::write_resume_marker(&dest, source).unwrap();
+    std::fs::write(dest.join("Sintel.mp4"), b"owned torrent file").unwrap();
+    std::fs::write(dest.join("user.txt"), b"user data").unwrap();
+    let files = vec![crate::torrent::FileEntry { name: "Sintel.mp4".into(), length: 18 }];
+    delete_torrent_files(&dest, source, &files).unwrap();
+    assert!(dest.is_dir());
+    assert_eq!(std::fs::read(dest.join("user.txt")).unwrap(), b"user data");
+    assert!(!dest.join("Sintel.mp4").exists());
     std::fs::remove_dir_all(&root).ok();
 }

@@ -28,6 +28,17 @@ fn completed_local_file(download:&Download)->Option<PathBuf>{
  if !path.is_absolute() || !path.is_file() {return None}
  Some(path)
 }
+fn existing_torrent_folder(download:&Download)->Option<PathBuf>{
+ if !download.real || !crate::torrent::is_torrent_source(&download.url) {return None}
+ let path=PathBuf::from(&download.destination);
+ if !path.is_absolute() || !path.is_dir() {return None}
+ let metadata=std::fs::symlink_metadata(&path).ok()?;
+ if metadata.file_type().is_symlink() {return None}
+ Some(path)
+}
+fn open_folder_available(download:&Download)->bool {
+ existing_torrent_folder(download).is_some() || completed_local_file(download).is_some()
+}
 fn supports_open_with(path:&Path)->bool {
  !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
 }
@@ -51,6 +62,14 @@ fn safe_explorer_select(path:&Path)->bool {
  }
 }
 unsafe fn file_action(download:&Download,action:i32,owner:Hwnd)->bool{
+ if matches!(action,412|142) {
+  if let Some(folder)=existing_torrent_folder(download) {
+   let folder=shell_wide(folder.as_os_str());
+   let result=ShellExecuteW(owner,wide("open").as_ptr(),folder.as_ptr(),
+    std::ptr::null(),std::ptr::null(),1);
+   return (result as usize)>32
+  }
+ }
  let Some(path)=completed_local_file(download) else{return false};
  let filename=shell_wide(path.as_os_str());
  match action{
@@ -99,6 +118,23 @@ mod file_actions_tests {
   assert!(open_with_succeeded(0));
   assert!(open_with_succeeded(0x8007_04C7u32 as i32));
   assert!(!open_with_succeeded(0x8007_0002u32 as i32));
+ }
+ #[test]
+ fn torrent_open_folder_is_available_only_when_its_destination_exists() {
+  let sandbox=std::env::temp_dir().join(format!("flowdm-torrent-folder-action-{}-{}",
+    std::process::id(),
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+  let folder=sandbox.join("Sintel");
+  std::fs::create_dir_all(&folder).unwrap();
+  let mut d=Download::demo();
+  d.real=true;
+  d.url="magnet:?xt=urn:btih:0000000000000000000000000000000000000000".into();
+  d.destination=folder.to_string_lossy().into_owned();
+  d.status=Status::Running;
+  assert!(open_folder_available(&d), "torrent folder can be opened before completion");
+  d.destination=sandbox.join("missing").to_string_lossy().into_owned();
+  assert!(!open_folder_available(&d), "missing torrent folder remains unavailable");
+  std::fs::remove_dir_all(sandbox).unwrap();
  }
  #[test]
  fn completed_file_availability_is_strict() {

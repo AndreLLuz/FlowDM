@@ -4338,8 +4338,10 @@ unsafe fn open_complete() {
     .enumerate()
     {
         button(h, s, 410 + i as i32, [20 + i as i32 * 152, 236, 140, 32]);
-        if i == 0 || i == 2 {
+        if i == 0 {
             enable(h, 410 + i as i32, completed_path.is_some());
+        } else if i == 2 {
+            enable(h, 412, open_folder_available(&d));
         } else if i == 1 {
             enable(h, 411, open_with_enabled);
         }
@@ -7235,7 +7237,7 @@ unsafe fn context_menu() {
     let file_exists = completed_path.is_some();
     let open_with_enabled = completed_path.as_ref().is_some_and(|path| supports_open_with(path));
     let groups = [
-        vec![(ui_text("Abrir"), 140, !file_exists), (ui_text("Abrir com..."), 141, !open_with_enabled), (ui_text("Abrir pasta"), 142, !file_exists)],
+        vec![(ui_text("Abrir"), 140, !file_exists), (ui_text("Abrir com..."), 141, !open_with_enabled), (ui_text("Abrir pasta"), 142, !open_folder_available(&d))],
         vec![(ui_text("Mover/Renomear"), 143, true)],
         vec![(ui_text("Baixar novamente"), 144, !(d.real && !torrent_source(&d.url) && d.status == Status::Complete))],
         vec![(ui_text("Continuar download"), 101, !batch.iter().any(can_resume_download)), (ui_text("Parar download"), 102, !batch.iter().any(can_stop_download))],
