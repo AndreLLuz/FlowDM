@@ -22,6 +22,4 @@ A suíte automatizada completa passou duas vezes, com 441 testes aprovados em ca
 
 Na VM, a instalação da 0.1.9 por cima da 0.1.8 preservou uma tarefa pausada. O instalador abriu as páginas das lojas corretas e a captura funcionou no Brave e no Edge sem clicar em Reiniciar.
 
-**Ponto conhecido:** o instalador não conseguiu fechar automaticamente o FlowDM que estava na bandeja; ele foi fechado manualmente. Esse comportamento deve ser corrigido antes da versão 1.0.0.
-
-A atualização automática da 0.1.8 para a 0.1.9 na VM permanece pendente. A instalação limpa da 0.1.9 também não foi validada.
+**Ponto conhecido:** o instalador não conseguiu fechar automaticamente o FlowDM que estava na bandeja; ele foi fechado manualmente. A correção entra na 0.2.0, próxima versão decidida em vez da 1.0.0 enquanto o programa amadurece com o retorno dos usuários. A atualização automática da 0.1.8 para a 0.1.9 foi validada na VM depois da publicação. A instalação limpa da 0.1.9 também não foi validada.

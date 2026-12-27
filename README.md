@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.1.8; a 0.1.9 está em preparação como candidata a lançamento e ainda não foi publicada. As versões anteriores permanecem disponíveis no histórico. A atualização do instalador por cima da versão anterior é testada em máquina virtual a cada versão; a 0.1.8 foi validada por cima da 0.1.7.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.1.9; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -11,9 +11,9 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows)
 ![Rust](https://img.shields.io/badge/feito%20em-Rust-orange?logo=rust)
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
-![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.8-39%20idiomas-7556D8)
+![39 idiomas](https://img.shields.io/badge/pr%C3%A9via%200.1.9-39%20idiomas-7556D8)
 
-[Baixar FlowDM 0.1.8](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.8) · [Notas da versão 0.1.8](docs/release-v0.1.8.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.1.9](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.1.9) · [Notas da versão 0.1.9](docs/release-v0.1.9.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -52,11 +52,11 @@ A extensão oficial, para Brave, Chrome e Edge, foi enviada para análise na Chr
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
-## Versão 0.1.9 — candidata a lançamento em preparação
+## Versão 0.1.9 — prévia experimental publicada
 
-A 0.1.9 está sendo preparada para regressão final e teste em máquina virtual; ainda não foi publicada. Inclui inicialização opcional com o Windows, árvore de arquivos Torrent com seleção parcial e progresso por arquivo, configuração de integração do navegador renovável, captura opcional de links copiados, melhorias na janela de Colunas e na janela de progresso, além de correções de estabilidade. A prioridade por arquivo Torrent não está incluída: o librqbit 9.1.0 não oferece API pública para ajustá-la.
+A 0.1.9 inclui inicialização opcional com o Windows, árvore de arquivos Torrent com seleção parcial e progresso por arquivo, configuração de integração do navegador renovável, captura opcional de links copiados, melhorias na janela de Colunas e na janela de progresso, além de correções de estabilidade. A prioridade por arquivo Torrent não está incluída: o librqbit 9.1.0 não oferece API pública para ajustá-la.
 
-A extensão oficial está publicada na Chrome Web Store para Chrome e Brave (versão 0.1.7) e na Microsoft Edge Add-ons para Edge (versão 0.1.8). Os pacotes da extensão 0.1.9 estão preparados; até a atualização das versões nas lojas, o carregamento manual sem compactação continua disponível. Firefox e Opera ainda não têm suporte. A regressão anterior registrou 441 testes aprovados; nesta preparação, a suíte completa repetiu uma falha intermitente no teste de handles de sockets, embora ele passe isolado. A atualização automática da 0.1.8 para a 0.1.9 na VM fica para depois da publicação.
+A extensão oficial está publicada na Chrome Web Store para Chrome e Brave e na Microsoft Edge Add-ons para Edge. Firefox e Opera ainda não têm suporte. A suíte automatizada completa passou com 441 testes aprovados e nenhuma falha; os testes da extensão, do helper/instalador e dos catálogos de idiomas também passaram. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual.
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
