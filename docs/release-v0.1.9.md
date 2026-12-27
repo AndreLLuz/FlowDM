@@ -1,6 +1,6 @@
-# FlowDM 0.1.9 — prévia experimental
+# FlowDM 0.1.9 — prévia experimental candidata a lançamento
 
-A 0.1.9 está preparada como candidata a lançamento, mas ainda não foi publicada. Esta versão é para Windows 10 e 11 (x64); Linux e macOS continuam sendo planos futuros, sem prazo anunciado.
+A versão 0.1.9 está publicada como prévia experimental candidata a lançamento. É destinada ao Windows 10 e 11 (x64); Linux e macOS continuam como planos futuros, sem prazo anunciado.
 
 ## O que mudou
 
@@ -14,16 +14,14 @@ A 0.1.9 está preparada como candidata a lançamento, mas ainda não foi publica
 
 ## Extensão dos navegadores
 
-A extensão oficial está publicada na Chrome Web Store para Chrome e Brave (versão 0.1.7) e na Microsoft Edge Add-ons para Edge (versão 0.1.8). Os ZIPs da extensão 0.1.9 foram preparados para as lojas, sem o campo `key` no manifesto. Até a atualização dessas versões nas lojas, o carregamento manual da extensão 0.1.9 sem compactação continua disponível. Firefox e Opera ainda não têm suporte.
+A extensão oficial está publicada na Chrome Web Store para Chrome e Brave e na Microsoft Edge Add-ons para Edge. Os pacotes 0.1.9 da extensão estão anexados para envio às lojas. Firefox e Opera ainda não têm suporte.
 
 ## Validação
 
 A suíte automatizada completa passou duas vezes, com 441 testes aprovados em cada execução. O teste de handles de sockets roda em subprocesso exclusivo e passou junto da suíte paralela. Os testes da extensão, do helper/instalador e dos 39 catálogos também passaram.
 
-Na VM, a instalação da 0.1.9 por cima da 0.1.8 preservou uma tarefa pausada. O instalador abriu as páginas das lojas corretas e a captura funcionou no Brave e no Edge sem clicar em Reiniciar. O instalador não conseguiu fechar automaticamente o FlowDM que estava na bandeja, então ele foi fechado manualmente. Esse ponto conhecido deve ser corrigido antes da 1.0.0.
+Na VM, a instalação da 0.1.9 por cima da 0.1.8 preservou uma tarefa pausada. O instalador abriu as páginas das lojas corretas e a captura funcionou no Brave e no Edge sem clicar em Reiniciar.
 
-A atualização automática da 0.1.8 para a 0.1.9 na VM permanece pendente. A validação da instalação limpa da 0.1.9 também não foi realizada.
+**Ponto conhecido:** o instalador não conseguiu fechar automaticamente o FlowDM que estava na bandeja; ele foi fechado manualmente. Esse comportamento deve ser corrigido antes da versão 1.0.0.
 
-## Pacotes locais
-
-Esta etapa prepara um instalador, um ZIP portátil, dois ZIPs de extensão para as lojas e um arquivo `SHA256SUMS.txt`. Os arquivos são candidatos locais para validação e não constituem uma publicação.
+A atualização automática da 0.1.8 para a 0.1.9 na VM permanece pendente. A instalação limpa da 0.1.9 também não foi validada.
