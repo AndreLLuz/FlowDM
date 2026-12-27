@@ -60,11 +60,15 @@ $installerV020 = Get-Content -LiteralPath (Join-Path $project 'packaging\FlowDM-
 foreach ($value in @(
   '#define AppVersion "0.2.0"',
   'Name: "startup"; Description: "{cm:StartupPreference}"; GroupDescription: "{cm:StartupGroup}"; Flags: checkedonce',
-  'WizardForm.TasksList.Checked[1] := True;',
+  'procedure CurPageChanged(CurPageID: Integer);',
+  'for I := 0 to WizardForm.TasksList.Items.Count - 1 do begin',
+  'WizardForm.TasksList.Checked[I] := True;',
   'function CloseFlowDMForFileChange(var ErrorMessage: String): Boolean;',
   'function FindFlowDMMainWindow(): HWND;',
   'SendMessageTimeoutW(Window, WM_COMMAND, ID_FLOWDM_TRAY_EXIT',
-  'function InitializeUninstall(): Boolean;'
+  'function InitializeUninstall(): Boolean;',
+  'Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração e abrir a loja se a extensão faltar"; Flags: checkedonce',
+  'Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração e abrir a loja se a extensão faltar"; Flags: checkedonce'
 )) {
   if (-not $installerV020.Contains($value)) { throw "0.2.0 installer is missing item 01 behavior: $value" }
 }
@@ -72,7 +76,14 @@ if ([regex]::Matches($installerV020, [regex]::Escape('CloseFlowDMForFileChange(E
   throw '0.2.0 installer must close FlowDM before install and uninstall operations'
 }
 $browserSetup = Get-Content -LiteralPath (Join-Path $project 'packaging\BrowserSetup.cs') -Raw
-foreach ($value in @('StoreExtensionRegistered(target)', 'NativeHostRegistration.StorePageUrl(target)', 'ApplyInstallerSetupCommand(Store, Root, args)', 'UninstallOwnedRegistrations(Store, Root)', 'OpenExtensionPage(BrowserTarget.BraveChrome)', 'OpenExtensionPage(BrowserTarget.Edge)')) {
+foreach ($value in @('StoreExtensionRegistered(target)', 'NativeHostRegistration.StorePageUrl(target)', 'ApplyInstallerSetupCommand(Store, Root, args)', 'UninstallOwnedRegistrations(Store, Root)', 'OfferStorePages(BrowserTarget.BraveChrome)', 'OfferStorePages(BrowserTarget.Edge)', 'NativeHostRegistration.StoreExtensionInstalled(userDataRoot, target)', 'Process.Start(executable, NativeHostRegistration.StorePageUrl(target))')) {
   if (-not $browserSetup.Contains($value)) { throw "Browser setup helper is missing the store offer route: $value" }
 }
-Write-Output 'PASS: store IDs/update URLs, per-browser store offer routing, Native Messaging allowlist, installer helper compilation, and owned-registration uninstall safety.'
+$registration = Get-Content -LiteralPath (Join-Path $project 'packaging\NativeHostRegistration.cs') -Raw
+if ($registration.Contains('RegisterStoreExtension(') -or $registration.Contains('store.WriteValue(')) {
+  throw 'The 0.2.0 installer helper must not register store offers in the browser Registry'
+}
+if ($installerV020.Contains('[Registry]')) {
+  throw 'The 0.2.0 installer must not create browser extension offer registry keys'
+}
+Write-Output 'PASS: store-page-if-missing routing, Native Messaging registration, legacy owned-key cleanup, helper tests, and installer checks.'

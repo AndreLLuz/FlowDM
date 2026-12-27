@@ -13,7 +13,6 @@ internal interface IHostRegistrationStore {
     void WriteDefault(string subKey, string manifestPath);
     void RemoveOwnedDefault(string subKey, string expectedManifestPath);
     string ReadValue(string subKey, string valueName);
-    void WriteValue(string subKey, string valueName, string value);
     bool RemoveOwnedValue(string subKey, string valueName, string expectedValue);
 }
 
@@ -98,26 +97,6 @@ internal static class NativeHostRegistration {
         }
     }
 
-    static void RegisterStoreExtension(IHostRegistrationStore store, BrowserTarget target, string root) {
-        string expected = StoreUpdateUrl(target);
-        string[] subKeys = StoreExtensionRegistrySubKeys(target);
-        foreach (string subKey in subKeys) {
-            string current = store.ReadValue(subKey, "update_url");
-            if (!String.IsNullOrWhiteSpace(current) && !String.Equals(current, expected, StringComparison.OrdinalIgnoreCase))
-                throw new IOException(TargetName(target) + " já tem outra origem de extensão registrada; registro preservado: " + current);
-        }
-        var owned = new System.Collections.Generic.List<string>(ReadOwnedStoreKeys(root));
-        foreach (string subKey in subKeys) {
-            string current = store.ReadValue(subKey, "update_url");
-            if (String.IsNullOrWhiteSpace(current)) {
-                store.WriteValue(subKey, "update_url", expected);
-                if (!owned.Contains(subKey)) owned.Add(subKey);
-                WriteOwnedStoreKeys(root, owned);
-            }
-        }
-        WriteOwnedStoreKeys(root, owned);
-    }
-
     static void RemoveStoreExtension(IHostRegistrationStore store, BrowserTarget target, string root) {
         string expected = StoreUpdateUrl(target);
         var owned = new System.Collections.Generic.List<string>(ReadOwnedStoreKeys(root));
@@ -126,7 +105,12 @@ internal static class NativeHostRegistration {
             store.RemoveOwnedValue(subKey, "update_url", expected);
             owned.Remove(subKey);
         }
-        WriteOwnedStoreKeys(root, owned);
+        if (owned.Count == 0) {
+            string marker = OwnershipFile(root);
+            if (File.Exists(marker)) File.Delete(marker);
+        } else {
+            WriteOwnedStoreKeys(root, owned);
+        }
     }
 
     internal static void ApplyInstallerSetupCommand(IHostRegistrationStore store, string root, string[] args) {
@@ -158,22 +142,37 @@ internal static class NativeHostRegistration {
         string manifest = ManifestPath(root);
         if (!String.IsNullOrWhiteSpace(existingHost) && !PathsEqual(existingHost, manifest))
             throw new IOException(TargetName(target) + " já aponta para outra instalação do host; registro preservado: " + existingHost);
-        string expected = StoreUpdateUrl(target);
-        foreach (string subKey in StoreExtensionRegistrySubKeys(target)) {
-            string current = store.ReadValue(subKey, "update_url");
-            if (!String.IsNullOrWhiteSpace(current) && !String.Equals(current, expected, StringComparison.OrdinalIgnoreCase))
-                throw new IOException(TargetName(target) + " já tem outra origem de extensão registrada; registro preservado: " + current);
-        }
     }
 
     static void SyncInstallerTarget(IHostRegistrationStore store, BrowserTarget target, string root, bool selected) {
         if (selected) {
             Enable(store, target, root);
-            RegisterStoreExtension(store, target, root);
+            // Older installers used extension update_url registry keys as a store offer.
+            // Remove only keys recorded as owned by this installation.
+            RemoveStoreExtension(store, target, root);
         } else {
             try { Disable(store, target, root); } catch (IOException) { }
             RemoveStoreExtension(store, target, root);
         }
+    }
+
+    internal static bool StoreExtensionInstalled(string userDataRoot, BrowserTarget target) {
+        if (String.IsNullOrWhiteSpace(userDataRoot) || !Directory.Exists(userDataRoot)) return false;
+        string extensionId = target == BrowserTarget.Edge ? EdgeStoreExtensionId : ChromeStoreExtensionId;
+        try {
+            if (HasExtensionDirectory(Path.Combine(userDataRoot, "Default"), extensionId)) return true;
+            foreach (string profile in Directory.GetDirectories(userDataRoot, "Profile *", SearchOption.TopDirectoryOnly))
+                if (HasExtensionDirectory(profile, extensionId)) return true;
+        } catch (IOException) {
+            return false;
+        } catch (UnauthorizedAccessException) {
+            return false;
+        }
+        return false;
+    }
+
+    static bool HasExtensionDirectory(string profile, string extensionId) {
+        return Directory.Exists(Path.Combine(profile, "Extensions", extensionId));
     }
 
     internal static void UninstallOwnedRegistrations(IHostRegistrationStore store, string root) {

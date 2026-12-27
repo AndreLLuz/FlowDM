@@ -43,8 +43,8 @@ english.StartupGroup=Startup:
 Name: "checkupdates"; Description: "{cm:UpdatePreference}"; GroupDescription: "{cm:UpdateGroup}"
 Name: "startup"; Description: "{cm:StartupPreference}"; GroupDescription: "{cm:StartupGroup}"; Flags: checkedonce
 Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"
-Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração e oferecer extensão oficial na loja"; Flags: unchecked
-Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração e oferecer extensão oficial na loja"; Flags: unchecked
+Name: "BraveChrome"; Description: "Brave e Chrome (integração compartilhada)"; GroupDescription: "Preparar integração e abrir a loja se a extensão faltar"; Flags: checkedonce
+Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração e abrir a loja se a extensão faltar"; Flags: checkedonce
 [Files]
 Source: "..\target\flowdm-v020\package\vc_redist.x64.exe"; Flags: dontcopy
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -68,6 +68,9 @@ const
   SYNCHRONIZE = $00100000;
   WAIT_OBJECT_0 = 0;
   WAIT_TIMEOUT = $00000102;
+
+var
+  StartupTaskDefaultApplied: Boolean;
 
 function FindWindowExW(Parent, ChildAfter: HWND; ClassName: String; WindowName: HWND): HWND;
   external 'FindWindowExW@user32.dll stdcall';
@@ -179,11 +182,29 @@ procedure InitializeWizard;
 begin
   WizardForm.TasksList.Offset := ScaleX(12);
   WizardForm.TasksList.MinItemHeight := ScaleY(22);
-  { Keep the startup task enabled by default on clean installs and upgrades;
-    the user can still clear it before continuing the installer. }
-  WizardForm.TasksList.Checked[1] := True;
   WizardForm.RunList.Offset := ScaleX(12);
   WizardForm.RunList.MinItemHeight := ScaleY(22);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  I: Integer;
+  StartupDescription: String;
+begin
+  { The task list is populated when its page is shown, not during
+    InitializeWizard. Find the task by its localized description instead of
+    assuming a fixed index. Apply this default once so returning to the page
+    does not override the user's choice. }
+  if (CurPageID = wpSelectTasks) and not StartupTaskDefaultApplied then begin
+    StartupDescription := ExpandConstant('{cm:StartupPreference}');
+    for I := 0 to WizardForm.TasksList.Items.Count - 1 do begin
+      if CompareText(WizardForm.TasksList.Items[I], StartupDescription) = 0 then begin
+        WizardForm.TasksList.Checked[I] := True;
+        StartupTaskDefaultApplied := True;
+        break;
+      end;
+    end;
+  end;
 end;
 
 function VcRuntimeInstalled: Boolean;

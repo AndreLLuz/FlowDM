@@ -30,10 +30,6 @@ sealed class RegistryHostStore : IHostRegistrationStore {
         using (var key = Registry.CurrentUser.OpenSubKey(subKey))
             return key == null ? null : Convert.ToString(key.GetValue(valueName));
     }
-    public void WriteValue(string subKey, string valueName, string value) {
-        using (var key = Registry.CurrentUser.CreateSubKey(subKey))
-            key.SetValue(valueName, value, RegistryValueKind.String);
-    }
     public bool RemoveOwnedValue(string subKey, string valueName, string expectedValue) {
         using (var key = Registry.CurrentUser.OpenSubKey(subKey, true)) {
             if (key == null) return false;
@@ -94,6 +90,40 @@ sealed class BrowserSetup : Form {
         }
         return null;
     }
+    static string BrowserExecutableByName(string exeName, string relativePath) {
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine }) {
+            using (var key = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\" + exeName)) {
+                string path = key == null ? null : Convert.ToString(key.GetValue(""));
+                if (!String.IsNullOrEmpty(path) && File.Exists(path)) return path;
+            }
+        }
+        foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }) {
+            string path = Path.Combine(folder, relativePath);
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    static void OfferStorePageIfMissing(string exeName, string relativePath, string userDataRoot, BrowserTarget target) {
+        string executable = BrowserExecutableByName(exeName, relativePath);
+        if (executable == null || NativeHostRegistration.StoreExtensionInstalled(userDataRoot, target)) return;
+        Process.Start(executable, NativeHostRegistration.StorePageUrl(target));
+    }
+
+    static void OfferStorePages(BrowserTarget target) {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (target == BrowserTarget.BraveChrome) {
+            OfferStorePageIfMissing("brave.exe", @"BraveSoftware\Brave-Browser\Application\brave.exe",
+                Path.Combine(local, @"BraveSoftware\Brave-Browser\User Data"), target);
+            OfferStorePageIfMissing("chrome.exe", @"Google\Chrome\Application\chrome.exe",
+                Path.Combine(local, @"Google\Chrome\User Data"), target);
+        } else if (target == BrowserTarget.Edge) {
+            OfferStorePageIfMissing("msedge.exe", @"Microsoft\Edge\Application\msedge.exe",
+                Path.Combine(local, @"Microsoft\Edge\User Data"), target);
+        }
+    }
+
     static void OpenExtensionPage(BrowserTarget target) {
         bool storeOffer = StoreExtensionRegistered(target);
         if (!storeOffer) Clipboard.SetText(Extension);
@@ -207,8 +237,8 @@ sealed class BrowserSetup : Form {
         try {
             if (HasArg(args, "--installer-sync")) {
                 NativeHostRegistration.ApplyInstallerSetupCommand(Store, Root, args);
-                if (HasArg(args, "--BraveChrome")) OpenExtensionPage(BrowserTarget.BraveChrome);
-                if (HasArg(args, "--Edge")) OpenExtensionPage(BrowserTarget.Edge);
+                if (HasArg(args, "--BraveChrome")) OfferStorePages(BrowserTarget.BraveChrome);
+                if (HasArg(args, "--Edge")) OfferStorePages(BrowserTarget.Edge);
                 return 0;
             }
             if (HasArg(args, "--set-registration")) {
