@@ -515,6 +515,9 @@ unsafe fn save_persisted_downloads() -> io::Result<()> {
     Ok(())
 }
 fn restore_download_record(mut d: Download, language: u8) -> (Download, Option<crate::transport::TransferState>) {
+    restore_download_record_with_options(d, language, false)
+}
+fn restore_download_record_with_options(mut d: Download, language: u8, ignore_partial_mtime: bool) -> (Download, Option<crate::transport::TransferState>) {
     let dest = PathBuf::from(&d.destination);
     let part = crate::transport::part_path_public(&dest);
     let mut recovered_state = None;
@@ -528,7 +531,7 @@ fn restore_download_record(mut d: Download, language: u8) -> (Download, Option<c
             if meta.url != d.url {
                 return Err(invalid_catalog("URL da recuperação não corresponde."));
             }
-            crate::transport::TransferState::open_recovery(&dest, &meta)
+            crate::transport::TransferState::open_recovery_with_ignored_mtime(&dest, &meta, ignore_partial_mtime)
         });
         let recovery = match recovery {
             Err(error) if error.kind() == io::ErrorKind::NotFound && d.downloaded() == 0 => {
@@ -584,8 +587,10 @@ unsafe fn load_persisted_downloads() {
             return;
         }
     };
+    let ignore_partial_mtime = read_download_preferences(&(*APP).persistence_dir)
+        .map(|preferences| preferences.ignore_partial_mtime).unwrap_or(false);
     for d in records {
-        let (d, state) = restore_download_record(d, (*APP).language);
+        let (d, state) = restore_download_record_with_options(d, (*APP).language, ignore_partial_mtime);
         if let Some(state) = state {
             (*APP).jobs.insert(
                 d.id,

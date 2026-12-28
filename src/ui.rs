@@ -3619,7 +3619,14 @@ unsafe fn open_download_properties(d: Download) {
 /// progress explicitly (double-click, Enter, tray).
 unsafe fn open_progress_if_started() {
     if selected().is_some_and(|d| matches!(d.status, Status::Running | Status::Stopping)) {
-        open_progress();
+        let preferences = read_download_preferences(&(*APP).persistence_dir)
+            .unwrap_or_default();
+        match preferences.progress_start {
+            2 => {},
+            0 => open_progress(),
+            1 => { open_progress(); if !(*APP).progress.is_null() { ShowWindow((*APP).progress, 6); } },
+            _ => { open_progress(); if !(*APP).progress.is_null() { download_tray_hide((*APP).progress); } },
+        }
     }
 }
 unsafe fn open_progress() {
@@ -3798,7 +3805,16 @@ unsafe fn tab_visibility() {
     if h.is_null() {
         return;
     }
+    let preferences = read_download_preferences(&(*APP).persistence_dir)
+        .unwrap_or_default();
+    if ((*APP).tab == 1 && !preferences.progress_show_speed)
+        || ((*APP).tab == 2 && !preferences.progress_show_completion) {
+        (*APP).tab = 0;
+    }
     let tab = (*APP).tab;
+    for (index, visible) in [(0, true), (1, preferences.progress_show_speed), (2, preferences.progress_show_completion)] {
+        show(h, 200 + index, visible);
+    }
     for id in 210..=228 {
         show(h, id, tab == 0);
     }
@@ -3808,6 +3824,8 @@ unsafe fn tab_visibility() {
     for id in 260..=268 {
         show(h, id, tab == 2);
     }
+    show(h, 247, preferences.progress_show_hide_buttons);
+    show(h, 266, preferences.progress_show_hide_buttons);
     completion_options_enable(h);
     for id in [243, 244, 245] {
         enable(h, id, check(h, 242));
@@ -4133,11 +4151,17 @@ unsafe fn finish_add_url(h: Hwnd, accept: bool) {
         return;
     }
     close_window(h);
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     let confirm = open_confirm(false);
     if confirm.is_null() {
         return;
     }
     set_text(item(confirm, 301), &url);
+    if !preferences.start_show_confirmation {
+        set_text(item(confirm, 306), &default_destination());
+        accept_download(confirm, !preferences.start_queue_only);
+        return;
+    }
     refresh_confirmation_metadata(confirm, &url, None);
     present_window(confirm);
 }
@@ -4253,7 +4277,9 @@ unsafe fn open_confirm(force_new: bool) -> Hwnd {
     // A escolha de conexões permanece na configuração geral; a confirmação
     // usa o valor padrão sem expor esse ajuste nesta tela.
     button(h, ui_text("Baixar mais tarde"), 311, [115, 250, 170, 34]);
-    button(h, ui_text("Iniciar download"), 312, [300, 250, 170, 34]);
+    let queue_only = read_download_preferences(&(*APP).persistence_dir)
+        .unwrap_or_default().start_queue_only;
+    button(h, if queue_only { "Adicionar à fila" } else { ui_text("Iniciar download") }, 312, [300, 250, 170, 34]);
     button(h, ui_text("Cancelar"), 313, [490, 250, 170, 34]);
     if initial_output.is_none() {
         (*APP).suggested_destinations.insert(h, initial_destination);
@@ -4283,6 +4309,8 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
     if (*APP).closing || (*APP).metadata_pending.contains_key(&h) {
         return;
     }
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+    let start = start && !preferences.start_queue_only;
     let url = get_text(item(h, 301));
     if crate::torrent::is_magnet_source(url.trim_start()) {
         close_window(h);
@@ -5715,39 +5743,40 @@ unsafe fn commit_new_save_category(h: Hwnd) {
 
 unsafe fn open_progress_options() {
     if !(*APP).progress_options.is_null() { present_window((*APP).progress_options); return; }
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     let h = window("Personalizar diálogo de progresso de download", 440, 350, (*APP).options, false);
     (*APP).progress_options = h;
     label(h, "Iniciar visualização:", 5340, [12, 12, 390, 24]);
     let combo = ctrl(h, "COMBOBOX", "", 5341, TABSTOP | 0x200003, [12, 40, 210, 24]);
     for text in ["Tamanho normal", "Minimizado", "Não mostrar", "Minimizar para a barra"] { SendMessageW(combo, 0x143, 0, wide(text).as_ptr() as isize); }
-    SendMessageW(combo, 0x14e, 0, 0);
+    SendMessageW(combo, 0x14e, preferences.progress_start as usize, 0);
     label(h, "Nota: A opção \"Iniciar visualização\" não se relaciona ao processamento de filas. Quando o FlowDM está processando filas, o diálogo \"Progresso do download\" sempre inicia minimizado na Área de Notificação do sistema.", 5342, [12, 74, 400, 92]);
-    checkbox(h, "Mostrar aba \"Limitar velocidade\"", 5343, [12, 176, 390, 25]); set_check(h, 5343, true);
-    checkbox(h, "Mostrar aba \"Opções ao concluir\"", 5344, [12, 208, 390, 25]); set_check(h, 5344, true);
-    checkbox(h, "Mostrar botões \"Ocultar aba\"", 5345, [12, 240, 390, 25]); set_check(h, 5345, true);
+    checkbox(h, "Mostrar aba \"Limitar velocidade\"", 5343, [12, 176, 390, 25]); set_check(h, 5343, preferences.progress_show_speed);
+    checkbox(h, "Mostrar aba \"Opções ao concluir\"", 5344, [12, 208, 390, 25]); set_check(h, 5344, preferences.progress_show_completion);
+    checkbox(h, "Mostrar botões \"Ocultar aba\"", 5345, [12, 240, 390, 25]); set_check(h, 5345, preferences.progress_show_hide_buttons);
     button(h, "OK", 5346, [130, 290, 82, 28]); button(h, "Cancelar", 5347, [230, 290, 90, 28]);
     theme(); ShowWindow(h, 5); present_window(h);
 }
 unsafe fn open_start_download_options() {
     if !(*APP).start_download_options.is_null() { present_window((*APP).start_download_options); return; }
-    let h = window("Personalizar diálogo \"Iniciar download\"", 500, 285, (*APP).options, false);
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+    let h = window("Personalizar diálogo \"Iniciar download\"", 500, 330, (*APP).options, false);
     (*APP).start_download_options = h;
-    checkbox(h, "Ver mensagem de início de download", 5350, [18, 22, 450, 27]); set_check(h, 5350, true);
-    checkbox(h, "Não começar a baixar, somente adicionar arquivos à fila", 5351, [48, 51, 430, 28]); set_check(h, 5351, false); enable(h, 5351, false);
+    checkbox(h, "Ver mensagem de início de download", 5350, [18, 22, 450, 27]); set_check(h, 5350, preferences.start_show_confirmation);
+    checkbox(h, "Não começar a baixar, somente adicionar arquivos à fila", 5351, [48, 51, 430, 28]); set_check(h, 5351, preferences.start_queue_only); enable(h, 5351, preferences.start_show_confirmation);
     label(h, "────────────────────────────────────────────────────────────────", 5357, [18, 80, 455, 1]);
-    checkbox_multiline(h, "Iniciar download quando mostrar a mensagem: \"Informação do arquivo de download\"", 5352, [18, 92, 455, 42]); set_check(h, 5352, true);
-    checkbox(h, "Mostrar painel de final se pressionar \"Baixar depois\"", 5353, [18, 145, 455, 30]); set_check(h, 5353, true);
-    checkbox_multiline(h, "Usar visualização \"Detalhes\" no diálogo \"Salvar como\"", 5354, [18, 188, 455, 36]); set_check(h, 5354, true);
-    button(h, "OK", 5355, [170, 240, 82, 28]); button(h, "Cancelar", 5356, [265, 240, 90, 28]);
+    label(h, "As opções de painel final por grupo e visualização Detalhes não se aplicam: o FlowDM ainda não tem inclusão em lote nem diálogo Salvar como separado.", 5358, [18, 100, 455, 76]);
+    button(h, "OK", 5355, [170, 230, 82, 28]); button(h, "Cancelar", 5356, [265, 230, 90, 28]);
     theme(); ShowWindow(h, 5); present_window(h);
 }
 unsafe fn open_antivirus_options() {
     if !(*APP).antivirus_options.is_null() { present_window((*APP).antivirus_options); return; }
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     let h = window("Procurar vírus", 650, 510, (*APP).options, false);
     (*APP).antivirus_options = h;
     label(h, "Executável do programa antivírus", 5360, [12, 12, 500, 24]);
-    edit(h, "", 5361, [12, 40, 470, 28]); button(h, "Procurar", 5362, [495, 40, 120, 28]);
-    label(h, "Parâmetros da linha de comando", 5363, [12, 76, 590, 24]); edit(h, "", 5364, [12, 104, 603, 28]);
+    edit(h, &preferences.antivirus_executable, 5361, [12, 40, 470, 28]); button(h, "Procurar", 5362, [495, 40, 120, 28]);
+    label(h, "Parâmetros da linha de comando (use [File] para o arquivo)", 5363, [12, 76, 590, 24]); edit(h, &preferences.antivirus_arguments, 5364, [12, 104, 603, 28]);
     label(h, "Se você quiser executar um programa antivírus ao concluir o download, digite ou defina o caminho completo do executável. Se o FlowDM conhecer os parâmetros necessários do antivírus, eles serão definidos automaticamente. Caso contrário, defina-os em \"Parâmetros da linha de comando\" conforme a documentação do antivírus.\nO arquivo verificado entre parâmetros deve ser escrito como\n[File]\n(você também deve digitar colchetes). Se nenhum parâmetro for definido, o FlowDM executará o programa antivírus anexando o caminho completo do arquivo baixado.\n\nOs antivírus modernos possuem proteção em tempo real, que verifica operações com arquivos e inclui os downloads do FlowDM. Configure uma verificação adicional apenas quando necessário. Em alguns casos, a proteção em tempo real pode deixar a montagem dos arquivos mais lenta. Siga a documentação do antivírus ao adicionar exceções e configurar esta janela.", 5365, [12, 144, 603, 365]);
     button(h, "OK", 5366, [190, 445, 82, 30]); button(h, "Cancelar", 5367, [290, 445, 90, 30]);
     theme(); ShowWindow(h, 5); present_window(h);
@@ -5757,6 +5786,56 @@ unsafe fn browse_antivirus(owner: Hwnd) {
     let mut file = vec![0u16; 32768]; let initial = wide("C:\\Program Files (x86)"); let title = wide("Selecionar antivírus");
     let mut data = OpenFileNameW { size: size_of::<OpenFileNameW>() as u32, owner, instance: null_mut(), filter: filter.as_ptr(), custom_filter: null_mut(), max_custom_filter: 0, filter_index: 1, file: file.as_mut_ptr(), max_file: file.len() as u32, file_title: null_mut(), max_file_title: 0, initial_dir: initial.as_ptr(), title: title.as_ptr(), flags: 0x1000 | 0x800 | 0x80000, file_offset: 0, file_extension: 0, default_extension: null(), custom_data: 0, hook: null_mut(), template_name: null(), reserved: null_mut(), reserved_dword: 0, flags_ex: 0 };
     if get_open_file_name_native(&mut data) != 0 { let len = file.iter().position(|c| *c == 0).unwrap_or(file.len()); set_text(item(owner, 5361), &String::from_utf16_lossy(&file[..len])); }
+}
+
+fn split_antivirus_arguments(template: &str, file: &Path) -> Vec<String> {
+    let mut arguments = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for character in template.chars() {
+        match character {
+            '"' => { quoted = !quoted; started = true; }
+            value if value.is_whitespace() && !quoted => {
+                if started { arguments.push(std::mem::take(&mut current)); started = false; }
+            }
+            value => { current.push(value); started = true; }
+        }
+    }
+    if started { arguments.push(current); }
+    let path = file.to_string_lossy();
+    let has_file = arguments.iter().any(|argument| argument.contains("[File]"));
+    for argument in &mut arguments { *argument = argument.replace("[File]", &path); }
+    if !has_file { arguments.push(path.into_owned()); }
+    arguments
+}
+
+fn launch_configured_antivirus(directory: &Path, file: &Path) -> std::io::Result<bool> {
+    use std::os::windows::process::CommandExt;
+    let preferences = read_download_preferences(directory)?;
+    if preferences.antivirus_executable.trim().is_empty() { return Ok(false); }
+    let executable = PathBuf::from(preferences.antivirus_executable.trim());
+    if !executable.is_absolute() || !executable.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "O executável antivírus configurado não foi encontrado."));
+    }
+    std::process::Command::new(executable)
+        .args(split_antivirus_arguments(&preferences.antivirus_arguments, file))
+        .creation_flags(0x08000000)
+        .spawn()?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod antivirus_argument_tests {
+    use super::split_antivirus_arguments;
+    use std::path::Path;
+    #[test]
+    fn substitutes_file_as_one_argument_and_appends_when_omitted() {
+        let file = Path::new("C:\\Downloads\\two words.zip");
+        assert_eq!(split_antivirus_arguments("--quiet [File]", file), vec!["--quiet", "C:\\Downloads\\two words.zip"]);
+        assert_eq!(split_antivirus_arguments("--scan=\"[File]\"", file), vec!["--scan=C:\\Downloads\\two words.zip"]);
+        assert_eq!(split_antivirus_arguments("--quiet", file), vec!["--quiet", "C:\\Downloads\\two words.zip"]);
+    }
 }
 const SERVER_CONNECTION_CHOICES: [u8; 6] = crate::transport::HTTP_CONNECTION_CHOICES;
 const SERVER_PROTOCOLS: [&str; 5] = ["http://", "https://", "ftp://", "rtmp://", "mms://"];
@@ -6352,6 +6431,7 @@ unsafe fn open_options() {
     refresh_save_category_view(h);
 
     ctrl(h, "STATIC", ui_text("Configuração padrão para downloads"), 5300, 1, [25, 78, 475, 26]);
+    let download_preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     label(h, ui_text("Personalizar diálogo de progresso de download"), 5301, [28, 121, 358, 24]);
     button(h, ui_text("Editar..."), 5302, [395, 116, 99, 28]);
     label(h, ui_text("Personalizar diálogo Iniciar download"), 5303, [28, 160, 358, 24]);
@@ -6360,9 +6440,10 @@ unsafe fn open_options() {
     set_check(h, 532, (*APP).show_complete);
     label(h, ui_text("Nota: esta configuração não está relacionada ao processo de filas"), 5313, [28, 235, 466, 36]);
     checkbox(h, ui_text("Mostrar painel final ao adicionar um grupo de downloads"), 5305, [28, 285, 466, 26]);
-    set_check(h, 5305, true);
+    set_check(h, 5305, false);
     checkbox_multiline(h, ui_text("Ignorar mudanças de horário do arquivo ao continuar download"), 5306, [28, 317, 466, 32]);
-    set_check(h, 5306, false);
+    set_check(h, 5306, download_preferences.ignore_partial_mtime);
+    label(h, "Painel por grupo indisponível: inclusão em lote ainda não implementada.", 5314, [28, 350, 466, 23]);
     label(h, ui_text("Se um link duplicado for adicionado:"), 5307, [28, 367, 466, 24]);
     let duplicate_combo = ctrl(h, "COMBOBOX", "", 541, TABSTOP | 0x200003, [28, 395, 466, 28]);
     for text in [
@@ -6383,8 +6464,8 @@ unsafe fn open_options() {
     edit(h, &user_agent, 5317, [28, 475, 466, 28]);
     label(h, ui_text("Configurar verificação contra vírus"), 5319, [28, 532, 358, 24]);
     button(h, ui_text("Editar..."), 5320, [395, 527, 99, 28]);
-    label(h, "Personalização dos diálogos e verificação antivírus indisponíveis nesta versão.", 5318, [28, 565, 466, 30]);
-    for id in [5302, 5304, 5305, 5306, 5320] { enable(h, id, false); }
+    label(h, "Ignorar data ainda valida o conteúdo por fingerprint; alterações nos bytes são recusadas.", 5318, [28, 565, 466, 30]);
+    enable(h, 5302, true); enable(h, 5304, true); enable(h, 5305, false); enable(h, 5306, true); enable(h, 5320, true);
 
     label(h, ui_text("Tipo de conexão"), 5400, [300, 76, 195, 28]);
     set_control_font_weight(h, 5400, 12, 700);
@@ -7607,11 +7688,49 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5304 if h == (*APP).options => open_start_download_options(),
         5320 if h == (*APP).options => open_antivirus_options(),
         5362 if h == (*APP).antivirus_options => browse_antivirus(h),
-        5346 if h == (*APP).progress_options => close_window(h),
+        5346 if h == (*APP).progress_options => {
+            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            let mode = SendMessageW(item(h, 5341), 0x147, 0, 0);
+            if !(0..4).contains(&mode) { MessageBoxW(h, wide("Escolha um modo de abertura válido.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+            preferences.progress_start = mode as u8;
+            preferences.progress_show_speed = check(h, 5343);
+            preferences.progress_show_completion = check(h, 5344);
+            preferences.progress_show_hide_buttons = check(h, 5345);
+            if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            }
+            if !(*APP).progress.is_null() { tab_visibility(); }
+            close_window(h);
+        }
         5347 if h == (*APP).progress_options => close_window(h),
-        5355 if h == (*APP).start_download_options => close_window(h),
+        5350 if h == (*APP).start_download_options => enable(h, 5351, check(h, 5350)),
+        5355 if h == (*APP).start_download_options => {
+            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            preferences.start_show_confirmation = check(h, 5350);
+            preferences.start_queue_only = preferences.start_show_confirmation && check(h, 5351);
+            if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            }
+            close_window(h);
+        }
         5356 if h == (*APP).start_download_options => close_window(h),
-        5366 if h == (*APP).antivirus_options => close_window(h),
+        5366 if h == (*APP).antivirus_options => {
+            let executable = get_text(item(h, 5361)).trim().to_owned();
+            let arguments = get_text(item(h, 5364));
+            if !executable.is_empty() {
+                let path = PathBuf::from(&executable);
+                if !path.is_absolute() || !path.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+                    MessageBoxW(h, wide("Escolha um executável .exe existente usando o caminho completo.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+                }
+            }
+            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            preferences.antivirus_executable = executable;
+            preferences.antivirus_arguments = arguments;
+            if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar a configuração antivírus: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            }
+            close_window(h);
+        }
         5367 if h == (*APP).antivirus_options => close_window(h),
         800 if h == (*APP).find_window => {
             let term = get_text(item(h, 791)).trim().to_owned();
@@ -8393,6 +8512,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 );
                 return;
             }
+            let mut download_preferences = match read_download_preferences(&(*APP).persistence_dir) {
+                Ok(value) => value,
+                Err(error) => { MessageBoxW(h, wide(&format!("Preferências de Downloads inválidas; arquivo preservado: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+            };
+            download_preferences.ignore_partial_mtime = check(h, 5306);
+            if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &download_preferences) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar as opções de Downloads: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            }
             if let Err(error) = save_sound_options(h) {
                 MessageBoxW(h, wide(&format!("Não foi possível salvar os sons: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                 return;
@@ -9081,6 +9208,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 if previous == Some(Status::Running)
                     && progress_selected().map(|d| d.status) == Some(Status::Complete)
                 {
+                    if let Some(download) = progress_selected().filter(|download| download.real && !torrent_source(&download.url)) {
+                        if let Err(error) = launch_configured_antivirus(&(*APP).persistence_dir, Path::new(&download.destination)) {
+                            MessageBoxW(h, wide(&format!("O download terminou, mas a verificação antivírus não pôde iniciar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                        }
+                    }
                     close_window(p);
                     if (*APP).show_complete {
                         open_complete();

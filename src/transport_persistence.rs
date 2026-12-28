@@ -292,6 +292,9 @@ impl TransferState {
         Ok(Some(metadata))
     }
     pub fn open_recovery(destination: &Path, descriptor: &RecoveryDescriptor) -> io::Result<Self> {
+        Self::open_recovery_with_ignored_mtime(destination, descriptor, false)
+    }
+    pub fn open_recovery_with_ignored_mtime(destination: &Path, descriptor: &RecoveryDescriptor, ignore_mtime: bool) -> io::Result<Self> {
         verify_descriptor(descriptor, destination)?;
         let part = descriptor.part_path.clone();
         let mut file = OpenOptions::new()
@@ -300,7 +303,7 @@ impl TransferState {
             .share_mode(0)
             .open(&part)?;
         if file.metadata()?.len() != descriptor.part_size
-            || file_time(&file)? != descriptor.part_last_write
+            || (!ignore_mtime && file_time(&file)? != descriptor.part_last_write)
             || fingerprint_file(
                 &mut file,
                 &fingerprint_spans(descriptor.part_size, &descriptor.segments)?,

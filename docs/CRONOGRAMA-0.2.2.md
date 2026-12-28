@@ -4,7 +4,7 @@
 | -- | --- | --- |
 | 01 | Barra de atualização enchendo | 🟢 Concluído |
 | 02 | Aba Salvar: pasta temporária e data do servidor | 🟢 Concluído |
-| 03 | Aba Downloads: opções restantes | 🔴 Pendente |
+| 03 | Aba Downloads: opções restantes | 🟢 Concluído |
 | 04 | Aba Proxy/Socks funcionando | 🔴 Pendente |
 | 05 | Aba Sites e Usuários funcionando | 🔴 Pendente |
 | 06 | Aba Dial Up/VPN funcionando | 🔴 Pendente |

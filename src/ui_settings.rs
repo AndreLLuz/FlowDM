@@ -41,6 +41,49 @@ fn save_temporary_folder(dir:&Path,path:&Path)->std::io::Result<()> {
  if unsafe{MoveFileExW(from.as_ptr(),to.as_ptr(),0x1|0x8)}==0{return Err(std::io::Error::last_os_error())}
  Ok(())
 }
+
+#[derive(Clone,Debug,PartialEq,Eq,serde::Serialize,serde::Deserialize)]
+pub(crate) struct DownloadPreferences {
+ pub(crate) progress_start:u8,
+ pub(crate) progress_show_speed:bool,
+ pub(crate) progress_show_completion:bool,
+ pub(crate) progress_show_hide_buttons:bool,
+ pub(crate) start_show_confirmation:bool,
+ pub(crate) start_queue_only:bool,
+ pub(crate) ignore_partial_mtime:bool,
+ pub(crate) antivirus_executable:String,
+ pub(crate) antivirus_arguments:String,
+}
+impl Default for DownloadPreferences {
+ fn default()->Self{Self{progress_start:0,progress_show_speed:true,progress_show_completion:true,progress_show_hide_buttons:true,start_show_confirmation:true,start_queue_only:false,ignore_partial_mtime:false,antivirus_executable:String::new(),antivirus_arguments:String::new()}}
+}
+const DOWNLOAD_PREFS_MAGIC:&[u8;8]=b"FLUXDL01";
+fn download_preferences_path(dir:&Path)->PathBuf{dir.join("download-preferences.dat")}
+fn decode_download_preferences(data:&[u8])->std::io::Result<DownloadPreferences>{
+ let invalid=||std::io::Error::new(std::io::ErrorKind::InvalidData,"Preferências de download inválidas");
+ if data.len()<44||data.len()>32_768||&data[..8]!=DOWNLOAD_PREFS_MAGIC{return Err(invalid())}
+ let length=u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+ if length+44!=data.len(){return Err(invalid())}
+ let body=&data[44..];
+ if ring::digest::digest(&ring::digest::SHA256,body).as_ref()!=&data[12..44]{return Err(invalid())}
+ let prefs:DownloadPreferences=serde_json::from_slice(body).map_err(|_|invalid())?;
+ if prefs.progress_start>3||prefs.antivirus_executable.len()>32768||prefs.antivirus_arguments.len()>8192{return Err(invalid())}
+ Ok(prefs)
+}
+pub(crate) fn read_download_preferences(dir:&Path)->std::io::Result<DownloadPreferences>{
+ match std::fs::read(download_preferences_path(dir)){Ok(data)=>decode_download_preferences(&data),Err(error) if error.kind()==std::io::ErrorKind::NotFound=>Ok(DownloadPreferences::default()),Err(error)=>Err(error)}
+}
+fn encode_download_preferences(prefs:&DownloadPreferences)->std::io::Result<Vec<u8>>{
+ if prefs.progress_start>3||prefs.antivirus_executable.len()>32768||prefs.antivirus_arguments.len()>8192{return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"Preferências de download excedem os limites."))}
+ let body=serde_json::to_vec(prefs).map_err(std::io::Error::other)?;
+ let mut result=Vec::with_capacity(body.len()+44);result.extend_from_slice(DOWNLOAD_PREFS_MAGIC);result.extend_from_slice(&(body.len() as u32).to_le_bytes());result.extend_from_slice(ring::digest::digest(&ring::digest::SHA256,&body).as_ref());result.extend_from_slice(&body);Ok(result)
+}
+pub(crate) fn write_download_preferences(dir:&Path,prefs:&DownloadPreferences)->std::io::Result<()>{
+ let data=encode_download_preferences(prefs)?;std::fs::create_dir_all(dir)?;let tmp=dir.join("download-preferences.dat.new");std::fs::write(&tmp,data)?;
+ #[link(name="kernel32")]extern "system"{fn MoveFileExW(from:*const u16,to:*const u16,flags:u32)->i32;}
+ let from=wide(&tmp.to_string_lossy());let to=wide(&download_preferences_path(dir).to_string_lossy());
+ if unsafe{MoveFileExW(from.as_ptr(),to.as_ptr(),0x1|0x8)}==0{return Err(std::io::Error::last_os_error())}Ok(())
+}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
  if crate::transport::HTTP_CONNECTION_CHOICES.contains(&s.connections) && (s.language as usize) < LANGUAGES.len()
     && (1..=102_400).contains(&s.speed_limit_kib)
@@ -293,6 +336,11 @@ mod settings_tests {
   assert_eq!(temporary_folder_path(&dir),selected);
   assert!(selected.is_dir());
   std::fs::remove_dir_all(dir).unwrap();
+ }
+ #[test]fn download_preferences_roundtrip_and_reopen(){
+  let dir=std::env::temp_dir().join(format!("flowdm-download-options-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+  let prefs=DownloadPreferences{progress_start:3,progress_show_speed:false,progress_show_completion:true,progress_show_hide_buttons:false,start_show_confirmation:true,start_queue_only:true,ignore_partial_mtime:true,antivirus_executable:"C:\\scan\\scanner.exe".into(),antivirus_arguments:"--scan [File]".into()};
+  write_download_preferences(&dir,&prefs).unwrap();assert_eq!(read_download_preferences(&dir).unwrap(),prefs);std::fs::remove_dir_all(dir).unwrap();
  }
 }
 
