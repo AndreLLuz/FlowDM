@@ -48,7 +48,7 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 A candidata atualiza a captura segura de links do Google Drive, o retorno à janela já aberta e a apresentação do progresso e da conclusão da atualização. As teclas especiais para impedir a captura podem ser configuradas. A opção de forçar a captura permanece disponível, mas não foi confirmada nos testes do Chrome e Edge; o IDM apresentou o mesmo resultado.
 
-As opções implementadas nas abas Salvar, Downloads, Conexão e Sons permanecem disponíveis. Controles ainda sem suporte nas abas Proxy/Socks, Sites e Usuários e Dial Up/VPN aparecem desativados com aviso. As versões da extensão 0.2.1 estão preparadas em ZIPs separados para envio à Chrome Web Store e à Microsoft Edge Add-ons. As versões publicadas nas lojas continuam sendo 0.1.7 para Chrome e Brave e 0.1.8 para Edge; a extensão 0.2.1 ainda não foi enviada nem publicada.
+As opções implementadas nas abas Salvar, Downloads, Conexão e Sons permanecem disponíveis. Controles ainda sem suporte nas abas Proxy/Socks, Sites e Usuários e Dial Up/VPN aparecem desativados com aviso. A versão 0.2.0 da extensão está publicada na Chrome Web Store (Chrome e Brave). Na Microsoft Edge Add-ons (Edge), a versão 0.1.9 está publicada e a 0.2.0 está em análise. A versão 0.2.1 está preparada, mas ainda não foi enviada.
 
 Consulte as [notas da versão 0.2.1](docs/release-v0.2.1.md). A atualização automática de 0.2.0 para 0.2.1 ainda precisa ser validada na máquina virtual.
 

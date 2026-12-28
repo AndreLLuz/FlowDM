@@ -12,7 +12,7 @@ A versão 0.2.1 está disponível para Windows 10 e 11 (x64) como prévia experi
 
 ## Extensão de navegador
 
-A extensão 0.2.1 está preparada em ZIPs separados para envio à Chrome Web Store (Chrome e Brave) e à Microsoft Edge Add-ons (Edge), mas ainda não foi enviada nem publicada. As versões atualmente publicadas nas lojas são 0.1.7 na Chrome Web Store e 0.1.8 na Microsoft Edge Add-ons. Firefox e Opera não têm suporte.
+A versão 0.2.0 da extensão está publicada na Chrome Web Store (Chrome e Brave). Na Microsoft Edge Add-ons (Edge), a versão 0.1.9 está publicada e a 0.2.0 está em análise. A versão 0.2.1 está preparada, mas ainda não foi enviada. Firefox e Opera não têm suporte.
 
 ## Validação
 
