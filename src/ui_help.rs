@@ -379,7 +379,7 @@ unsafe fn help_about() {
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
     label(h, help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"), 921, [98, 32, 407, 32]);
     label(h, &format!("v{} — {}", env!("CARGO_PKG_VERSION"),
-        help_text((*APP).language, "Versão experimental", "Experimental release")), 922, [100, 66, 390, 28]);
+        help_text((*APP).language, "Prévia experimental publicada", "Published experimental preview")), 922, [100, 66, 390, 28]);
     label(h, help_text((*APP).language,
         "Gerenciador independente de downloads HTTP/HTTPS,\nTorrent/Magnet, categorias, filas e agendamento.",
         "Independent HTTP/HTTPS and Torrent/Magnet download\nmanager with categories, queues and scheduling."),

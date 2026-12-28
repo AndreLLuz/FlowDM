@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.2.0; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.2.1; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -13,7 +13,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
 ![39 idiomas](assets/badge-idiomas.svg)
 
-[Baixar FlowDM 0.2.0](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.0) · [Notas da versão 0.2.0](docs/release-v0.2.0.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.2.1](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.1) · [Notas da versão 0.2.1](docs/release-v0.2.1.md) · [Relatar um problema](../../issues)
 
 </div>
 
@@ -43,6 +43,14 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 
 ---
+
+## Versão 0.2.1 — prévia experimental publicada
+
+A candidata atualiza a captura segura de links do Google Drive, o retorno à janela já aberta e a apresentação do progresso e da conclusão da atualização. As teclas especiais para impedir a captura podem ser configuradas. A opção de forçar a captura permanece disponível, mas não foi confirmada nos testes do Chrome e Edge; o IDM apresentou o mesmo resultado.
+
+As opções implementadas nas abas Salvar, Downloads, Conexão e Sons permanecem disponíveis. Controles ainda sem suporte nas abas Proxy/Socks, Sites e Usuários e Dial Up/VPN aparecem desativados com aviso. As versões da extensão 0.2.1 estão preparadas em ZIPs separados para envio à Chrome Web Store e à Microsoft Edge Add-ons. As versões publicadas nas lojas continuam sendo 0.1.7 para Chrome e Brave e 0.1.8 para Edge; a extensão 0.2.1 ainda não foi enviada nem publicada.
+
+Consulte as [notas da versão 0.2.1](docs/release-v0.2.1.md). A atualização automática de 0.2.0 para 0.2.1 ainda precisa ser validada na máquina virtual.
 
 ## Versão 0.2.0 — prévia experimental publicada
 
@@ -122,7 +130,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore contém a prévia experimental **0.2.0**. Consulte [docs/release-v0.2.0.md](docs/release-v0.2.0.md). As versões anteriores permanecem no histórico.
+Esta árvore contém a prévia experimental publicada **0.2.1**. Consulte [as notas da versão](docs/release-v0.2.1.md) e mantenha as [notas da versão 0.2.0](docs/release-v0.2.0.md) no histórico.
 
 ## Executar
 
