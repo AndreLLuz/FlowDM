@@ -6625,7 +6625,7 @@ unsafe fn open_options() {
     edit(h, "30", 5716, [306, 463, 56, 28]);
     label(h, "segundos", 5717, [372, 469, 92, 24]);
     update_dialup_controls(h);
-    label(h, "Dial Up/VPN não está conectado ao motor de downloads nesta versão; controles desativados.", 5718, [28, 520, 466, 38]);
+    label(h, "Discagem Dial Up é legada e não está integrada. O FlowDM não inicia nem gerencia VPN do Windows. Esta aba permanece desativada.", 5718, [28, 520, 466, 48]);
     for id in 5701..=5717 { enable(h, id, false); }
 
     label(
