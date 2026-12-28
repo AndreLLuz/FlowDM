@@ -54,6 +54,8 @@ static class NativeHostRegistrationTests {
         File.WriteAllText(Path.Combine(root, "fluxodm-native-host.exe"), "host fixture");
         File.WriteAllText(Path.Combine(root, "fluxodm.exe"), "app fixture");
         File.WriteAllText(Path.Combine(root, "browser-extension", "manifest.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(root, "browser-extension-firefox"));
+        File.WriteAllText(Path.Combine(root, "browser-extension-firefox", "manifest.json"), "{}");
 
         string shared = NativeHostRegistration.RegistrySubKey(BrowserTarget.BraveChrome);
         string edge = NativeHostRegistration.RegistrySubKey(BrowserTarget.Edge);
@@ -142,7 +144,7 @@ static class NativeHostRegistrationTests {
         NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Edge" });
         Assert(commands.ReadDefault(edge) == null && commands.ReadDefault(shared) == otherInstall, "Edge disable command affected shared target");
         bool rejected = false;
-        try { NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Firefox" }); }
+        try { NativeHostRegistration.ApplyRegistrationCommand(commands, root, new[] { "--set-registration", "--disable", "--Unknown" }); }
         catch (ArgumentException) { rejected = true; }
         Assert(rejected && commands.ReadDefault(shared) == otherInstall, "unsupported target accepted");
 
@@ -164,11 +166,22 @@ static class NativeHostRegistrationTests {
         bool badRefreshRejected = false;
         try {
             NativeHostRegistration.ApplyRefreshRegistrationCommand(refreshCommands, root,
-                new[] { "--refresh-registration", "--Firefox" });
+                new[] { "--refresh-registration", "--Unknown" });
         } catch (ArgumentException) { badRefreshRejected = true; }
         Assert(badRefreshRejected && refreshCommands.ReadDefault(shared) == manifestPath &&
             refreshCommands.ReadDefault(edge) == manifestPath,
             "refresh accepted an unsupported target or altered registrations");
+
+        string firefox = NativeHostRegistration.RegistrySubKey(BrowserTarget.Firefox);
+        Assert(firefox == @"Software\Mozilla\NativeMessagingHosts\br.com.fluxodm.bridge", "Firefox registry key");
+        Assert(NativeHostRegistration.TryParseTargetArgument("--Opera", out parsed) && parsed == BrowserTarget.BraveChrome, "Opera shared registration");
+        NativeHostRegistration.Enable(refreshCommands, BrowserTarget.Firefox, root);
+        string firefoxManifest = NativeHostRegistration.ManifestPath(root, BrowserTarget.Firefox);
+        Assert(refreshCommands.ReadDefault(firefox) == firefoxManifest, "Firefox host not registered");
+        var firefoxJson = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(firefoxManifest)) as Dictionary<string, object>;
+        Assert(!firefoxJson.ContainsKey("allowed_origins") && ((object[])firefoxJson["allowed_extensions"]).Length == 1 && (string)((object[])firefoxJson["allowed_extensions"])[0] == NativeHostRegistration.FirefoxExtensionId, "Firefox manifest allowlist");
+        NativeHostRegistration.Disable(refreshCommands, BrowserTarget.Firefox, root);
+        Assert(refreshCommands.ReadDefault(firefox) == null && refreshCommands.ReadDefault(shared) == manifestPath, "Firefox disable affected Chromium");
 
         var missingCommands = new MemoryRegistrationStore();
         missingCommands.Put(edge, otherInstall);
@@ -185,6 +198,8 @@ static class NativeHostRegistrationTests {
         File.WriteAllText(Path.Combine(installerRoot, "fluxodm-native-host.exe"), "host fixture");
         File.WriteAllText(Path.Combine(installerRoot, "fluxodm.exe"), "app fixture");
         File.WriteAllText(Path.Combine(installerRoot, "browser-extension", "manifest.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(installerRoot, "browser-extension-firefox"));
+        File.WriteAllText(Path.Combine(installerRoot, "browser-extension-firefox", "manifest.json"), "{}");
         string[] installerSharedKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.BraveChrome);
         string[] installerEdgeKeys = NativeHostRegistration.StoreExtensionRegistrySubKeys(BrowserTarget.Edge);
 
@@ -209,10 +224,11 @@ static class NativeHostRegistrationTests {
         installerStore.PutValue(installerEdgeKeys[0], "update_url", "https://another-owner.example/update");
         File.WriteAllText(Path.Combine(installerRoot, "store-extension-registration.txt"), installerSharedKeys[0]);
         NativeHostRegistration.ApplyInstallerSetupCommand(installerStore, installerRoot,
-            new[] { "--installer-sync", "--BraveChrome", "--Edge" });
+            new[] { "--installer-sync", "--BraveChrome", "--Edge", "--Firefox" });
         Assert(installerStore.ReadDefault(shared) == NativeHostRegistration.ManifestPath(installerRoot) &&
             installerStore.ReadDefault(edge) == NativeHostRegistration.ManifestPath(installerRoot),
             "installer did not register native messaging for both selected browser groups");
+        Assert(installerStore.ReadDefault(firefox) == NativeHostRegistration.ManifestPath(installerRoot, BrowserTarget.Firefox), "installer did not register Firefox");
         Assert(installerStore.ReadValue(installerSharedKeys[0], "update_url") == null,
             "installer did not remove the legacy offer key it owned");
         Assert(installerStore.ReadValue(installerSharedKeys[1], "update_url") == "https://another-owner.example/update" &&
@@ -224,6 +240,7 @@ static class NativeHostRegistrationTests {
         NativeHostRegistration.UninstallOwnedRegistrations(installerStore, installerRoot);
         Assert(installerStore.ReadDefault(shared) == null && installerStore.ReadDefault(edge) == null,
             "uninstall did not remove native host registrations owned by this install");
+        Assert(installerStore.ReadDefault(firefox) == null, "uninstall did not remove owned Firefox registration");
         Assert(installerStore.ReadValue(installerSharedKeys[1], "update_url") == "https://another-owner.example/update" &&
             installerStore.ReadValue(installerEdgeKeys[0], "update_url") == "https://another-owner.example/update",
             "uninstall removed extension registry values owned by another installation");

@@ -4665,14 +4665,7 @@ unsafe fn open_context_menu_dialog() {
         false,
     );
     (*APP).context_menu_window = h;
-    button(h, "Chrome, Edge, IE", 1860, [12, 10, 128, 30]);
-    button(
-        h,
-        "Firefox e outros baseados no Mozilla",
-        1861,
-        [142, 10, 340, 30],
-    );
-    enable(h, 1861, false);
+    label(h, "Chrome • Edge • Brave • Opera • Firefox", 1860, [24, 10, 470, 30]);
     label(
         h,
         ui_text("Selecione os itens que serão exibidos no menu de contexto do navegador:"),
@@ -4696,7 +4689,7 @@ unsafe fn open_context_menu_dialog() {
     enable(h, 1864, false);
     label(
         h,
-        ui_text("O item de link funciona no Chrome e Edge. Baixar todos os links e Firefox ainda não têm suporte."),
+        ui_text("Baixar todos os links ainda não têm suporte."),
         1867,
         [24, 164, 470, 22],
     );
@@ -5040,8 +5033,9 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
     let mut failed = false;
     let mut any_registered = false;
     for (ids, key) in [
-        (&[5020, 5021][..], crate::browser_registration::BRAVE_CHROME_KEY),
+        (&[5020, 5021, 5024][..], crate::browser_registration::BRAVE_CHROME_KEY),
         (&[5022][..], crate::browser_registration::EDGE_KEY),
+        (&[5023][..], crate::browser_registration::FIREFOX_KEY),
     ] {
         let value = crate::browser_registration::query_default_value(key);
         failed |= value.is_err();
@@ -5072,12 +5066,13 @@ unsafe fn refresh_browser_registration(h: Hwnd) {
     // Use the current checkbox snapshot: only explicitly enabled targets are
     // refreshed. Brave and Chrome share one registration.
     let mut targets = Vec::new();
-    if check(h, 5020) || check(h, 5021) {
-        targets.push(("--BraveChrome", "Brave e Chrome (integração compartilhada)"));
+    if check(h, 5020) || check(h, 5021) || check(h, 5024) {
+        targets.push(("--BraveChrome", "Brave, Chrome e Opera (integração compartilhada)"));
     }
     if check(h, 5022) {
         targets.push(("--Edge", "Microsoft Edge"));
     }
+    if check(h, 5023) { targets.push(("--Firefox", "Mozilla Firefox")); }
     if targets.is_empty() {
         BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
         refresh_browser_registration_status(h);
@@ -8234,7 +8229,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             MessageBoxW(h, wide(ui_text("Adicionar navegador manualmente ainda não está disponível nesta versão.")).as_ptr(),
                 wide("FlowDM").as_ptr(), 0x40);
         }
-        5020..=5022 if h == (*APP).options => change_browser_registration(h, id),
+        5020..=5024 if h == (*APP).options => change_browser_registration(h, id),
         5009 if h == (*APP).options => open_special_keys_dialog(),
         5010 if h == (*APP).options => open_context_menu_dialog(),
         5011 if h == (*APP).options => open_panel_custom_dialog(),

@@ -10,7 +10,7 @@
 | 06 | Aba Dial Up/VPN: manter desativada com aviso claro | 🟢 Concluído |
 | 07 | Menu de contexto funcionando | 🟢 Concluído |
 | 08 | Painéis de download e botão Baixar este vídeo | 🟢 Concluído |
-| 09 | Firefox e Opera | 🔴 Pendente |
+| 09 | Firefox e Opera | 🟢 Concluído |
 | 10 | Magnet: Ler e iniciar | 🔴 Pendente |
 | 11 | Link vencido: capturar novo endereço e retomar | 🔴 Pendente |
 | 12 | Regressão e atualização na VM | 🔴 Pendente |

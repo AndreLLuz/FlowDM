@@ -44,16 +44,17 @@ sealed class RegistryHostStore : IHostRegistrationStore {
 }
 
 sealed class BrowserSetup : Form {
-    static readonly BrowserTarget[] Targets = { BrowserTarget.BraveChrome, BrowserTarget.Edge };
-    static readonly string[] Pages = { "brave://extensions", "edge://extensions" };
+    static readonly BrowserTarget[] Targets = { BrowserTarget.BraveChrome, BrowserTarget.Edge, BrowserTarget.Firefox };
+    static readonly string[] Pages = { "brave://extensions", "edge://extensions", "about:debugging#/runtime/this-firefox" };
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Extension = Path.Combine(Root, "browser-extension");
+    static string ExtensionFor(BrowserTarget target) { return target == BrowserTarget.Firefox ? Path.Combine(Root, "browser-extension-firefox") : Extension; }
     static readonly IHostRegistrationStore Store = new RegistryHostStore();
 
     static bool Owned(BrowserTarget target) {
         return NativeHostRegistration.PathsEqual(
             Store.ReadDefault(NativeHostRegistration.RegistrySubKey(target)),
-            NativeHostRegistration.ManifestPath(Root));
+            NativeHostRegistration.ManifestPath(Root, target));
     }
     static void Enable(BrowserTarget target) { NativeHostRegistration.Enable(Store, target, Root); }
     static void Disable(BrowserTarget target) { NativeHostRegistration.Disable(Store, target, Root); }
@@ -70,6 +71,7 @@ sealed class BrowserSetup : Form {
     }
 
     static string BrowserExecutable(BrowserTarget target) {
+        if (target == BrowserTarget.Firefox) return BrowserExecutableByName("firefox.exe", @"Mozilla Firefox\firefox.exe");
         string[] names = target == BrowserTarget.Edge ? new[] { "msedge.exe" } : new[] { "brave.exe", "chrome.exe" };
         foreach (string exeName in names) {
             foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine }) {
@@ -88,7 +90,7 @@ sealed class BrowserSetup : Form {
                 if (File.Exists(path)) return path;
             }
         }
-        return null;
+        return target == BrowserTarget.BraveChrome ? BrowserExecutableByName("opera.exe", @"Programs\Opera\launcher.exe") : null;
     }
     static string BrowserExecutableByName(string exeName, string relativePath) {
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine }) {
@@ -121,16 +123,25 @@ sealed class BrowserSetup : Form {
         } else if (target == BrowserTarget.Edge) {
             OfferStorePageIfMissing("msedge.exe", @"Microsoft\Edge\Application\msedge.exe",
                 Path.Combine(local, @"Microsoft\Edge\User Data"), target);
+        } else if (target == BrowserTarget.Firefox) {
+            string executable = BrowserExecutable(target);
+            if (executable != null) Process.Start(executable, Pages[2]);
+        }
+        if (target == BrowserTarget.BraveChrome) {
+            string opera = BrowserExecutableByName("opera.exe", @"Programs\Opera\launcher.exe");
+            if (opera != null) Process.Start(opera, NativeHostRegistration.ChromeStorePageUrl);
         }
     }
 
     static void OpenExtensionPage(BrowserTarget target) {
         bool storeOffer = StoreExtensionRegistered(target);
-        if (!storeOffer) Clipboard.SetText(Extension);
+        if (!storeOffer) Clipboard.SetText(ExtensionFor(target));
         string executable = BrowserExecutable(target);
         string url = storeOffer
             ? NativeHostRegistration.StorePageUrl(target)
             : Pages[Array.IndexOf(Targets, target)];
+        if (target == BrowserTarget.BraveChrome && executable != null && executable.IndexOf("Opera", StringComparison.OrdinalIgnoreCase) >= 0)
+            url = storeOffer ? NativeHostRegistration.ChromeStorePageUrl : "opera://extensions";
         if (executable == null) {
             MessageBox.Show(
                 "Não encontrei o navegador. Abra " + url + (storeOffer ? "." : ". O caminho da extensão foi copiado."),
@@ -164,6 +175,10 @@ sealed class BrowserSetup : Form {
             secondGuide.Text = storeOffer
                 ? "A loja correta para este navegador foi aberta."
                 : "Clique em Carregar sem compactação e selecione a pasta browser-extension copiada.";
+        if (target == BrowserTarget.Firefox) {
+            firstGuide.Text = "Abra about:debugging e escolha Este Firefox.";
+            secondGuide.Text = "Carregue temporariamente o manifest.json da pasta Firefox. Repita após reiniciar o navegador.";
+        }
     }
     void AddButton(string name, int x, int y, int width, Action<BrowserTarget> action) {
         var button = new Button { Text = name };
@@ -187,18 +202,21 @@ sealed class BrowserSetup : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        Note("Brave e Chrome compartilham esta integração e este registro.", 18, 28);
-        Note("Ativar ou desativar Brave e Chrome afeta ambos. Edge é independente.", 44, 28);
+        Note("Brave, Chrome e Opera compartilham esta integração.", 18, 28);
+        Note("Edge e Firefox usam registros independentes.", 44, 28);
         browser.DropDownStyle = ComboBoxStyle.DropDownList;
         browser.Items.AddRange(new object[] { NativeHostRegistration.TargetName(BrowserTarget.BraveChrome),
-            NativeHostRegistration.TargetName(BrowserTarget.Edge) });
+            NativeHostRegistration.TargetName(BrowserTarget.Edge), NativeHostRegistration.TargetName(BrowserTarget.Firefox) });
         browser.SetBounds(20, 78, 280, 30);
         Controls.Add(browser);
         AddButton("Ativar / atualizar", 20, 120, 145, delegate(BrowserTarget target) { Enable(target); if (Owned(target)) OpenExtensionPage(target); });
         AddButton("Desativar", 175, 120, 105, Disable);
         AddButton("Testar auxiliar", 290, 120, 145, delegate(BrowserTarget target) {
             if (!Owned(target)) throw new IOException("Ative a integração para " + NativeHostRegistration.TargetName(target) + " nesta cópia.");
-            var info = new ProcessStartInfo(NativeHostRegistration.HostPath(Root), NativeHostRegistration.ExtensionOrigin) {
+            string arguments = target == BrowserTarget.Firefox
+                ? "\"" + NativeHostRegistration.ManifestPath(Root, target) + "\" " + NativeHostRegistration.FirefoxExtensionId
+                : NativeHostRegistration.ExtensionOrigin;
+            var info = new ProcessStartInfo(NativeHostRegistration.HostPath(Root), arguments) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
             };
             using (var process = Process.Start(info)) {
@@ -221,8 +239,8 @@ sealed class BrowserSetup : Form {
         Controls.Add(page);
         AddButton("Abrir navegador", 385, 232, 175, OpenExtensionPage);
         secondGuide = Note("Clique em Carregar sem compactação e selecione a pasta browser-extension copiada.", 278, 34);
-        AddButton("Abrir pasta", 20, 326, 155, delegate(BrowserTarget target) { Process.Start(Extension); });
-        AddButton("Copiar caminho da pasta", 188, 326, 224, delegate(BrowserTarget target) { Clipboard.SetText(Extension); });
+        AddButton("Abrir pasta", 20, 326, 155, delegate(BrowserTarget target) { Process.Start(ExtensionFor(target)); });
+        AddButton("Copiar caminho da pasta", 188, 326, 224, delegate(BrowserTarget target) { Clipboard.SetText(ExtensionFor(target)); });
         Note("Depois, abra a extensão e clique em Testar conexão.", 374, 28);
         browser.SelectedIndexChanged += delegate { RefreshState(); };
         browser.SelectedIndex = initial;
@@ -239,6 +257,7 @@ sealed class BrowserSetup : Form {
                 NativeHostRegistration.ApplyInstallerSetupCommand(Store, Root, args);
                 if (HasArg(args, "--BraveChrome")) OfferStorePages(BrowserTarget.BraveChrome);
                 if (HasArg(args, "--Edge")) OfferStorePages(BrowserTarget.Edge);
+                if (HasArg(args, "--Firefox")) OfferStorePages(BrowserTarget.Firefox);
                 return 0;
             }
             if (HasArg(args, "--set-registration")) {
@@ -255,14 +274,17 @@ sealed class BrowserSetup : Form {
             }
             bool shared = false;
             bool edge = false;
+            bool firefox = false;
             foreach (string argument in args) {
                 BrowserTarget target;
                 if (!NativeHostRegistration.TryParseTargetArgument(argument, out target)) continue;
                 if (target == BrowserTarget.BraveChrome) shared = true;
                 if (target == BrowserTarget.Edge) edge = true;
+                if (target == BrowserTarget.Firefox) firefox = true;
             }
             bool sharedReady = false;
             bool edgeReady = false;
+            bool firefoxReady = false;
             var errors = new StringBuilder();
             if (shared) {
                 try { Enable(BrowserTarget.BraveChrome); sharedReady = true; }
@@ -272,10 +294,14 @@ sealed class BrowserSetup : Form {
                 try { Enable(BrowserTarget.Edge); edgeReady = true; }
                 catch (Exception ex) { errors.AppendLine(ex.Message); }
             }
+            if (firefox) {
+                try { Enable(BrowserTarget.Firefox); firefoxReady = true; }
+                catch (Exception ex) { errors.AppendLine(ex.Message); }
+            }
             if (errors.Length != 0) MessageBox.Show(errors.ToString(), "FlowDM");
-            int initial = edgeReady && !sharedReady ? 1 : 0;
-            if (sharedReady || edgeReady || (!shared && !edge))
-                Application.Run(new BrowserSetup(initial, sharedReady || edgeReady));
+            int initial = sharedReady ? 0 : edgeReady ? 1 : firefoxReady ? 2 : 0;
+            if (sharedReady || edgeReady || firefoxReady || (!shared && !edge && !firefox))
+                Application.Run(new BrowserSetup(initial, sharedReady || edgeReady || firefoxReady));
             return errors.Length == 0 ? 0 : 1;
         } catch (Exception ex) {
             if (HasArg(args, "--installer-sync")) {

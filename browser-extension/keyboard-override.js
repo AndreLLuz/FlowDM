@@ -18,7 +18,7 @@
   return target?.closest("a[href],area[href]");
  };
  const send=(message)=>new Promise(resolve=>{
-  try{chrome.runtime.sendMessage(message).then(resolve).catch(()=>resolve(null))}
+  try{(globalThis.browser || chrome).runtime.sendMessage(message).then(resolve).catch(()=>resolve(null))}
   catch(_){resolve(null)}
  });
  const replay=link=>{

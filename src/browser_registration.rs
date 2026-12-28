@@ -2,11 +2,14 @@ pub const BRAVE_CHROME_KEY: &str =
     r"HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge";
 pub const EDGE_KEY: &str =
     r"HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge";
+pub const FIREFOX_KEY: &str =
+    r"HKCU\Software\Mozilla\NativeMessagingHosts\br.com.fluxodm.bridge";
 
 pub fn checkbox_target(id: i32) -> Option<&'static str> {
     match id {
-        5020 | 5021 => Some("--BraveChrome"),
+        5020 | 5021 | 5024 => Some("--BraveChrome"),
         5022 => Some("--Edge"),
+        5023 => Some("--Firefox"),
         _ => None,
     }
 }
@@ -103,8 +106,8 @@ mod tests {
         assert_eq!(checkbox_target(5020), Some("--BraveChrome"));
         assert_eq!(checkbox_target(5021), Some("--BraveChrome"));
         assert_eq!(checkbox_target(5022), Some("--Edge"));
-        assert_eq!(checkbox_target(5023), None);
-        assert_eq!(checkbox_target(5024), None);
+        assert_eq!(checkbox_target(5023), Some("--Firefox"));
+        assert_eq!(checkbox_target(5024), Some("--BraveChrome"));
     }
 
     #[cfg(windows)]

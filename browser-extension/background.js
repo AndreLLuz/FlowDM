@@ -1,7 +1,9 @@
 "use strict";
-importScripts("capture.js");
-importScripts("context-menu.js");
-importScripts("panel-policy.js");
+if(typeof importScripts==="function"){
+ importScripts("capture.js");
+ importScripts("context-menu.js");
+ importScripts("panel-policy.js");
+}
 const HOST="br.com.fluxodm.bridge",MENU=FLOWDM_LINK_MENU_ID;
 const defaults=FluxCapture.defaults;
 const LIMIT=35;
@@ -38,7 +40,7 @@ function loadSpecialKeySettings(force=false){
  }).catch(()=>({enabled:false,keys:[]})).finally(()=>{specialKeySettingsPromise=null});
  return specialKeySettingsPromise;
 }
-async function state(){return chrome.storage.local.get(defaults)}
+async function state(){return (globalThis.browser || chrome).storage.local.get(defaults)}
 const HOST_REPLY_TIMEOUT=15000;
 function diagnostic(value){return String(value||"").replace(/https?:\/\/[^\s<>"\x27]+/gi,"[URL omitida]")}
 function sendToHost(message){return new Promise((resolve,reject)=>{
@@ -54,23 +56,23 @@ async function loadCaptureRules(){
  const response=await sendToHost({version:1,type:"getCaptureRules"});
  if(!response?.ok||!response.rules)throw new Error(response?.error||"Regras indisponíveis");
  let rules=response.rules;
- const old=await chrome.storage.local.get({captureRulesMigrated:false,excludedHosts:"",autoCapture:true,observeDownloads:true,observeMedia:true});
+ const old=await (globalThis.browser || chrome).storage.local.get({captureRulesMigrated:false,excludedHosts:"",autoCapture:true,observeDownloads:true,observeMedia:true});
  if(!old.captureRulesMigrated){
   const expected={...rules};
   Object.assign(rules,FluxCapture.mergeLegacyRules(rules,old));
   const saved=await sendToHost({version:1,type:"saveCaptureRules",expected,rules});
   if(!saved?.ok)throw new Error(saved?.error||"Migração das regras não foi salva");
   rules=saved.rules||rules;
-  await chrome.storage.local.set({captureRulesMigrated:true});
-  await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
+  await (globalThis.browser || chrome).storage.local.set({captureRulesMigrated:true});
+  await (globalThis.browser || chrome).storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
  }
  return rules;
 }
 async function saveCaptureRules(rules,expected){
  const response=await sendToHost({version:1,type:"saveCaptureRules",expected,rules});
  if(!response?.ok)throw new Error(response?.error||"Não foi possível salvar as regras");
- await chrome.storage.local.set({captureRulesMigrated:true});
- await chrome.storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
+ await (globalThis.browser || chrome).storage.local.set({captureRulesMigrated:true});
+ await (globalThis.browser || chrome).storage.local.remove(["excludedHosts","autoCapture","observeDownloads","observeMedia"]);
  return response.rules||rules;
 }
 const googleRequestHeaderHosts=new Set(["drive.usercontent.google.com","takeout-download-drive.usercontent.google.com"]);
@@ -94,16 +96,16 @@ registerExtensionEvent(chrome.webRequest?.onBeforeSendHeaders,details=>{
   const entry={seen:Date.now(),headers};
   googleRequestHeaderMemory.set(details.url,entry);
   while(googleRequestHeaderMemory.size>GOOGLE_HEADERS_LIMIT)googleRequestHeaderMemory.delete(googleRequestHeaderMemory.keys().next().value);
-  return chrome.storage.session.get({[GOOGLE_HEADERS_KEY]:{}}).then(result=>{
+  return (globalThis.browser || chrome).storage.session.get({[GOOGLE_HEADERS_KEY]:{}}).then(result=>{
    const now=Date.now(),entries=Object.fromEntries(Object.entries(result[GOOGLE_HEADERS_KEY]||{}).filter(([,item])=>item&&Number.isFinite(item.seen)&&now-item.seen<GOOGLE_HEADERS_TTL));
    entries[details.url]=entry;
    const ordered=Object.entries(entries).sort((a,b)=>b[1].seen-a[1].seen).slice(0,GOOGLE_HEADERS_LIMIT);
-   return chrome.storage.session.set({[GOOGLE_HEADERS_KEY]:Object.fromEntries(ordered)});
+   return (globalThis.browser || chrome).storage.session.set({[GOOGLE_HEADERS_KEY]:Object.fromEntries(ordered)});
   });
  }).catch(()=>{});
  googleRequestHeaderTasks.set(details.url,task);
  task.finally(()=>{if(googleRequestHeaderTasks.get(details.url)===task)googleRequestHeaderTasks.delete(details.url)});
-},{urls:["https://drive.usercontent.google.com/*","https://takeout-download-drive.usercontent.google.com/*"]},["requestHeaders","extraHeaders"]);
+},{urls:["https://drive.usercontent.google.com/*","https://takeout-download-drive.usercontent.google.com/*"]},typeof importScripts==="function"?["requestHeaders","extraHeaders"]:["requestHeaders"]);
 async function takeGoogleRequestHeaders(url){
  let parsed;try{parsed=new URL(url)}catch(_){return undefined}
  if(parsed.protocol!=="https:"||!googleRequestHeaderHosts.has(parsed.hostname.toLowerCase()))return undefined;
@@ -112,12 +114,12 @@ async function takeGoogleRequestHeaders(url){
   const memory=googleRequestHeaderMemory.get(url);
   if(memory&&Number.isFinite(memory.seen)&&Date.now()-memory.seen<GOOGLE_HEADERS_TTL){
    googleRequestHeaderMemory.delete(url);
-   chrome.storage.session.get({[GOOGLE_HEADERS_KEY]:{}}).then(result=>{const entries=result[GOOGLE_HEADERS_KEY]||{};if(entries[url]){delete entries[url];return chrome.storage.session.set({[GOOGLE_HEADERS_KEY]:entries})}}).catch(()=>{});
+   (globalThis.browser || chrome).storage.session.get({[GOOGLE_HEADERS_KEY]:{}}).then(result=>{const entries=result[GOOGLE_HEADERS_KEY]||{};if(entries[url]){delete entries[url];return (globalThis.browser || chrome).storage.session.set({[GOOGLE_HEADERS_KEY]:entries})}}).catch(()=>{});
    return memory.headers;
   }
-  const result=await chrome.storage.session.get({[GOOGLE_HEADERS_KEY]:{}}),entries=result[GOOGLE_HEADERS_KEY]||{},entry=entries[url];
+  const result=await (globalThis.browser || chrome).storage.session.get({[GOOGLE_HEADERS_KEY]:{}}),entries=result[GOOGLE_HEADERS_KEY]||{},entry=entries[url];
   if(!entry||!Number.isFinite(entry.seen)||Date.now()-entry.seen>=GOOGLE_HEADERS_TTL)return undefined;
-  delete entries[url];await chrome.storage.session.set({[GOOGLE_HEADERS_KEY]:entries});
+  delete entries[url];await (globalThis.browser || chrome).storage.session.set({[GOOGLE_HEADERS_KEY]:entries});
   return entry.headers&&typeof entry.headers==="object"?entry.headers:undefined;
  }catch(_){return undefined}
 }
@@ -140,10 +142,10 @@ async function recordCandidate(candidate){
  if(!cfg.enabled||!FluxCapture.safeCandidateUrl(candidate.url)||FluxCapture.excludedByRules(candidate.url,rules))return false;
  if(candidate.source==="download"&&(!rules.auto_capture||(candidate.kind==="media"&&!rules.capture_media)||(candidate.kind==="file"&&!rules.capture_files)))return false;
  if(!FluxCapture.minimumSizeAllows(candidate.totalBytes,rules.minimum_size_mb))return false;
- const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
+ const entries=(await (globalThis.browser || chrome).storage.local.get({captureHistory:[]})).captureHistory;
  const kept=(Array.isArray(entries)?entries:[]).filter(x=>x&&FluxCapture.safeCandidateUrl(x.url)&&x.url!==candidate.url);
  kept.unshift({url:candidate.url,kind:candidate.kind,source:candidate.source,seen:Date.now()});
- await chrome.storage.local.set({captureHistory:kept.slice(0,LIMIT)});
+ await (globalThis.browser || chrome).storage.local.set({captureHistory:kept.slice(0,LIMIT)});
  return true;
 }
 function record(candidate){
@@ -158,16 +160,22 @@ registerExtensionEvent(chrome.runtime?.onInstalled,()=>{
 });
 registerExtensionEvent(chrome.runtime?.onStartup,()=>refreshBrowserUiPreferences());
 registerExtensionEvent(chrome.contextMenus?.onClicked,async (info,tab)=>{
- if(info.menuItemId==="fluxodm-options"){if(tab?.id)await chrome.storage.session.set({sourceTabId:tab.id});await chrome.runtime.openOptionsPage();return;}
+ if(info.menuItemId==="fluxodm-options"){if(tab?.id)await (globalThis.browser || chrome).storage.session.set({sourceTabId:tab.id});await (globalThis.browser || chrome).runtime.openOptionsPage();return;}
  if(info.menuItemId!==MENU||!info.linkUrl)return;
- try{await chrome.storage.session.set({lastResult:await sendUrl(info.linkUrl)})}
- catch(e){await chrome.storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}})}
+ try{await (globalThis.browser || chrome).storage.session.set({lastResult:await sendUrl(info.linkUrl)})}
+ catch(e){await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}})}
 });
 
 const inFlight=new Set(),determiningIds=new Set(),automaticIds=new Set(),retryableIds=new Set(),attemptedIds=new Set();
 function expectedDownloadStateRace(error){
  const message=String(typeof error==="string"?error:error?.message||"").trim();
- return /^Download must be in progress\.?$/i.test(message);
+ return /^Download must be in progress\.?$/i.test(message)||
+        /^Download \d+ cannot be paused since it is in state (complete|interrupted)\.?$/i.test(message)||
+        /^Download \d+ is already complete\.?$/i.test(message);
+}
+function confirmedPausedDownload(item){
+ return !!item?.paused&&(item.state==="in_progress"||
+  (typeof importScripts!=="function"&&item.state==="interrupted"&&item.canResume===true));
 }
 function downloadAction(method,id){return new Promise((resolve,reject)=>{
  let settled=false;
@@ -193,10 +201,10 @@ function downloadAction(method,id){return new Promise((resolve,reject)=>{
 function pauseDownload(id){return downloadAction("pause",id)}
 async function reportResumeFailure(error){
  const message="Falha ao devolver o download ao navegador: "+diagnostic(error?.message||error);
- try{await chrome.storage.session.set({lastResult:{ok:false,error:message}})}catch(_){}
+ try{await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:false,error:message}})}catch(_){}
  try{
-  await chrome.action.setBadgeText({text:"!"});
-  await chrome.action.setTitle({title:"FlowDM: não foi possível devolver o download ao navegador. Confira o diagnóstico da extensão."});
+  await (globalThis.browser || chrome).action.setBadgeText({text:"!"});
+  await (globalThis.browser || chrome).action.setTitle({title:"FlowDM: não foi possível devolver o download ao navegador. Confira o diagnóstico da extensão."});
  }catch(_){}
 }
 function pruneIds(set){if(set.size>200)for(const id of set){if(set.size<=100)break;set.delete(id)}}
@@ -214,28 +222,41 @@ function forceAllowed(item,downloadsOnly){
  return !/^(text\/(html|css|javascript)|application\/(javascript|x-javascript|xhtml\+xml)|image\/)/.test(mime)&&
   !extensions.some(name=>/\.(html?|css|js|mjs|png|jpe?g|gif|webp|svg|ico|jxl|tiff?|bmp|avif)$/.test(name));
 }
-async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
+function fastFirefoxCandidate(item,cfg){
+ if(!cfg.enabled||cfg.autoCapture===false||cfg.observeDownloads===false)return false;
+ const kind=FluxCapture.downloadKind(item,{});
+ if(!kind||(kind==="media"&&cfg.observeMedia===false))return false;
+ return FluxCapture.minimumSizeAllows(item.totalBytes,cfg.minimumSizeMb||0);
+}
+async function automaticDownload(item,allowEarlyRetry=false,finishFilename,fastFirefox=false){
  const cfg=await state();let rules;
  if(!cfg.enabled)return false;
- try{rules=await loadCaptureRules()}catch(_){return false}
- const special=takeSpecialMode(item);
- if(special?.mode==="prevent")return false;
- const force=special?.mode==="force";
- const matchedKind=automaticKind(item,rules);
- if(force?!forceAllowed(item,special.forceDownloadsOnly):!matchedKind)return false;
- const kind=matchedKind||"file";
- if(!force&&!rules.auto_capture)return false;
- if(!force&&FluxCapture.excludedByRules(item.url,rules))return false;
- if(!force&&((kind==="media"&&!rules.capture_media)||(kind==="file"&&!rules.capture_files)))return false;
- if(!force&&!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))return false;
- if(!Number.isInteger(item.id)||inFlight.has(item.id)||automaticIds.has(item.id)||attemptedIds.has(item.id))return false;
+ if(!Number.isInteger(item?.id)||inFlight.has(item.id)||automaticIds.has(item.id)||attemptedIds.has(item.id))return false;
  inFlight.add(item.id);
  let paused=false,handedOff=false,hostAttempted=false;
  try{
-  paused=await pauseDownload(item.id);
+  // Firefox only exposes onCreated, after its native download UI has started.
+  // Pause likely file downloads before the native host round trip so small or
+  // fast files do not finish while capture rules are being fetched.
+  if(fastFirefox&&fastFirefoxCandidate(item,cfg)){
+   paused=await pauseDownload(item.id);
+   if(!paused)return false;
+  }
+  try{rules=await loadCaptureRules()}catch(_){return false}
+  const special=takeSpecialMode(item);
+  if(special?.mode==="prevent")return false;
+  const force=special?.mode==="force";
+  const matchedKind=automaticKind(item,rules);
+  if(force?!forceAllowed(item,special.forceDownloadsOnly):!matchedKind)return false;
+  const kind=matchedKind||"file";
+  if(!force&&!rules.auto_capture)return false;
+  if(!force&&FluxCapture.excludedByRules(item.url,rules))return false;
+  if(!force&&((kind==="media"&&!rules.capture_media)||(kind==="file"&&!rules.capture_files)))return false;
+  if(!force&&!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))return false;
+  if(!paused)paused=await pauseDownload(item.id);
   if(!paused)return false;
-  const current=await chrome.downloads.search({id:item.id});
-  if(current.length!==1||current[0].state!=="in_progress"||!current[0].paused){
+  const current=await (globalThis.browser || chrome).downloads.search({id:item.id});
+  if(current.length!==1||!confirmedPausedDownload(current[0])){
    // Some Chromium/Brave versions cannot confirm the pause until suggest().
    // Retry once only if no native message has yet been sent.
    if(allowEarlyRetry&&(current.length!==1||current[0].state==="in_progress")){retryableIds.add(item.id);pruneIds(retryableIds);}
@@ -255,14 +276,14 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
   if(finishFilename)finishFilename();
   await downloadAction("cancel",item.id);handedOff=true;
   automaticIds.add(item.id);pruneIds(automaticIds);
-  await chrome.storage.session.set({lastResult:{ok:true,status:"Download enviado ao FlowDM"}});
+  await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:true,status:"Download enviado ao FlowDM"}});
   await refreshAction();
   return true;
  }catch(e){
   if(allowEarlyRetry&&!hostAttempted){retryableIds.add(item.id);pruneIds(retryableIds);}
-  await chrome.storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}});
-  await chrome.action.setBadgeText({text:"!"});
-  await chrome.action.setTitle({title:"FlowDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
+  await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:false,error:diagnostic(e.message)}});
+  await (globalThis.browser || chrome).action.setBadgeText({text:"!"});
+  await (globalThis.browser || chrome).action.setTitle({title:"FlowDM: conexão indisponível. O download continua no navegador. Botão direito para diagnóstico."});
   return false;
  }finally{
   if(paused&&!handedOff){try{await downloadAction("resume",item.id)}catch(error){await reportResumeFailure(error)}}
@@ -284,6 +305,67 @@ function takeSpecialMode(item){
   return intent;
  }
  return "";
+}
+// Firefox permits an asynchronous blocking response at the HTTP headers stage.
+// Only explicit attachments from a tab navigation qualify; normal pages,
+// embedded resources, and downloads without attachment headers use the old path.
+const firefoxNavigations=new Map();
+function attachmentDetails(details){
+ if(details.method!=="GET"||details.tabId<0||details.statusCode!==200||!FluxCapture.safeUrl(details.url))return null;
+ const header=name=>(details.responseHeaders||[]).find(h=>h.name.toLowerCase()===name)?.value||"";
+ const disposition=header("content-disposition");
+ if(!/^\s*attachment\s*(?:;|$)/i.test(disposition))return null;
+ let filename="";
+ const encoded=/;\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(disposition);
+ if(encoded){try{filename=decodeURIComponent(encoded[1].trim())}catch(_){}}
+ if(!filename){const plain=/;\s*filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition);filename=plain?.[1]||plain?.[2]?.trim()||"";}
+ return {url:details.url,filename:FluxCapture.usableDownloadName(filename),mime:header("content-type"),totalBytes:header("content-length")};
+}
+function preventFallbackCapture(url){
+ specialClickIntents.set(url,{mode:"prevent",seen:Date.now()});pruneSpecialIntents();
+}
+async function captureFirefoxAttachment(details){
+ const item=attachmentDetails(details);
+ if(!item)return {};
+ const navigation=firefoxNavigations.get(details.requestId);
+ if(navigation&&navigation.method!=="GET")return {};
+ const original=navigation?.url||item.url;
+ try{
+  const cfg=await state();if(!cfg.enabled)return {};
+  const rules=await loadCaptureRules();
+  const special=takeSpecialMode({url:original,finalUrl:item.url});
+  if(special?.mode==="prevent"){preventFallbackCapture(item.url);return {};}
+  const force=special?.mode==="force";
+  const kind=automaticKind(item,rules);
+  if(!kind&&!force)return {};
+  if(force&&!forceAllowed(item,special.forceDownloadsOnly))return {};
+  if(!force&&(!rules.auto_capture||FluxCapture.excludedByRules(original,rules)||FluxCapture.excludedByRules(item.url,rules)||
+     (kind==="media"?!rules.capture_media:!rules.capture_files)||
+     (Number(rules.minimum_size_mb)>0&&(!/^\d+$/.test(item.totalBytes)||!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))))){
+   preventFallbackCapture(item.url);return {};
+  }
+  if(new URL(original).protocol==="https:"&&new URL(item.url).protocol==="http:"){preventFallbackCapture(item.url);return {};}
+  const response=await sendUrl(item.url,item.filename,true,force);
+  if(!response.ok){
+   preventFallbackCapture(item.url);
+   if(!response.excluded)await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:false,error:diagnostic(response.error||"FlowDM não aceitou o download")}}).catch(()=>{});
+   return {};
+  }
+  await (globalThis.browser || chrome).storage.session.set({lastResult:{ok:true,status:"Download enviado ao FlowDM"}}).catch(()=>{});
+  return {cancel:true};
+ }catch(_){preventFallbackCapture(item.url);return {};}
+}
+if(typeof importScripts!=="function"&&chrome.webRequest?.onHeadersReceived){
+ const filter={urls:["http://*/*","https://*/*"],types:["main_frame","sub_frame"]};
+ registerExtensionEvent(chrome.webRequest.onBeforeRequest,details=>{
+  if(details.tabId<0||firefoxNavigations.has(details.requestId))return;
+  firefoxNavigations.set(details.requestId,{url:details.url,method:details.method});
+  if(firefoxNavigations.size>512)firefoxNavigations.delete(firefoxNavigations.keys().next().value);
+ },filter);
+ const removeRequest=details=>firefoxNavigations.delete(details.requestId);
+ registerExtensionEvent(chrome.webRequest.onCompleted,removeRequest,filter);
+ registerExtensionEvent(chrome.webRequest.onErrorOccurred,removeRequest,filter);
+ registerExtensionEvent(chrome.webRequest.onHeadersReceived,captureFirefoxAttachment,filter,["blocking","responseHeaders"]);
 }
 async function observeItem(item){
  let rules;try{rules=await loadCaptureRules()}catch(_){return}
@@ -309,7 +391,7 @@ if(chrome.downloads?.onDeterminingFilename?.addListener){
      setTimeout(async()=>{
       try{
        if(automaticIds.has(item.id)||inFlight.has(item.id))return;
-       const current=await chrome.downloads.search({id:item.id});
+       const current=await (globalThis.browser || chrome).downloads.search({id:item.id});
        if(current.length===1&&current[0].state==="in_progress"&&!current[0].paused)await automaticDownload(current[0]);
       }catch(_){}
      },250);
@@ -325,7 +407,7 @@ if(chrome.downloads?.onDeterminingFilename?.addListener){
   setTimeout(async()=>{
    try{
     if(!item||automaticIds.has(item.id)||determiningIds.has(item.id)||inFlight.has(item.id))return;
-    const current=await chrome.downloads.search({id:item.id});
+    const current=await (globalThis.browser || chrome).downloads.search({id:item.id});
     if(current.length===1&&current[0].state==="in_progress"&&!current[0].paused){
      if(await automaticDownload(current[0]))return;
     }
@@ -336,7 +418,7 @@ if(chrome.downloads?.onDeterminingFilename?.addListener){
 }else{
  registerExtensionEvent(chrome.downloads?.onCreated,async item=>{
   try{
-   if(await automaticDownload(item))return;
+   if(await automaticDownload(item,false,undefined,typeof importScripts!=="function"))return;
    await observeItem(item);
   }catch(_){}
  });
@@ -344,13 +426,13 @@ if(chrome.downloads?.onDeterminingFilename?.addListener){
 async function refreshAction(){
  loadSpecialKeySettings().catch(()=>{});
  const cfg=await state();
- await chrome.action.setBadgeText({text:cfg.enabled?"":"OFF"});
- await chrome.action.setBadgeBackgroundColor({color:"#707070"});
- await chrome.action.setTitle({title:cfg.enabled?"FlowDM: ativo — clique para desativar":"FlowDM: desativado — clique para ativar"});
+ await (globalThis.browser || chrome).action.setBadgeText({text:cfg.enabled?"":"OFF"});
+ await (globalThis.browser || chrome).action.setBadgeBackgroundColor({color:"#707070"});
+ await (globalThis.browser || chrome).action.setTitle({title:cfg.enabled?"FlowDM: ativo — clique para desativar":"FlowDM: desativado — clique para ativar"});
 }
 let toggleQueue=Promise.resolve();
 registerExtensionEvent(chrome.action?.onClicked,()=>{
- toggleQueue=toggleQueue.then(async()=>{const cfg=await state();await chrome.storage.local.set({enabled:!cfg.enabled});await refreshAction()}).catch(()=>{});
+ toggleQueue=toggleQueue.then(async()=>{const cfg=await state();await (globalThis.browser || chrome).storage.local.set({enabled:!cfg.enabled});await refreshAction()}).catch(()=>{});
  return toggleQueue;
 });
 registerExtensionEvent(chrome.runtime?.onStartup,refreshAction);
@@ -419,13 +501,13 @@ registerExtensionEvent(chrome.runtime?.onMessage,(message,sender,reply)=>{
    if(message.type==="saveUiPreferences"){const p=await sendToHost({version:1,...message});if(p?.ok===true){uiPreferenceCache=null;await refreshBrowserUiPreferences();return p;}return p||{ok:false,error:"Não foi possível salvar preferências do navegador"};}
    if(message.type==="download")return await sendUrl(message.url);
    if(message.type==="listCaptures"){
-    const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;
+    const entries=(await (globalThis.browser || chrome).storage.local.get({captureHistory:[]})).captureHistory;
     const safe=Array.isArray(entries)?entries.filter(x=>x&&FluxCapture.safeCandidateUrl(x.url)).slice(0,LIMIT):[];
-    if(!Array.isArray(entries)||safe.length!==entries.length)await chrome.storage.local.set({captureHistory:safe});
+    if(!Array.isArray(entries)||safe.length!==entries.length)await (globalThis.browser || chrome).storage.local.set({captureHistory:safe});
     return {ok:true,entries:safe};
    }
    if(message.type==="clearCaptures"){
-    await chrome.storage.local.set({captureHistory:[]});return {ok:true};
+    await (globalThis.browser || chrome).storage.local.set({captureHistory:[]});return {ok:true};
    }
    if(message.type==="capture"){
     // Candidates are submitted explicitly by the extension popup, never by arbitrary webpages.

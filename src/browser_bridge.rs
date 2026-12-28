@@ -12,7 +12,8 @@ pub const MAX_URL: usize = 8192;
 const OFFICIAL_ORIGIN: &str = "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/";
 const CHROME_STORE_ORIGIN: &str = "chrome-extension://cjiphijefhdnifffnohppmlphmahecff/";
 const EDGE_STORE_ORIGIN: &str = "chrome-extension://ekcndpjplneiebpfchciobpfkhiegfpn/";
-const OFFICIAL_ORIGINS: [&str; 3] = [OFFICIAL_ORIGIN, CHROME_STORE_ORIGIN, EDGE_STORE_ORIGIN];
+const FIREFOX_EXTENSION_ID: &str = "flowdm@andrelluz.github.io";
+const OFFICIAL_ORIGINS: [&str; 4] = [OFFICIAL_ORIGIN, CHROME_STORE_ORIGIN, EDGE_STORE_ORIGIN, FIREFOX_EXTENSION_ID];
 
 fn is_official_origin(origin: &str) -> bool {
     OFFICIAL_ORIGINS.iter().any(|approved| *approved == origin)
@@ -78,7 +79,9 @@ where
 #[cfg(windows)]
 mod cold_start {
     use std::{ffi::c_void, io, path::Path, time::Duration};
+    use std::os::windows::process::CommandExt;
     type Handle = *mut c_void;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
     const LAUNCH_MUTEX: &str = "Local\\FluxoDM-Chat-HostLaunch-v1";
     const PERSISTENCE_MUTEX: &str = "Local\\FluxoDM-Chat-Persistence-v1";
 
@@ -191,15 +194,22 @@ mod cold_start {
         launch().map(Some)
     }
 
-    pub(super) fn launch_if_needed(executable: &Path, timeout: Duration) -> io::Result<Option<std::process::Child>> {
+    pub(super) fn launch_if_needed(executable: &Path, timeout: Duration, firefox: bool) -> io::Result<Option<std::process::Child>> {
         coordinate(LAUNCH_MUTEX, timeout,
             || Ok(persistence_exists()? || executable_running(executable)?),
-            || std::process::Command::new(executable)
-                .arg("--host-spawn")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn())
+            || {
+                let mut command = std::process::Command::new(executable);
+                command.arg("--host-spawn")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                // Firefox terminates the native host's Windows job after a
+                // one-shot message. The independent GUI must outlive that job.
+                if firefox {
+                    command.creation_flags(CREATE_BREAKAWAY_FROM_JOB);
+                }
+                command.spawn()
+            })
     }
 
     #[cfg(test)]
@@ -242,6 +252,7 @@ fn deliver_to_app(
     filename: Option<&str>,
     request_headers: Option<&str>,
     timeout: std::time::Duration,
+    firefox: bool,
 ) -> Value {
     use crate::browser_ipc::{forward_download, ForwardResult};
     let delivered = json!({"ok":true,"status":"janela de confirmacao solicitada"});
@@ -257,7 +268,7 @@ fn deliver_to_app(
     // Only one host may decide to launch at a time. Other hosts wait for
     // the same GUI and independently deliver their own download request.
     let started = std::time::Instant::now();
-    let Ok(mut child) = cold_start::launch_if_needed(executable, timeout) else {
+    let Ok(mut child) = cold_start::launch_if_needed(executable, timeout, firefox) else {
         return json!({"ok":false,"error":"nao foi possivel abrir o FlowDM"});
     };
     let outcome = wait_for_delivery(
@@ -281,6 +292,7 @@ fn deliver_to_app(
     }
 }
 pub fn valid_origin(origin: &str) -> bool {
+    if origin == FIREFOX_EXTENSION_ID { return true; }
     let Some(id) = origin
         .strip_prefix("chrome-extension://")
         .and_then(|s| s.strip_suffix('/'))
@@ -522,7 +534,7 @@ pub fn process_message(
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
             {
-                return deliver_to_app(executable, url, filename, request_headers.as_deref(), HOST_START_TIMEOUT);
+                return deliver_to_app(executable, url, filename, request_headers.as_deref(), HOST_START_TIMEOUT, origin == FIREFOX_EXTENSION_ID);
             }
             #[cfg(not(windows))]
             {
@@ -561,13 +573,30 @@ pub fn write_frame<W: Write>(writer: &mut W, value: &Value) -> io::Result<()> {
     writer.write_all(&bytes)?;
     writer.flush()
 }
+fn native_launch(args: &[String], exe_path: &Path) -> io::Result<(String, std::path::PathBuf, &'static str)> {
+    let firefox_manifest = exe_path.with_file_name("native-host-firefox.json");
+    let firefox = args.get(1).is_some_and(|id| id == FIREFOX_EXTENSION_ID)
+        && args.first().is_some_and(|path| {
+            let supplied = Path::new(path);
+            supplied == firefox_manifest || supplied.canonicalize().ok().zip(firefox_manifest.canonicalize().ok())
+                .is_some_and(|(left, right)| left == right)
+        });
+    let origin = if firefox { FIREFOX_EXTENSION_ID.to_owned() } else { args.first().cloned().unwrap_or_default() };
+    if !firefox && origin == FIREFOX_EXTENSION_ID {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "origem nao autorizada"));
+    }
+    Ok(if firefox { (origin, firefox_manifest, "allowed_extensions") } else {
+        (origin, exe_path.with_file_name("native-host.json"), "allowed_origins")
+    })
+}
+
 pub fn run_host() -> io::Result<()> {
-    // Chrome/Edge passam a origem autorizada como primeiro argumento; conferida no manifest.
-    let origin = std::env::args().nth(1).unwrap_or_default();
-    let manifest = std::env::current_exe()?.with_file_name("native-host.json");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let exe_path = std::env::current_exe()?;
+    let (origin, manifest, allowlist) = native_launch(&args, &exe_path)?;
     let config: Value = serde_json::from_slice(&std::fs::read(&manifest)?)?;
     let origins = config
-        .get("allowed_origins")
+        .get(allowlist)
         .and_then(Value::as_array)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "allowed_origins ausente"))?
         .iter()
@@ -595,6 +624,20 @@ pub fn run_host() -> io::Result<()> {
 mod tests {
     use super::*;
     const ORIGIN: &str = OFFICIAL_ORIGIN;
+    #[test]
+    fn firefox_launch_requires_manifest_path_and_fixed_addon_id() {
+        let executable = Path::new(r"C:\FlowDM\fluxodm-native-host.exe");
+        let manifest = executable.with_file_name("native-host-firefox.json");
+        let args = vec![manifest.to_string_lossy().into_owned(), FIREFOX_EXTENSION_ID.into()];
+        let (origin, actual, key) = native_launch(&args, executable).unwrap();
+        assert_eq!(origin, FIREFOX_EXTENSION_ID);
+        assert_eq!(actual, manifest);
+        assert_eq!(key, "allowed_extensions");
+        assert!(native_launch(&[FIREFOX_EXTENSION_ID.into()], executable).is_err());
+        let (_, _, key) = native_launch(&[OFFICIAL_ORIGIN.into()], executable).unwrap();
+        assert_eq!(key, "allowed_origins");
+        assert_eq!(process_message(&json!({"version":1,"type":"hello"}), FIREFOX_EXTENSION_ID, &[OFFICIAL_ORIGIN.into()], executable)["ok"], false);
+    }
     #[test]
     fn filename_rules() {
         assert!(valid_filename("7z2606-x64.exe"));

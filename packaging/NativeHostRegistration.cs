@@ -5,7 +5,8 @@ using System.Web.Script.Serialization;
 
 internal enum BrowserTarget {
     BraveChrome,
-    Edge
+    Edge,
+    Firefox
 }
 
 internal interface IHostRegistrationStore {
@@ -18,6 +19,7 @@ internal interface IHostRegistrationStore {
 
 internal static class NativeHostRegistration {
     internal const string HostName = "br.com.fluxodm.bridge";
+    internal const string FirefoxExtensionId = "flowdm@andrelluz.github.io";
     internal const string ExtensionOrigin = "chrome-extension://hoijmklneijgogldgnhekipgponlhpph/";
     internal const string ChromeStoreExtensionId = "cjiphijefhdnifffnohppmlphmahecff";
     internal const string EdgeStoreExtensionId = "ekcndpjplneiebpfchciobpfkhiegfpn";
@@ -38,10 +40,13 @@ internal static class NativeHostRegistration {
             return @"Software\Google\Chrome\NativeMessagingHosts\" + HostName;
         if (target == BrowserTarget.Edge)
             return @"Software\Microsoft\Edge\NativeMessagingHosts\" + HostName;
+        if (target == BrowserTarget.Firefox)
+            return @"Software\Mozilla\NativeMessagingHosts\" + HostName;
         throw new ArgumentOutOfRangeException("target");
     }
 
     internal static string[] StoreExtensionRegistrySubKeys(BrowserTarget target) {
+        if (target == BrowserTarget.Firefox) return new string[0];
         if (target == BrowserTarget.BraveChrome)
             return new[] {
                 @"Software\Google\Chrome\Extensions\" + ChromeStoreExtensionId,
@@ -98,6 +103,7 @@ internal static class NativeHostRegistration {
     }
 
     static void RemoveStoreExtension(IHostRegistrationStore store, BrowserTarget target, string root) {
+        if (target == BrowserTarget.Firefox) return;
         string expected = StoreUpdateUrl(target);
         var owned = new System.Collections.Generic.List<string>(ReadOwnedStoreKeys(root));
         foreach (string subKey in StoreExtensionRegistrySubKeys(target)) {
@@ -118,6 +124,7 @@ internal static class NativeHostRegistration {
             throw new ArgumentException("Comando do instalador inválido.");
         bool shared = false;
         bool edge = false;
+        bool firefox = false;
         for (int i = 1; i < args.Length; i++) {
             BrowserTarget target;
             if (!TryParseTargetArgument(args[i], out target))
@@ -125,6 +132,9 @@ internal static class NativeHostRegistration {
             if (target == BrowserTarget.BraveChrome) {
                 if (shared) throw new ArgumentException("Navegador compartilhado repetido no instalador.");
                 shared = true;
+            } else if (target == BrowserTarget.Firefox) {
+                if (firefox) throw new ArgumentException("Firefox repetido no instalador.");
+                firefox = true;
             } else {
                 if (edge) throw new ArgumentException("Edge repetido no instalador.");
                 edge = true;
@@ -132,14 +142,16 @@ internal static class NativeHostRegistration {
         }
         ValidateInstallerTarget(store, BrowserTarget.BraveChrome, root, shared);
         ValidateInstallerTarget(store, BrowserTarget.Edge, root, edge);
+        ValidateInstallerTarget(store, BrowserTarget.Firefox, root, firefox);
         SyncInstallerTarget(store, BrowserTarget.BraveChrome, root, shared);
         SyncInstallerTarget(store, BrowserTarget.Edge, root, edge);
+        SyncInstallerTarget(store, BrowserTarget.Firefox, root, firefox);
     }
 
     static void ValidateInstallerTarget(IHostRegistrationStore store, BrowserTarget target, string root, bool selected) {
         if (!selected) return;
         string existingHost = store.ReadDefault(RegistrySubKey(target));
-        string manifest = ManifestPath(root);
+        string manifest = ManifestPath(root, target);
         if (!String.IsNullOrWhiteSpace(existingHost) && !PathsEqual(existingHost, manifest))
             throw new IOException(TargetName(target) + " já aponta para outra instalação do host; registro preservado: " + existingHost);
     }
@@ -176,7 +188,7 @@ internal static class NativeHostRegistration {
     }
 
     internal static void UninstallOwnedRegistrations(IHostRegistrationStore store, string root) {
-        foreach (BrowserTarget target in new[] { BrowserTarget.BraveChrome, BrowserTarget.Edge }) {
+        foreach (BrowserTarget target in new[] { BrowserTarget.BraveChrome, BrowserTarget.Edge, BrowserTarget.Firefox }) {
             try { Disable(store, target, root); } catch (IOException) { }
             RemoveStoreExtension(store, target, root);
         }
@@ -186,6 +198,7 @@ internal static class NativeHostRegistration {
 
     internal static bool TryParseTargetArgument(string argument, out BrowserTarget target) {
         if (String.Equals(argument, "--Brave", StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(argument, "--Opera", StringComparison.OrdinalIgnoreCase) ||
             String.Equals(argument, "--Chrome", StringComparison.OrdinalIgnoreCase) ||
             String.Equals(argument, "--BraveChrome", StringComparison.OrdinalIgnoreCase)) {
             target = BrowserTarget.BraveChrome;
@@ -193,6 +206,10 @@ internal static class NativeHostRegistration {
         }
         if (String.Equals(argument, "--Edge", StringComparison.OrdinalIgnoreCase)) {
             target = BrowserTarget.Edge;
+            return true;
+        }
+        if (String.Equals(argument, "--Firefox", StringComparison.OrdinalIgnoreCase)) {
+            target = BrowserTarget.Firefox;
             return true;
         }
         target = BrowserTarget.BraveChrome;
@@ -218,13 +235,14 @@ internal static class NativeHostRegistration {
     }
 
     internal static string TargetName(BrowserTarget target) {
-        if (target == BrowserTarget.BraveChrome) return "Brave e Chrome (integração compartilhada)";
+        if (target == BrowserTarget.BraveChrome) return "Brave, Chrome e Opera (integração compartilhada)";
         if (target == BrowserTarget.Edge) return "Edge";
+        if (target == BrowserTarget.Firefox) return "Firefox";
         throw new ArgumentOutOfRangeException("target");
     }
 
-    internal static string ManifestPath(string root) {
-        return Path.GetFullPath(Path.Combine(root, "native-host.json"));
+    internal static string ManifestPath(string root, BrowserTarget target = BrowserTarget.BraveChrome) {
+        return Path.GetFullPath(Path.Combine(root, target == BrowserTarget.Firefox ? "native-host-firefox.json" : "native-host.json"));
     }
 
     internal static string HostPath(string root) {
@@ -240,7 +258,11 @@ internal static class NativeHostRegistration {
         }
     }
 
-    internal static string BuildManifest(string root) {
+    internal static string BuildManifest(string root, BrowserTarget target = BrowserTarget.BraveChrome) {
+        if (target == BrowserTarget.Firefox) return new JavaScriptSerializer().Serialize(new {
+            name = HostName, description = "FlowDM Native Messaging host", path = HostPath(root),
+            type = "stdio", allowed_extensions = new[] { FirefoxExtensionId }
+        });
         var manifest = new {
             name = HostName,
             description = "FlowDM Native Messaging host",
@@ -264,7 +286,7 @@ internal static class NativeHostRegistration {
 
     static void Register(IHostRegistrationStore store, BrowserTarget target, string root, bool replaceExisting) {
         if (store == null) throw new ArgumentNullException("store");
-        string manifest = ManifestPath(root);
+        string manifest = ManifestPath(root, target);
         string key = RegistrySubKey(target);
         string existing = store.ReadDefault(key);
         if (!replaceExisting && !String.IsNullOrWhiteSpace(existing) && !PathsEqual(existing, manifest))
@@ -274,10 +296,12 @@ internal static class NativeHostRegistration {
         if (!File.Exists(bridge) || !File.Exists(Path.Combine(root, "fluxodm.exe")) ||
             !File.Exists(Path.Combine(root, "browser-extension", "manifest.json")))
             throw new IOException("Extraia o pacote completo do FlowDM.");
+        if (target == BrowserTarget.Firefox && !File.Exists(Path.Combine(root, "browser-extension-firefox", "manifest.json")))
+            throw new IOException("A extensão Firefox não foi preparada. Extraia o pacote completo do FlowDM.");
 
         string temp = manifest + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            File.WriteAllText(temp, BuildManifest(root), new UTF8Encoding(false));
+            File.WriteAllText(temp, BuildManifest(root, target), new UTF8Encoding(false));
             if (File.Exists(manifest)) File.Replace(temp, manifest, null);
             else File.Move(temp, manifest);
         } finally {
@@ -291,7 +315,7 @@ internal static class NativeHostRegistration {
         string key = RegistrySubKey(target);
         string existing = store.ReadDefault(key);
         if (String.IsNullOrWhiteSpace(existing)) return false;
-        string manifest = ManifestPath(root);
+        string manifest = ManifestPath(root, target);
         if (!PathsEqual(existing, manifest))
             throw new IOException(TargetName(target) + " aponta para outra instalação; registro preservado: " + existing);
         store.RemoveOwnedDefault(key, manifest);
