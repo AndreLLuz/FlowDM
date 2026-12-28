@@ -8,6 +8,20 @@ const CATALOG_MAX_SIZE: u64 = 4 * 1024 * 1024;
 const CATALOG_MAX_ITEMS: usize = 1000;
 const CATALOG_MAX_STRING: usize = 32768;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExistingWindowRestore {
+    MessageHandled,
+    DirectActivationFallback,
+}
+
+fn existing_window_restore(message_succeeded: bool) -> ExistingWindowRestore {
+    if message_succeeded {
+        ExistingWindowRestore::MessageHandled
+    } else {
+        ExistingWindowRestore::DirectActivationFallback
+    }
+}
+
 // Prevent concurrent instances from writing incompatible session histories.
 struct PersistenceLock(Handle);
 impl Drop for PersistenceLock {
@@ -37,6 +51,10 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
     extern "system" {
         fn GetWindowThreadProcessId(window: Hwnd, pid: *mut u32) -> u32;
         fn AllowSetForegroundWindow(pid: u32) -> i32;
+        fn ShowWindow(window: Hwnd, command: i32) -> i32;
+        fn BringWindowToTop(window: Hwnd) -> i32;
+        fn SetForegroundWindow(window: Hwnd) -> i32;
+        fn FlashWindow(window: Hwnd, invert: i32) -> i32;
         fn SendMessageTimeoutW(window: Hwnd, msg: u32, w: usize, l: isize,
             flags: u32, timeout: u32, result: *mut usize) -> isize;
     }
@@ -83,10 +101,30 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
                         return None;
                     }
                     let mut result = 0;
-                    if SendMessageTimeoutW(window, RESTORE_INSTANCE_MESSAGE, 0, 0, 2, 1000, &mut result) != 0 && result == 1 {
-                        return None;
+                    let restored = SendMessageTimeoutW(
+                        window,
+                        RESTORE_INSTANCE_MESSAGE,
+                        0,
+                        0,
+                        2,
+                        1000,
+                        &mut result,
+                    ) != 0 && result == 1;
+                    if existing_window_restore(restored)
+                        == ExistingWindowRestore::DirectActivationFallback
+                    {
+                        // A janela ja foi identificada como pertencente a instancia
+                        // que detem o historico. Se a thread da UI estiver ocupada,
+                        // a mensagem pode expirar; ainda assim, restaure/ative o HWND
+                        // diretamente e encerre a segunda abertura sem falso erro.
+                        ShowWindow(window, 9); // SW_RESTORE
+                        BringWindowToTop(window);
+                        SetForegroundWindow(window);
+                        if GetForegroundWindow() != window {
+                            FlashWindow(window, 1);
+                        }
                     }
-                    break;
+                    return None;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
@@ -101,6 +139,23 @@ unsafe fn acquire_persistence_lock() -> Option<PersistenceLock> {
         None
     } else {
         Some(PersistenceLock(handle))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod single_instance_tests {
+    use super::{existing_window_restore, ExistingWindowRestore};
+
+    #[test]
+    fn restore_message_timeout_uses_direct_activation_instead_of_history_error() {
+        assert_eq!(
+            existing_window_restore(true),
+            ExistingWindowRestore::MessageHandled
+        );
+        assert_eq!(
+            existing_window_restore(false),
+            ExistingWindowRestore::DirectActivationFallback
+        );
     }
 }
 fn portable_data() -> Option<PathBuf> {
