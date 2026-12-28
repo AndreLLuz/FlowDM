@@ -462,6 +462,45 @@ fn strip_sensitive_redirect_headers(headers: &str) -> String {
 
 #[path = "http_base64.rs"]
 mod http_base64;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct DownloadProxy {
+    pub mode: u8,
+    pub host: String,
+    pub port: String,
+    pub username: String,
+    pub password: String,
+    pub http: bool,
+    pub https: bool,
+    pub bypass: String,
+}
+impl DownloadProxy {
+    pub fn validate(&self) -> io::Result<()> {
+        if self.mode > 2 || self.username.chars().any(char::is_control)
+            || self.password.chars().any(char::is_control) || self.username.contains(':')
+            || (self.username.is_empty() && !self.password.is_empty()) {
+            return Err(invalid("Configuração de proxy inválida."));
+        }
+        if self.mode == 2 && (self.port.parse::<u16>().ok().filter(|p| *p > 0).is_none()
+            || url::Host::parse(&self.host).is_err()
+            || self.host.chars().any(|c| c.is_whitespace() || "/@?#;\\".contains(c))
+            || (!self.http && !self.https)) {
+            return Err(invalid("Informe host, porta e protocolo HTTP/HTTPS válidos para o proxy."));
+        }
+        Ok(())
+    }
+    fn route(&self, target: &url::Url) -> (u32, Option<String>) {
+        if self.mode == 1 { return (4, None); }
+        let bypass = self.bypass.split_whitespace().any(|prefix| {
+            let prefix = prefix.to_ascii_lowercase();
+            target.host_str().is_some_and(|host| host.to_ascii_lowercase().starts_with(&prefix))
+                || target.as_str().to_ascii_lowercase().starts_with(&prefix)
+        });
+        if self.mode == 2 && !bypass && (if target.scheme() == "https" { self.https } else { self.http }) {
+            (3, Some(format!("{}:{}", self.host, self.port)))
+        } else { (1, None) }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct HttpRequestOptions {
     pub reference: String,
@@ -469,9 +508,11 @@ pub struct HttpRequestOptions {
     pub password: Option<String>,
     /// Session-only, allow-listed headers copied from an authenticated browser request.
     pub browser_headers: String,
+    pub proxy: DownloadProxy,
 }
 impl HttpRequestOptions {
     pub fn validate(&self, original: &str) -> io::Result<()> {
+        self.proxy.validate()?;
         if !self.reference.is_empty() && (self.reference.len() > 32768 || self.reference.chars().any(char::is_control)
             || !url::Url::parse(&self.reference).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.username().is_empty() && u.password().is_none())) {
             return Err(invalid("Informe uma referência HTTP ou HTTPS válida."));
@@ -579,11 +620,13 @@ fn open_get(
             .filter(|line| !line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("User-Agent")))
             .map(|line| format!("{line}\r\n"))
             .collect();
+        let (access, proxy) = options.proxy.route(&current);
+        let proxy_name = proxy.as_deref().map(wide);
         let response = unsafe {
             let session = Internet::new(WinHttpOpen(
                 user_agent.as_ptr(),
-                4,
-                null(),
+                access,
+                proxy_name.as_ref().map_or(null(), |name| name.as_ptr()),
                 null(),
                 0,
             ))?;
@@ -604,7 +647,16 @@ fn open_get(
                 if parsed.secure { 0x00800000 } else { 0 },
             ))?;
             // Automatic redirects, cookies and implicit authentication remain disabled.
-            let mut disabled = 7u32;
+            let explicit_auth = proxy.is_some() && !options.proxy.username.is_empty();
+            let mut disabled = if explicit_auth { 3u32 } else { 7u32 };
+            if explicit_auth {
+                let mut policy = 2u32;
+                check(WinHttpSetOption(request.0, 77, (&mut policy as *mut u32).cast(), 4))?;
+                for (option, value) in [(0x1002, &options.proxy.username), (0x1003, &options.proxy.password)] {
+                    let value = wide(value);
+                    check(WinHttpSetOption(request.0, option, value.as_ptr() as Handle, (value.len() - 1) as u32))?;
+                }
+            }
             check(WinHttpSetOption(
                 request.0,
                 63,
@@ -1396,6 +1448,68 @@ mod tests {
         sync::atomic::{AtomicU64, Ordering},
     };
     static ID: AtomicU64 = AtomicU64::new(0);
+    #[test]
+    fn configured_proxy_routes_http_and_requires_authentication() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let proxy = DownloadProxy { mode: 2, host: "127.0.0.1".into(), port: port.to_string(), username: "fixture".into(), password: "test-secret".into(), http: true, https: true, ..Default::default() };
+        let worker = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0]; socket.read_exact(&mut byte).unwrap(); request.push(byte[0]);
+                }
+                let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                assert!(request.starts_with("get http://proxy-target.invalid/file http/"));
+                if request.contains("proxy-authorization: basic zml4dhvyztp0zxn0lxnly3jlda==") {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+                    return;
+                }
+                socket.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            }
+            panic!("proxy authentication missing");
+        });
+        let options = HttpRequestOptions { proxy, ..Default::default() };
+        let response = open_get("http://proxy-target.invalid/file", "", true, &options, || false).unwrap();
+        assert_eq!(response.status, 200);
+        worker.join().unwrap();
+    }
+    #[test]
+    fn proxy_routing_is_per_protocol_and_bypass() {
+        let p = DownloadProxy { mode: 2, host: "localhost".into(), port: "8080".into(), http: true, https: false, bypass: "local.test".into(), ..Default::default() };
+        assert_eq!(p.route(&url::Url::parse("http://remote.test/x").unwrap()).0, 3);
+        assert_eq!(p.route(&url::Url::parse("https://remote.test/x").unwrap()).0, 1);
+        assert_eq!(p.route(&url::Url::parse("http://local.test/x").unwrap()).0, 1);
+    }
+    #[test]
+    fn configured_proxy_authenticates_https_connect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = DownloadProxy { mode: 2, host: "127.0.0.1".into(), port: listener.local_addr().unwrap().port().to_string(), username: "fixture".into(), password: "test-secret".into(), https: true, ..Default::default() };
+        let worker = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0]; socket.read_exact(&mut byte).unwrap(); head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                assert!(head.starts_with("connect proxy-target.invalid:443 http/"));
+                if head.contains("proxy-authorization: basic zml4dhvyztp0zxn0lxnly3jlda==") {
+                    socket.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    return true;
+                }
+                socket.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            }
+            false
+        });
+        let options = HttpRequestOptions { proxy, ..Default::default() };
+        let result = open_get("https://proxy-target.invalid/file", "", true, &options, || false);
+        if let Err(error) = result { assert!(!error.to_string().contains("test-secret")); }
+        assert!(worker.join().unwrap());
+    }
     fn output() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "fluxodm-test-{}-{}-{}",

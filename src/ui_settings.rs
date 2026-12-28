@@ -23,6 +23,52 @@ impl UserSettings {
 }
 const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
+#[repr(C)]
+struct ProxyBlob { len: u32, data: *mut u8 }
+fn protect_proxy_data(bytes: &[u8], encrypt: bool) -> std::io::Result<Vec<u8>> {
+    #[link(name="crypt32")]
+    extern "system" {
+        fn CryptProtectData(input:*mut ProxyBlob, description:*const u16, entropy:*mut ProxyBlob, reserved:*mut std::ffi::c_void, prompt:*mut std::ffi::c_void, flags:u32, output:*mut ProxyBlob)->i32;
+        fn CryptUnprotectData(input:*mut ProxyBlob, description:*mut *mut u16, entropy:*mut ProxyBlob, reserved:*mut std::ffi::c_void, prompt:*mut std::ffi::c_void, flags:u32, output:*mut ProxyBlob)->i32;
+    }
+    #[link(name="kernel32")]
+    extern "system" { fn LocalFree(memory:*mut std::ffi::c_void)->*mut std::ffi::c_void; }
+    let mut input = ProxyBlob { len: bytes.len() as u32, data: bytes.as_ptr() as *mut u8 };
+    let mut output = ProxyBlob { len: 0, data: std::ptr::null_mut() };
+    let ok = unsafe {
+        if encrypt { CryptProtectData(&mut input, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 1, &mut output) }
+        else { CryptUnprotectData(&mut input, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 1, &mut output) }
+    };
+    if ok == 0 { return Err(std::io::Error::last_os_error()); }
+    let data = unsafe { std::slice::from_raw_parts(output.data, output.len as usize).to_vec() };
+    unsafe { LocalFree(output.data.cast()); }
+    Ok(data)
+}
+fn read_download_proxy(dir: &Path) -> std::io::Result<crate::transport::DownloadProxy> {
+    match std::fs::read(dir.join("download-proxy.dat")) {
+        Ok(data) => {
+            let decoded = protect_proxy_data(&data, false)?;
+            let proxy: crate::transport::DownloadProxy = serde_json::from_slice(&decoded).map_err(|_| std::io::Error::other("Configuração de proxy inválida."))?;
+            proxy.validate()?;
+            Ok(proxy)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(crate::transport::DownloadProxy { http: true, https: true, ..Default::default() }),
+        Err(e) => Err(e),
+    }
+}
+fn save_download_proxy(dir: &Path, proxy: &crate::transport::DownloadProxy) -> std::io::Result<()> {
+    proxy.validate()?;
+    let data = serde_json::to_vec(proxy).map_err(|_| std::io::Error::other("Configuração de proxy inválida."))?;
+    let encrypted = protect_proxy_data(&data, true)?;
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join("download-proxy.dat.new");
+    std::fs::write(&tmp, encrypted)?;
+    #[link(name="kernel32")] extern "system" { fn MoveFileExW(from:*const u16,to:*const u16,flags:u32)->i32; }
+    let from = wide(&tmp.to_string_lossy());
+    let to = wide(&dir.join("download-proxy.dat").to_string_lossy());
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1|0x8) } == 0 { return Err(std::io::Error::last_os_error()); }
+    Ok(())
+}
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn temporary_folder_path(dir:&Path)->PathBuf{
  std::fs::read_to_string(dir.join("temporary-folder.txt")).ok().map(|value|PathBuf::from(value.trim()))
@@ -229,6 +275,16 @@ unsafe fn restore_user_settings(){
 }
 #[cfg(test)]
 mod settings_tests {
+ #[test]
+ fn proxy_settings_reopen_and_password_is_protected() {
+    let dir = std::env::temp_dir().join(format!("flowdm-proxy-{}-{:?}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let prefs = crate::transport::DownloadProxy { mode: 2, host: "localhost".into(), port: "8080".into(), username: "fixture".into(), password: "test-secret".into(), http: true, https: true, bypass: "local.test".into() };
+    super::save_download_proxy(&dir, &prefs).unwrap();
+    let loaded = super::read_download_proxy(&dir).unwrap();
+    assert_eq!(serde_json::to_vec(&loaded).unwrap(), serde_json::to_vec(&prefs).unwrap());
+    assert!(!std::fs::read(dir.join("download-proxy.dat")).unwrap().windows(11).any(|w| w == b"test-secret"));
+    std::fs::remove_dir_all(dir).unwrap();
+ }
  use super::*;
  #[test]fn speed_settings_and_task_input(){
   let old=UserSettings::default();

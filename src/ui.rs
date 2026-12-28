@@ -3472,6 +3472,7 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
                 username: old.http_username.clone(),
                 password: old.http_password.clone(),
                 browser_headers: old.browser_headers.clone(),
+                proxy: Default::default(),
             };
             if editable_options {
                 options.reference = get_text(item(h, 1974)).trim().to_owned();
@@ -5419,28 +5420,33 @@ fn read_ie_proxy_setting(value_name: &str) -> Option<String> {
 }
 
 unsafe fn import_system_proxy_settings(h: Hwnd) {
-    let enabled = read_ie_proxy_setting("ProxyEnable")
-        .is_some_and(|value| value == "0x1" || value == "1");
-    let server = read_ie_proxy_setting("ProxyServer").unwrap_or_default();
-    if !enabled || server.is_empty() {
-        MessageBoxW(
-            h,
-            wide("Não foi possível encontrar a configuração do proxy no Internet Explorer (IE) do Windows. Configure um proxy do sistema e tente novamente.").as_ptr(),
-            wide("FlowDM").as_ptr(),
-            0x40,
-        );
-        return;
-    }
     for radio_id in 5510..=5513 {
-        set_check(h, radio_id, radio_id == 5513);
+        set_check(h, radio_id, radio_id == 5511);
     }
-    for control in [5523, 5528, 5529, 5530, 5532, 5533, 5534, 5535, 5540] {
-        enable(h, control, true);
-    }
-    set_text(item(h, 5523), &server);
-    if let Some(overrides) = read_ie_proxy_setting("ProxyOverride") {
-        set_text(item(h, 5540), &overrides.replace(';', " "));
-    }
+    enable_manual_proxy(h, false);
+}
+unsafe fn enable_manual_proxy(h: Hwnd, manual: bool) {
+    for id in [5523, 5528, 5529, 5530, 5532, 5533, 5540] { enable(h, id, manual); }
+}
+unsafe fn load_proxy_controls(h: Hwnd) {
+    let proxy = read_download_proxy(&(*APP).persistence_dir).unwrap_or_default();
+    for id in 5510..=5513 { set_check(h, id, id == [5510,5511,5513][proxy.mode as usize]); }
+    for (id, value) in [(5523, &proxy.host), (5528, &proxy.port), (5529, &proxy.username), (5530, &proxy.password), (5540, &proxy.bypass)] { set_text(item(h, id), value); }
+    set_check(h, 5532, proxy.http);
+    set_check(h, 5533, proxy.https);
+    enable_manual_proxy(h, proxy.mode == 2);
+}
+unsafe fn save_proxy_controls(h: Hwnd) -> std::io::Result<()> {
+    // Refuse to overwrite an unreadable credential file.
+    read_download_proxy(&(*APP).persistence_dir)?;
+    let proxy = crate::transport::DownloadProxy {
+        mode: if check(h, 5513) { 2 } else if check(h, 5511) { 1 } else { 0 },
+        host: get_text(item(h, 5523)).trim().to_owned(),
+        port: get_text(item(h, 5528)).trim().to_owned(),
+        username: get_text(item(h, 5529)), password: get_text(item(h, 5530)),
+        http: check(h, 5532), https: check(h, 5533), bypass: get_text(item(h, 5540)),
+    };
+    save_download_proxy(&(*APP).persistence_dir, &proxy)
 }
 
 unsafe fn update_proxy_socks_controls(h: Hwnd) {
@@ -6546,7 +6552,7 @@ unsafe fn open_options() {
     edit(h, "", 5523, [38, 359, 96, 27]);
     edit(h, "", 5528, [140, 359, 49, 27]);
     edit(h, "", 5529, [195, 359, 83, 27]);
-    edit(h, "", 5530, [286, 359, 85, 27]);
+    ctrl(h, "EDIT", "", 5530, TABSTOP | 0x00800000 | 0x80 | 0x20, [286, 359, 85, 27]);
     label(h, ui_text("Usar este proxy para os seguintes protocolos:"), 5531, [38, 391, 350, 22]);
     checkbox(h, "http", 5532, [38, 416, 72, 24]);
     checkbox(h, "https", 5533, [118, 416, 78, 24]);
@@ -6563,10 +6569,13 @@ unsafe fn open_options() {
     for id in [5521, 5523, 5528, 5529, 5530, 5532, 5533, 5534, 5535, 5540] {
         enable(h, id, false);
     }
-    label(h, "Proxy/Socks ainda não é aplicado aos downloads nesta versão; controles desativados.", 5538, [28, 565, 466, 30]);
-    for id in [5501, 5502, 5510, 5511, 5512, 5513, 5521, 5523, 5524, 5528, 5529, 5530, 5532, 5533, 5534, 5535, 5540] {
+    label(h, "HTTP/HTTPS: proxy manual ou do Windows. PAC próprio, SOCKS, FTP e proxy do navegador indisponíveis.", 5538, [28, 565, 466, 46]);
+    for id in [5502, 5512, 5521, 5524, 5534, 5535] {
         enable(h, id, false);
     }
+    set_check(h, 5502, false);
+    set_check(h, 5534, false);
+    load_proxy_controls(h);
 
     label(
         h,
@@ -8241,13 +8250,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             for radio_id in 5510..=5513 {
                 set_check(h, radio_id, radio_id == id);
             }
-            let script = id == 5512;
-            let manual = id == 5513;
-            enable(h, 5521, script);
-            for control in [5523, 5528, 5529, 5530, 5532, 5533, 5534, 5535] {
-                enable(h, control, manual);
-            }
-            enable(h, 5540, manual);
+            enable_manual_proxy(h, id == 5513);
         }
         5560 | 5565 | 5570 | 5575 if h == (*APP).proxy_advanced_window => {
             update_proxy_socks_controls(h);
@@ -8519,6 +8522,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             download_preferences.ignore_partial_mtime = check(h, 5306);
             if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &download_preferences) {
                 MessageBoxW(h, wide(&format!("Não foi possível salvar as opções de Downloads: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            }
+            if let Err(_error) = save_proxy_controls(h) {
+                MessageBoxW(h, wide("Não foi possível salvar o proxy. Confira host, porta, protocolos e credenciais.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                return;
             }
             if let Err(error) = save_sound_options(h) {
                 MessageBoxW(h, wide(&format!("Não foi possível salvar os sons: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
@@ -10108,7 +10115,10 @@ unsafe fn refresh_confirmation_metadata(h: Hwnd, url: &str, provided: Option<&st
         return;
     }
     // A generated Drive archive may reject or consume its signed URL on HEAD/range probes.
-    if crate::browser_bridge::google_download_url(url) {
+    // The pinned metadata probe deliberately bypasses Windows proxies. Never
+    // expose the destination to it when the user requested proxy routing.
+    if crate::browser_bridge::google_download_url(url)
+        || read_download_proxy(&(*APP).persistence_dir).map_or(true, |p| p.mode != 0) {
         return;
     }
     let key = (*APP).metadata_next_key;
@@ -10492,11 +10502,19 @@ unsafe fn start_real(idx: usize) {
         return;
     }
     (*APP).waiting_for_slot.remove(&d.id);
+    let proxy = match read_download_proxy(&(*APP).persistence_dir) {
+        Ok(proxy) => proxy,
+        Err(_) => {
+            MessageBoxW((*APP).main, wide("Não foi possível ler a configuração do proxy. Download não iniciado.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            return;
+        }
+    };
     let options = crate::transport::HttpRequestOptions {
         reference: d.reference.clone(),
         username: d.http_username.clone(),
         password: d.http_password.clone(),
         browser_headers: d.browser_headers.clone(),
+        proxy,
     };
     if let Err(error) = options.validate(&d.url) {
         let task = &mut (&mut (*APP).downloads)[idx];
