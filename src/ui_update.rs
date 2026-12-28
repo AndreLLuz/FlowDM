@@ -86,18 +86,61 @@ unsafe fn check_for_update(manual: bool) {
 
 unsafe fn show_update(release: UpdateRelease) {
     let title = ui_format("update_title", &[env!("CARGO_PKG_VERSION").into(), release.version.clone()]);
-    let h = window(&title, 560, 235, (*APP).main, false);
+    let h = window(&title, 560, 315, (*APP).main, false);
     (*APP).update_window = h;
     (*APP).update_release = Some(release);
-    label(h, ui_text("update_available"), 19201, [20, 21, 520, 48]);
-    ctrl(h, "STATIC", ui_text("update_news"), 19202, 0x180, [20, 78, 250, 26]);
-    ctrl(h, "STATIC", "", 19206, 0x180, [20, 108, 520, 24]);
-    let progress = ctrl(h, "msctls_progress32", "", 19205, 0x0009, [20, 137, 520, 20]);
+    let logo = ctrl(h, "STATIC", "", 19210, 0x3, [24, 22, 56, 56]);
+    SendMessageW(logo, 0x0170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
+    label(h, &title, 19211, [94, 22, 430, 34]);
+    ctrl(h, "STATIC", &format!("v{}  →  {}", env!("CARGO_PKG_VERSION"), (*APP).update_release.as_ref().unwrap().version), 19213, 0x180, [95, 58, 430, 24]);
+    ctrl(h, "STATIC", "", 19214, 0x10, [24, 92, 512, 2]);
+    label(h, ui_text("update_available"), 19201, [24, 112, 512, 42]);
+    ctrl(h, "STATIC", ui_text("update_news"), 19202, 0x180, [24, 260, 190, 26]);
+    ctrl(h, "STATIC", "", 19206, 0x180, [24, 220, 512, 24]);
+    label(h, "", 19215, [24, 160, 360, 28]);
+    ctrl(h, "STATIC", "", 19216, 0x82, [400, 160, 136, 28]);
+    let progress = ctrl(h, "msctls_progress32", "", 19205, 0x0009, [24, 195, 512, 16]);
     SendMessageW(progress, 0x0406, 0, 1000);
-    button(h, ui_text("update_now"), 19203, [145, 180, 185, 34]);
-    button(h, ui_text("update_dismiss"), 19204, [345, 180, 185, 34]);
+    ShowWindow(item(h, 19215), 0);
+    ShowWindow(item(h, 19216), 0);
+    ShowWindow(progress, 0);
+    button(h, ui_text("update_now"), 19203, [220, 255, 160, 36]);
+    button(h, ui_text("update_dismiss"), 19204, [388, 255, 148, 36]);
     theme();
     ShowWindow(h, 5);
+}
+
+unsafe fn update_show_downloading(received: u64, total: u64) {
+    let h = (*APP).update_window;
+    if h.is_null() { return; }
+    show(h, 19215, true);
+    show(h, 19216, true);
+    show(h, 19205, true);
+    let (position, text) = update_download_progress(received, total);
+    let (percent, metrics) = text.split_once(" · ").unwrap_or((&text, ""));
+    set_text(item(h, 19215), ui_text("receiving"));
+    set_text(item(h, 19216), percent);
+    set_text(item(h, 19206), metrics);
+    if total == 0 {
+        SendMessageW(item(h, 19205), 0x040a, 1, 30);
+    } else {
+        SendMessageW(item(h, 19205), 0x040a, 0, 0);
+        SendMessageW(item(h, 19205), 0x0402, position, 0);
+    }
+}
+
+unsafe fn update_show_ready(version: &str) {
+    let h = (*APP).update_window;
+    if h.is_null() { return; }
+    set_text(item(h, 19215), "✓");
+    set_text(item(h, 19201), ui_text("update_available"));
+    set_text(item(h, 19206), &ui_format("update_title", &[env!("CARGO_PKG_VERSION").into(), version.to_owned()]));
+    show(h, 19205, false);
+    show(h, 19216, false);
+    show(h, 19206, false);
+    let restart = update_restart_action_label(ui_text("update_restart"), ui_text("update_now"));
+    set_text(item(h, 19203), &restart);
+    enable(h, 19203, true);
 }
 
 unsafe fn poll_update() {
@@ -120,29 +163,28 @@ unsafe fn poll_update() {
             (*APP).update_busy = false;
         }
         UpdateEvent::DownloadProgress { received, total } => {
-            if !(*APP).update_window.is_null() {
-                let (position, text) = update_download_progress(received, total);
-                let progress = item((*APP).update_window, 19205);
-                if total == 0 {
-                    SendMessageW(progress, 0x040a, 1, 30);
-                } else {
-                    SendMessageW(progress, 0x040a, 0, 0);
-                    SendMessageW(progress, 0x0402, position, 0);
-                }
-                set_text(item((*APP).update_window, 19206), &text);
-            }
+            update_show_downloading(received, total);
         }
         UpdateEvent::Downloaded(Some(path)) => {
             (*APP).update_events = None;
             (*APP).update_busy = false;
             (*APP).update_installer = Some(path);
-            request_shutdown();
+            if (*APP).update_window.is_null() {
+                request_shutdown();
+            } else {
+                let version = (*APP).update_release.as_ref().map(|release| release.version.clone()).unwrap_or_default();
+                update_show_ready(&version);
+            }
         }
         UpdateEvent::Downloaded(None) => {
             (*APP).update_events = None;
             (*APP).update_busy = false;
             if !(*APP).update_window.is_null() {
-                set_text(item((*APP).update_window, 19206), ui_text("update_failed"));
+                set_text(item((*APP).update_window, 19201), ui_text("update_failed"));
+                set_text(item((*APP).update_window, 19206), "");
+                show((*APP).update_window, 19215, false);
+                show((*APP).update_window, 19216, false);
+                show((*APP).update_window, 19205, false);
                 SendMessageW(item((*APP).update_window, 19205), 0x040a, 0, 0);
                 SendMessageW(item((*APP).update_window, 19205), 0x0402, 0, 0);
                 enable((*APP).update_window, 19203, true);
@@ -156,6 +198,10 @@ unsafe fn poll_update() {
 
 unsafe fn begin_update() {
     let Some(release) = (*APP).update_release.clone() else { return; };
+    if (*APP).update_installer.is_some() {
+        request_shutdown();
+        return;
+    }
     let Ok(exe) = std::env::current_exe() else { return; };
     // A portable or development copy must not be replaced by an installer.
     if exe.with_file_name("portable.flag").exists() || !exe.with_file_name("unins000.exe").is_file() {
@@ -166,9 +212,7 @@ unsafe fn begin_update() {
     if (*APP).update_busy { return; }
     let h = (*APP).update_window;
     (*APP).update_busy = true;
-    set_text(item(h, 19206), &update_download_progress(0, 0).1);
-    SendMessageW(item(h, 19205), 0x040a, 1, 30);
-    SendMessageW(item(h, 19205), 0x0402, 0, 0);
+    update_show_downloading(0, 0);
     enable(h, 19203, false);
     let (tx, rx) = std::sync::mpsc::channel();
     (*APP).update_events = Some(rx);
@@ -278,6 +322,11 @@ fn update_download_progress(received: u64, total: u64) -> (usize, String) {
     (per_mille, format!("{percent}% · {} / {}", size(received.min(total)), size(total)))
 }
 
+fn update_restart_action_label(restart: &str, fallback: &str) -> String {
+    restart.split_once(". ").map(|(_, action)| action.trim_end_matches(['?', '؟', '！', '!']).trim())
+        .filter(|action| !action.is_empty()).unwrap_or(fallback).to_owned()
+}
+
 unsafe fn launch_update_installer() {
     let Some(path) = (*APP).update_installer.take() else { return; };
     let Ok(exe) = std::env::current_exe() else { return; };
@@ -321,6 +370,12 @@ mod update_tests {
             (500, "50% · 5,000 MB / 10,000 MB".to_string()));
         assert_eq!(update_download_progress(20, 10).0, 1000);
         assert_eq!(update_download_progress(0, 0), (0, "—% · 0,000 MB / —".to_string()));
+    }
+    #[test]
+    fn ready_update_button_uses_the_localized_restart_action() {
+        assert_eq!(update_restart_action_label("Installation complete. Restart FlowDM now?", "Update now"), "Restart FlowDM now");
+        assert_eq!(update_restart_action_label("Instalação concluída. Reiniciar FlowDM agora?", "Atualizar agora"), "Reiniciar FlowDM agora");
+        assert_eq!(update_restart_action_label("Reinicie agora", "Atualizar agora"), "Atualizar agora");
     }
     #[test]
     fn numeric_versions_compare_correctly() {

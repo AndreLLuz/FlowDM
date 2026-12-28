@@ -6,7 +6,7 @@ const stateRace="Download must be in progress";
 function fixture(options={}){
  const prefs={enabled:true,autoCapture:true,observeDownloads:true,observeMedia:true,excludedHosts:""};
  const session={},calls=[],unchecked=[],nativeMessages=[];
- let runtimeError=null,errorRead=false,determiningListener=null,requestListener=null;
+ let runtimeError=null,errorRead=false,determiningListener=null,requestListener=null,runtimeMessageListener=null;
  const current={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress",paused:false};
  const errors={pause:options.pauseError,cancel:options.cancelError,resume:options.resumeError};
  if(options.pauseError===stateRace)current.state="complete";
@@ -14,9 +14,11 @@ function fixture(options={}){
   runtime:{
    id:"race-test",
    get lastError(){if(runtimeError)errorRead=true;return runtimeError},
-   onInstalled:{addListener:()=>{}},onStartup:{addListener:()=>{}},onMessage:{addListener:()=>{}},
+   onInstalled:{addListener:()=>{}},onStartup:{addListener:()=>{}},onMessage:{addListener:listener=>{runtimeMessageListener=listener}},
    sendNativeMessage(_host,message,callback){calls.push(["sendNativeMessage",message.type]);nativeMessages.push(message);
-    if(message.type==="getCaptureRules")return callback({ok:true,rules:{auto_capture:options.rules?.auto_capture!==false,capture_files:true,capture_media:true,minimum_size_mb:0,excluded_hosts:[],excluded_url_patterns:[],excluded_extensions:[],file_extensions:["pdf"],media_extensions:["mp4"]}});
+    if(message.type==="getSpecialKeys")return callback({ok:true,enabled:options.specialEnabled!==false,keys:options.specialKeys||["Del"],force_enabled:options.forceEnabled===true,force_keys:options.forceKeys||["Ins"],force_right_click:options.forceRightClick===true,force_downloads_only:options.forceDownloadsOnly!==false});
+    if(message.type==="getCaptureRules")return callback({ok:true,rules:{auto_capture:options.rules?.auto_capture!==false,capture_files:true,capture_media:true,minimum_size_mb:0,excluded_hosts:[],excluded_url_patterns:[],excluded_extensions:[],file_extensions:options.rules?.file_extensions||["pdf"],media_extensions:["mp4"]}});
+    if(message.type==="download"&&message.automatic&&options.rules?.auto_capture===false)return callback({ok:false,excluded:true});
     if(message.type==="saveCaptureRules")return callback({ok:true});
     callback(options.reply||{ok:true})
    }
@@ -56,7 +58,7 @@ function fixture(options={}){
  const context=vm.createContext({chrome,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
  context.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(extension,name),"utf8"),context);
  vm.runInContext(fs.readFileSync(path.join(extension,"background.js"),"utf8"),context);
- return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener},get requestListener(){return requestListener}};
+ return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener},get requestListener(){return requestListener},get runtimeMessageListener(){return runtimeMessageListener}};
 }
 const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress"};
 (async()=>{
@@ -74,6 +76,101 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert.equal(googleMessage.request_headers.cookie,"SID=synthetic");
  assert.equal(googleMessage.request_headers["user-agent"],"Browser/123");
  assert.equal(googleMessage.request_headers.authorization,undefined);
+ const specialUrl="https://site.test/file.pdf";
+ async function reportSpecial(f,keys,url=specialUrl,button=0){
+  return new Promise(resolve=>{
+   const pending=f.runtimeMessageListener({type:"specialKeyClick",url,keys,button},{id:"race-test",tab:{id:9}},resolve);
+   assert.equal(pending,true,"special-key validation is asynchronous through the native host");
+  });
+ }
+ for(const key of ["Alt","Shift","Ctrl","Del"]){
+  f=fixture({specialKeys:[key]});
+  assert.equal((await reportSpecial(f,[key])).ok,true,`${key} can be selected independently`);
+  assert.equal(await f.context.automaticDownload({...item,id:72,url:specialUrl}),false,`${key} keeps the download in the browser`);
+  assert.equal(f.calls.some(call=>call[0]==="pause"),false,"prevent key must not pause the browser download");
+ }
+ f=fixture({specialKeys:["Del"]});
+ assert.equal((await reportSpecial(f,["Alt"])).ok,false,"an unselected key is ignored");
+ assert.equal(await f.context.automaticDownload({...item,id:73,url:specialUrl}),true,"unselected key leaves normal capture behavior intact");
+ f=fixture({specialEnabled:false,specialKeys:["Del"]});
+ assert.equal((await reportSpecial(f,["Del"])).ok,false,"disabled special-key option does not block");
+ for(const key of ["Alt","Shift","Ctrl","Ins"]){
+  f=fixture({forceEnabled:true,forceKeys:[key],forceDownloadsOnly:true,rules:{auto_capture:false,file_extensions:[]}});
+  const result=await reportSpecial(f,[key]);
+  assert.equal(result.mode,"force",`${key} can independently force capture`);
+  assert.equal(result.handled,true,"direct PDF opens FlowDM without waiting for a browser download event");
+  assert(f.nativeMessages.some(message=>message.type==="download"&&message.url===specialUrl&&!message.automatic),"forced PDF reaches the native host as explicit confirmation even when removed from the list");
+ }
+ f=fixture({forceEnabled:true,forceKeys:["Ins"],forceDownloadsOnly:true});
+ const neutralUrl="https://site.test/download";
+ assert.equal((await reportSpecial(f,["Ins"],neutralUrl)).mode,"force");
+ assert.equal(await f.context.automaticDownload({...item,id:75,url:neutralUrl,filename:"page.html",mime:"text/html"}),false,"download-only filter excludes web pages");
+ f=fixture({forceEnabled:true,forceKeys:["Ins"],forceDownloadsOnly:false});
+ assert.equal((await reportSpecial(f,["Ins"],"https://site.test/mystery.zzz")).handled,true,"disabling the filter forces an otherwise unclassified direct link");
+ f=fixture({forceEnabled:true,forceKeys:["Ins"],rules:{auto_capture:false,file_extensions:[]}});
+ assert.equal((await reportSpecial(f,["Ins"],neutralUrl)).mode,"force");
+ f.current.finalUrl=neutralUrl;
+ assert.equal(await f.context.automaticDownload({...item,id:76,url:neutralUrl,filename:"file.pdf",mime:"application/pdf"}),true,"actual download event also bypasses the native automatic filter");
+ assert(f.nativeMessages.some(message=>message.type==="download"&&!message.automatic));
+ f=fixture({forceEnabled:true,forceKeys:["Ins"],forceRightClick:true});
+ assert.equal((await reportSpecial(f,["Ins"],specialUrl,0)).ok,false,"right-click mode ignores left clicks");
+ assert.equal((await reportSpecial(f,["Ins"],specialUrl,2)).ok,true,"right-click mode sends the link directly");
+ assert(f.nativeMessages.some(message=>message.type==="download"),"right-click force reaches the native host");
+ f=fixture({specialKeys:["Del"],forceEnabled:true,forceKeys:["Del"]});
+ assert.equal((await reportSpecial(f,["Del"])).mode,"prevent","prevent wins if a key is selected in both groups");
+ const listeners={};let sent=[];
+ let replayed=0;
+ class FakeElement{closest(){return {href:specialUrl,isConnected:true,click:()=>{replayed++}}}}
+ const keyboardContext=vm.createContext({document:{addEventListener:(name,listener)=>{listeners[name]=listener}},window:{addEventListener:()=>{}},Element:FakeElement,location:{href:"https://site.test/"},URL,chrome:{runtime:{sendMessage:message=>{sent.push(message);return Promise.resolve({ok:true,mode:"prevent",force_enabled:true,force_right_click:true,force_keys:["Ins"]})}}},setTimeout});
+ vm.runInContext(fs.readFileSync(path.join(extension,"keyboard-override.js"),"utf8"),keyboardContext);
+ listeners.keydown({key:"Alt",keyCode:18});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ let clickPrevented=false;
+ listeners.click({isTrusted:true,target:new FakeElement(),button:0,preventDefault:()=>{clickPrevented=true}});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(clickPrevented,true,"special-key anchor click is held before its native download can race the service worker");
+ assert.equal(replayed,1,"the browser click is replayed after the special-key intent is registered");
+ listeners.keyup({key:"Alt",keyCode:18});
+ assert.equal(JSON.stringify(sent.slice(0,2)),JSON.stringify([{type:"specialKeyPressed",key:"Alt"},{type:"specialKeyClick",url:specialUrl,keys:["Alt"],button:0}]),"content script refreshes settings and reports the held alternative key");
+ listeners.keydown({key:"Insert",keyCode:45});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ let rightPrevented=false;
+ listeners.contextmenu({isTrusted:true,target:new FakeElement(),preventDefault:()=>{rightPrevented=true}});
+ assert.equal(rightPrevented,true,"selected Insert force shortcut intercepts right-click when configured");
+ assert.equal(JSON.stringify(sent.slice(2)),JSON.stringify([{type:"specialKeyPressed",key:"Ins"},{type:"specialKeyClick",url:specialUrl,keys:["Ins"],button:2}]));
+ // Keep the real browser's default action behind the asynchronous intent
+ // response, reproducing the ordering that previously let downloads win.
+ const raceListeners={};let releaseIntent;let raceReplayCount=0,racePrevented=false;
+ class RaceElement{closest(){return {href:specialUrl,isConnected:true,click:()=>{raceReplayCount++}}}}
+ const raceContext=vm.createContext({document:{addEventListener:(name,listener)=>{raceListeners[name]=listener}},window:{addEventListener:()=>{}},Element:RaceElement,location:{href:"https://site.test/"},URL,chrome:{runtime:{sendMessage:message=>message.type==="specialKeyClick"?new Promise(resolve=>{releaseIntent=resolve}):Promise.resolve({enabled:true,keys:["Del"],force_enabled:true,force_keys:["Ins"]})}},setTimeout});
+ vm.runInContext(fs.readFileSync(path.join(extension,"keyboard-override.js"),"utf8"),raceContext);
+ raceListeners.keydown({key:"Delete",keyCode:46});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ raceListeners.click({isTrusted:true,target:new RaceElement(),button:0,preventDefault:()=>{racePrevented=true}});
+ assert.equal(racePrevented,true,"the original navigation is stopped synchronously while the background records intent");
+ assert.equal(raceReplayCount,0,"the browser download cannot start before the background has its intent");
+ releaseIntent({ok:true,mode:"prevent"});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(raceReplayCount,1,"Delete releases the original browser action only after the prevent intent is ready");
+ // Exercise the content script and background together, with the native host
+ // rejecting automatic requests and PDF absent from its configured types.
+ for(const rightClick of [false,true]){
+  f=fixture({forceEnabled:true,forceKeys:["Alt","Shift","Ctrl","Ins"],forceRightClick:rightClick,rules:{auto_capture:false,file_extensions:[]}});
+  const actualListeners={};let browserOpened=0,prevented=false;
+  class ActualElement{closest(){return {href:specialUrl,isConnected:true,click:()=>{browserOpened++}}}}
+  const actualContext=vm.createContext({document:{addEventListener:(name,listener)=>{actualListeners[name]=listener}},window:{addEventListener:()=>{}},Element:ActualElement,location:{href:"https://site.test/"},URL,chrome:{runtime:{sendMessage:message=>new Promise(resolve=>f.runtimeMessageListener(message,{id:"race-test",tab:{id:9}},resolve))}},setTimeout});
+  vm.runInContext(fs.readFileSync(path.join(extension,"keyboard-override.js"),"utf8"),actualContext);
+  actualListeners.keydown({key:"Insert",keyCode:45});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  actualListeners[rightClick?"contextmenu":"click"]({isTrusted:true,target:new ActualElement(),button:rightClick?2:0,preventDefault:()=>{prevented=true}});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(prevented,true);
+  assert.equal(browserOpened,0,"successful forced handoff does not replay the browser click");
+  const downloads=f.nativeMessages.filter(message=>message.type==="download");
+  assert.equal(downloads.length,1,"one forced confirmation reaches the native host");
+  assert.equal(downloads[0].url,specialUrl);
+  assert.equal(downloads[0].automatic,undefined,"host must not apply automatic capture policy");
+ }
  f=fixture();
  let suggestions=0;
  await new Promise(resolve=>{
@@ -87,7 +184,7 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert.equal(suggestions,1);
  assert.deepEqual(f.unchecked,[],"internal determineFilename must run before browser cancellation");
  assert.deepEqual(f.calls.filter(x=>["pause","sendNativeMessage","determineFilename","cancel","resume"].includes(x[0])).map(x=>x[0]),
-  ["sendNativeMessage","pause","sendNativeMessage","determineFilename","cancel"]);
+  ["sendNativeMessage","sendNativeMessage","pause","sendNativeMessage","determineFilename","cancel"]);
  assert.equal(f.current.state,"interrupted");
  assert.equal(f.session.lastResult.ok,true);
 

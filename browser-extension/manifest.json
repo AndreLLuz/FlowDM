@@ -35,6 +35,14 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["keyboard-override.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
   "minimum_chrome_version": "102",
   "options_ui": {
     "page": "popup.html",

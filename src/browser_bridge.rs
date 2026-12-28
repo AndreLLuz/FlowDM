@@ -410,6 +410,12 @@ pub fn process_message(
         Some("hello") if obj.len() == 2 => {
             json!({"ok":true,"version":1,"app":"FlowDM","release":env!("CARGO_PKG_VERSION")})
         }
+        Some("getSpecialKeys") if obj.len() == 2 => {
+            let settings = crate::browser_rules::read_special_key_settings();
+            json!({"ok":true,"enabled":settings.enabled,"keys":settings.selected_keys(),
+                "force_enabled":settings.force_enabled,"force_keys":settings.selected_force_keys(),
+                "force_right_click":settings.force_right_click,"force_downloads_only":settings.force_downloads_only})
+        }
         Some("getCaptureRules") if obj.len() == 2 => {
             match crate::browser_rules::read_for_host() {
                 Ok((rules, exists)) => json!({"ok":true,"exists":exists,"rules":{
@@ -714,8 +720,17 @@ mod tests {
     fn capture_rules_protocol_rejects_unauthorized_and_invalid_content() {
         let approved = vec![ORIGIN.into()];
         let exe = Path::new("absent.exe");
+        let keys = process_message(&json!({"version":1,"type":"getSpecialKeys"}), ORIGIN, &approved, exe);
+        assert_eq!(keys["ok"], true);
+        assert!(keys["enabled"].is_boolean());
+        assert!(keys["force_enabled"].is_boolean());
+        assert!(keys["force_right_click"].is_boolean());
+        assert!(keys["force_downloads_only"].is_boolean());
+        assert!(keys["keys"].as_array().is_some_and(|items| items.iter().all(|key| ["Alt","Shift","Ctrl","Del"].contains(&key.as_str().unwrap_or_default()))));
+        assert!(keys["force_keys"].as_array().is_some_and(|items| items.iter().all(|key| ["Alt","Shift","Ctrl","Ins"].contains(&key.as_str().unwrap_or_default()))));
         let read = json!({"version":1,"type":"getCaptureRules"});
-        assert_eq!(process_message(&read, ORIGIN, &approved, exe)["ok"], true);
+        let rules_response = process_message(&read, ORIGIN, &approved, exe);
+        assert_eq!(rules_response["ok"], true, "{rules_response:?}");
         assert_eq!(process_message(&read, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", &approved, exe)["ok"], false);
         let expected = json!({"minimum_size_mb":0,"auto_capture":true,"capture_files":true,"capture_media":true,
             "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"]});

@@ -3,6 +3,26 @@ importScripts("capture.js");
 const HOST="br.com.fluxodm.bridge",MENU="fluxodm-send-link";
 const defaults=FluxCapture.defaults;
 const LIMIT=35;
+const SPECIAL_CLICK_TTL=10000,SPECIAL_INTENT_LIMIT=128;
+const specialClickIntents=new Map();
+let specialKeySettingsCache=null,specialKeySettingsPromise=null,specialKeySettingsLoadedAt=0;
+function loadSpecialKeySettings(force=false){
+ if(specialKeySettingsPromise)return specialKeySettingsPromise;
+ if(!force&&specialKeySettingsCache&&Date.now()-specialKeySettingsLoadedAt<15000)return Promise.resolve(specialKeySettingsCache);
+ specialKeySettingsPromise=sendToHost({version:1,type:"getSpecialKeys"}).then(settings=>{
+  if(settings?.ok===true&&typeof settings.enabled==="boolean"&&Array.isArray(settings.keys)){
+   const allowed=["Alt","Shift","Ctrl","Del"],allowedForce=["Alt","Shift","Ctrl","Ins"];
+   const keys=settings.keys.filter(key=>allowed.includes(key));
+   const forceKeys=Array.isArray(settings.force_keys)?settings.force_keys.filter(key=>allowedForce.includes(key)):[];
+   specialKeySettingsCache={enabled:settings.enabled,keys,force_enabled:settings.force_enabled===true,force_keys:forceKeys,
+    force_right_click:settings.force_right_click===true,force_downloads_only:settings.force_downloads_only!==false};
+   specialKeySettingsLoadedAt=Date.now();
+   return specialKeySettingsCache;
+  }
+  specialKeySettingsCache={enabled:false,keys:[]};specialKeySettingsLoadedAt=Date.now();return specialKeySettingsCache;
+ }).catch(()=>({enabled:false,keys:[]})).finally(()=>{specialKeySettingsPromise=null});
+ return specialKeySettingsPromise;
+}
 async function state(){return chrome.storage.local.get(defaults)}
 const HOST_REPLY_TIMEOUT=15000;
 function diagnostic(value){return String(value||"").replace(/https?:\/\/[^\s<>"\x27]+/gi,"[URL omitida]")}
@@ -86,17 +106,17 @@ async function takeGoogleRequestHeaders(url){
   return entry.headers&&typeof entry.headers==="object"?entry.headers:undefined;
  }catch(_){return undefined}
 }
-async function sendUrl(url,filename,automatic=false){
+async function sendUrl(url,filename,automatic=false,forced=false){
  const cfg=await state();
  if(!cfg.enabled)return {ok:false,error:"Integração desativada"};
  if(!FluxCapture.safeUrl(url))return {ok:false,error:"URL inválida"};
  const name=FluxCapture.usableDownloadName(filename),request_headers=await takeGoogleRequestHeaders(url);
  const target=new URL(url);
- if(automatic&&target.protocol==="https:"&&googleRequestHeaderHosts.has(target.hostname)){
+ if((automatic||forced)&&target.protocol==="https:"&&googleRequestHeaderHosts.has(target.hostname)){
   // Do not cancel the browser's working download if its request was not observed.
   if(!request_headers)return {ok:false,error:"Google Drive: requisição original indisponível; o download continua no navegador"};
  }
- return sendToHost({version:1,type:"download",url,...(name?{filename:name}:{}),...(automatic?{automatic:true}:{}),...(request_headers?{request_headers}:{})});
+ return sendToHost({version:1,type:"download",url,...(name?{filename:name}:{}),...(automatic&&!forced?{automatic:true}:{}),...(request_headers?{request_headers}:{})});
 }
 let recordQueue=Promise.resolve();
 async function recordCandidate(candidate){
@@ -169,15 +189,29 @@ function automaticKind(item,rules){
  const clean=new URL(item.url);clean.search="";clean.hash="";
  return FluxCapture.downloadKind({...item,url:clean.href},rules);
 }
+function forceAllowed(item,downloadsOnly){
+ if(!item||!FluxCapture.safeUrl(item.url)||item.byExtensionId||item.byExtensionName)return false;
+ const mime=String(item.mime||"").split(";")[0].trim().toLowerCase();
+ const extensions=[new URL(item.url).pathname,item.filename||""].map(name=>name.toLowerCase());
+ if(extensions.some(name=>/\.(m3u8?|mpd|ism|isml)$/.test(name))||/mpegurl|dash\+xml|smoothstreaming/.test(mime))return false;
+ if(!downloadsOnly)return true;
+ return !/^(text\/(html|css|javascript)|application\/(javascript|x-javascript|xhtml\+xml)|image\/)/.test(mime)&&
+  !extensions.some(name=>/\.(html?|css|js|mjs|png|jpe?g|gif|webp|svg|ico|jxl|tiff?|bmp|avif)$/.test(name));
+}
 async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
  const cfg=await state();let rules;
  if(!cfg.enabled)return false;
  try{rules=await loadCaptureRules()}catch(_){return false}
- const kind=automaticKind(item,rules);
- if(!kind)return false
- if(!rules.auto_capture||FluxCapture.excludedByRules(item.url,rules))return false;
- if((kind==="media"&&!rules.capture_media)||(kind==="file"&&!rules.capture_files))return false;
- if(!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))return false;
+ const special=takeSpecialMode(item);
+ if(special?.mode==="prevent")return false;
+ const force=special?.mode==="force";
+ const matchedKind=automaticKind(item,rules);
+ if(force?!forceAllowed(item,special.forceDownloadsOnly):!matchedKind)return false;
+ const kind=matchedKind||"file";
+ if(!force&&!rules.auto_capture)return false;
+ if(!force&&FluxCapture.excludedByRules(item.url,rules))return false;
+ if(!force&&((kind==="media"&&!rules.capture_media)||(kind==="file"&&!rules.capture_files)))return false;
+ if(!force&&!FluxCapture.minimumSizeAllows(item.totalBytes,rules.minimum_size_mb))return false;
  if(!Number.isInteger(item.id)||inFlight.has(item.id)||automaticIds.has(item.id)||attemptedIds.has(item.id))return false;
  inFlight.add(item.id);
  let paused=false,handedOff=false,hostAttempted=false;
@@ -193,10 +227,10 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
   }
   const latest=current[0];
   const finalUrl=latest.finalUrl||item.finalUrl||item.url;
-  if(!FluxCapture.safeUrl(finalUrl)||FluxCapture.excludedByRules(finalUrl,rules))return false;
+  if(!FluxCapture.safeUrl(finalUrl)||(!force&&FluxCapture.excludedByRules(finalUrl,rules)))return false;
   if(new URL(item.url).protocol==="https:"&&new URL(finalUrl).protocol==="http:")return false;
   const filename=FluxCapture.usableDownloadName(latest.filename)||FluxCapture.usableDownloadName(item.filename);
-  hostAttempted=true; attemptedIds.add(item.id); pruneIds(attemptedIds); const response=await sendUrl(finalUrl,filename,true);
+  hostAttempted=true; attemptedIds.add(item.id); pruneIds(attemptedIds); const response=await sendUrl(finalUrl,filename,true,force);
   if(response.excluded)return false;
   if(!response.ok)throw Error(response.error||"FlowDM não aceitou o download");
   // Chromium's suggest() sends determineFilename internally without a callback.
@@ -218,6 +252,22 @@ async function automaticDownload(item,allowEarlyRetry=false,finishFilename){
   if(paused&&!handedOff){try{await downloadAction("resume",item.id)}catch(error){await reportResumeFailure(error)}}
   inFlight.delete(item.id);
  }
+}
+function pruneSpecialIntents(){
+ const now=Date.now();
+ for(const [url,intent] of specialClickIntents)if(!intent||now-intent.seen>SPECIAL_CLICK_TTL)specialClickIntents.delete(url);
+ while(specialClickIntents.size>SPECIAL_INTENT_LIMIT)specialClickIntents.delete(specialClickIntents.keys().next().value);
+}
+function takeSpecialMode(item){
+ pruneSpecialIntents();
+ for(const url of [item?.url,item?.finalUrl]){
+  if(typeof url!=="string")continue;
+  const intent=specialClickIntents.get(url);
+  if(!intent||Date.now()-intent.seen>SPECIAL_CLICK_TTL)continue;
+  specialClickIntents.delete(url);
+  return intent;
+ }
+ return "";
 }
 async function observeItem(item){
  let rules;try{rules=await loadCaptureRules()}catch(_){return}
@@ -276,6 +326,7 @@ if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilenam
  });
 }
 async function refreshAction(){
+ loadSpecialKeySettings().catch(()=>{});
  const cfg=await state();
  await chrome.action.setBadgeText({text:cfg.enabled?"":"OFF"});
  await chrome.action.setBadgeBackgroundColor({color:"#707070"});
@@ -291,6 +342,38 @@ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes
 refreshAction().catch(()=>{});
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||!message||typeof message!=="object"||Array.isArray(message))return false;
+ if(message.type==="specialKeyPressed"){
+  if(Object.keys(message).some(key=>!["type","key"].includes(key))||!["Alt","Shift","Ctrl","Del","Ins"].includes(message.key)||!sender.tab||!Number.isInteger(sender.tab.id))return false;
+  loadSpecialKeySettings(true).then(reply).catch(()=>reply({enabled:false,keys:[],force_enabled:false,force_keys:[]}));return true;
+ }
+ if(message.type==="specialKeyClick"){
+  const allowedKeys=["Alt","Shift","Ctrl","Del","Ins"];
+  if(Object.keys(message).some(key=>!["type","url","keys","button"].includes(key))||!FluxCapture.safeUrl(message.url)||!Array.isArray(message.keys)||message.keys.length<1||message.keys.length>5||message.keys.some(key=>!allowedKeys.includes(key))||![0,2].includes(message.button)||!sender.tab||!Number.isInteger(sender.tab.id))return false;
+  (async()=>{
+   const settings=await loadSpecialKeySettings();
+   const prevent=settings?.enabled===true&&message.keys.some(key=>settings.keys.includes(key));
+   const force=settings?.force_enabled===true&&message.keys.some(key=>settings.force_keys.includes(key));
+   if(prevent){
+    if(message.button===0){specialClickIntents.set(message.url,{mode:"prevent",seen:Date.now()});pruneSpecialIntents();}
+    return {ok:true,mode:"prevent"};
+   }
+   if(!force)return {ok:false};
+   if(message.button!==(settings.force_right_click?2:0))return {ok:false};
+   // Inline PDFs never generate a downloads event. An explicit forced click
+   // on a known file goes directly to the same manual confirmation as the menu.
+   const candidate={url:message.url};
+   if(forceAllowed(candidate,settings.force_downloads_only)&&
+      (message.button===2||!settings.force_downloads_only||automaticKind(candidate,{}))){
+    const response=await sendUrl(message.url,undefined,false,true);
+    if(response.ok)return {...response,mode:"force",handled:true};
+    if(message.button===2)return response;
+   }
+   if(message.button===2)return {ok:false};
+   specialClickIntents.set(message.url,{mode:"force",forceDownloadsOnly:settings.force_downloads_only,seen:Date.now()});pruneSpecialIntents();
+   return {ok:true,mode:"force"};
+  })().then(reply).catch(()=>reply({ok:false}));
+  return true;
+ }
  const fields={hello:[],download:["url"],capture:["url","mime"],listCaptures:[],clearCaptures:[],getCaptureRules:[],saveCaptureRules:["rules","expected"]};
  if(!Object.hasOwn(fields,message.type)||Object.keys(message).some(key=>key!=="type"&&!fields[message.type].includes(key)))return false;
  if(["download","capture"].includes(message.type)&&!FluxCapture.safeUrl(message.url))return false;

@@ -4486,6 +4486,27 @@ unsafe fn repaint_options(h: Hwnd) {
     // RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
     redraw_options_window(h, null(), null_mut(), 0x185);
 }
+unsafe fn save_special_keys_dialog(h: Hwnd) -> bool {
+    let settings = crate::browser_rules::SpecialKeySettings {
+        enabled: check(h, 1841),
+        alt: check(h, 1842),
+        shift: check(h, 1843),
+        ctrl: check(h, 1844),
+        delete: check(h, 1845),
+        force_enabled: check(h, 1847),
+        force_alt: check(h, 1848),
+        force_shift: check(h, 1849),
+        force_ctrl: check(h, 1850),
+        force_insert: check(h, 1851),
+        force_right_click: check(h, 1858),
+        force_downloads_only: check(h, 1853),
+    };
+    if let Err(error) = crate::browser_rules::write_special_key_settings(&settings) {
+        MessageBoxW(h, wide(&format!("Não foi possível salvar as teclas especiais: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        return false;
+    }
+    true
+}
 unsafe fn open_special_keys_dialog() {
     if !(*APP).keyboard_window.is_null() {
         present_window((*APP).keyboard_window);
@@ -4512,12 +4533,17 @@ unsafe fn open_special_keys_dialog() {
         1841,
         [12, 34, 490, 26],
     );
-    set_check(h, 1841, true);
+    let key_settings = crate::browser_rules::read_special_key_settings();
+    set_check(h, 1841, key_settings.enabled);
     checkbox(h, "Alt", 1842, [144, 72, 58, 26]);
     checkbox(h, "Shift", 1843, [206, 72, 64, 26]);
     checkbox(h, "Ctrl", 1844, [275, 72, 58, 26]);
     checkbox(h, "Del", 1845, [341, 72, 62, 26]);
-    set_check(h, 1845, true);
+    set_check(h, 1842, key_settings.alt);
+    set_check(h, 1843, key_settings.shift);
+    set_check(h, 1844, key_settings.ctrl);
+    set_check(h, 1845, key_settings.delete);
+    for id in 1842..=1845 { enable(h, id, key_settings.enabled); }
     label(
         h,
         "________________________________________________________________________________",
@@ -4531,14 +4557,16 @@ unsafe fn open_special_keys_dialog() {
         1847,
         [12, 123, 490, 26],
     );
+    set_check(h, 1847, key_settings.force_enabled);
     checkbox(h, "Alt", 1848, [144, 157, 58, 26]);
     checkbox(h, "Shift", 1849, [206, 157, 64, 26]);
     checkbox(h, "Ctrl", 1850, [275, 157, 58, 26]);
     checkbox(h, "Ins", 1851, [341, 157, 62, 26]);
-    set_check(h, 1851, true);
-    for id in 1848..=1851 {
-        enable(h, id, false);
-    }
+    set_check(h, 1848, key_settings.force_alt);
+    set_check(h, 1849, key_settings.force_shift);
+    set_check(h, 1850, key_settings.force_ctrl);
+    set_check(h, 1851, key_settings.force_insert);
+    for id in 1848..=1851 { enable(h, id, key_settings.force_enabled); }
 
     label(
         h,
@@ -4552,7 +4580,8 @@ unsafe fn open_special_keys_dialog() {
         1858,
         [72, 272, 430, 42],
     );
-    enable(h, 1858, false);
+    set_check(h, 1858, key_settings.force_right_click);
+    enable(h, 1858, key_settings.force_enabled);
     label(
         h,
         ui_text("Nota 2: Às vezes quando você clica num link, seu navegador solicita outros arquivos AO MESMO TEMPO como scripts Java, páginas web, imagens, etc. Quando você mantém pressionada uma tecla especial, o FlowDM intercepta estes arquivos, e o navegador não solicitará o arquivo necessário pois ele não executará um JavaScript, o qual foi interceptado erroneamente pelo FlowDM. Se você deseja interceptar e baixar somente os arquivos necessários com o FlowDM, por favor, ative a opção abaixo:"),
@@ -4565,14 +4594,9 @@ unsafe fn open_special_keys_dialog() {
         1853,
         [72, 432, 430, 44],
     );
-    set_check(h, 1853, true);
-    enable(h, 1853, false);
-    label(
-        h,
-        ui_text("Observação: os atalhos ainda não estão conectados à captura do navegador."),
-        1859,
-        [12, 482, 490, 20],
-    );
+    set_check(h, 1853, key_settings.force_downloads_only);
+    enable(h, 1853, key_settings.force_enabled);
+
     label(
         h,
         "________________________________________________________________________________",
@@ -8238,11 +8262,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         1847 if h == (*APP).keyboard_window => {
-            for key_id in 1848..=1851 {
-                enable(h, key_id, check(h, 1847));
-            }
+            for key_id in 1848..=1851 { enable(h, key_id, check(h, 1847)); }
+            enable(h, 1858, check(h, 1847));
+            enable(h, 1853, check(h, 1847));
         }
-        1856 | 1857 if h == (*APP).keyboard_window => close_window(h),
+        1856 if h == (*APP).keyboard_window => {
+            if save_special_keys_dialog(h) { close_window(h); }
+        }
+        1857 if h == (*APP).keyboard_window => close_window(h),
         535 if h == (*APP).options => {
             if !save_capture_type_controls(h) { return; }
             if !save_download_limits(h) { return; }
@@ -8831,6 +8858,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             if (h == (*APP).cancel_warning && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)))
                 || (h == (*APP).update_window && l as Hwnd == item(h, 19202)) {
                 SetTextColor(w as Handle, if (*APP).dark { 0x00ffb366 } else { 0x00cc6600 });
+                SetBkColor(w as Handle, bg);
+                return (*APP).bg as isize;
+            }
+            if h == (*APP).update_window && l as Hwnd == item(h, 19215) && get_text(l as Hwnd) == "✓" {
+                SetTextColor(w as Handle, 0x0038b86b);
                 SetBkColor(w as Handle, bg);
                 return (*APP).bg as isize;
             }
