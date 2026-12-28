@@ -6,7 +6,7 @@
 | 02 | Aba Salvar: pasta temporária e data do servidor | 🟢 Concluído |
 | 03 | Aba Downloads: opções restantes | 🟢 Concluído |
 | 04 | Aba Proxy/Socks: proxy HTTP/HTTPS funcionando | 🟢 Concluído |
-| 05 | Aba Sites e Usuários funcionando | 🔴 Pendente |
+| 05 | Aba Sites e Usuários funcionando | 🟢 Concluído |
 | 06 | Aba Dial Up/VPN funcionando | 🔴 Pendente |
 | 07 | Menu de contexto e painéis funcionando | 🔴 Pendente |
 | 08 | Botão Baixar este vídeo | 🔴 Pendente |

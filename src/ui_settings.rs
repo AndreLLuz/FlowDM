@@ -69,6 +69,49 @@ fn save_download_proxy(dir: &Path, proxy: &crate::transport::DownloadProxy) -> s
     if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1|0x8) } == 0 { return Err(std::io::Error::last_os_error()); }
     Ok(())
 }
+type SiteCredentials = Vec<(String, String, String)>;
+
+fn validate_site_credentials(values: &[(String, String, String)]) -> std::io::Result<()> {
+    let mut prefixes = std::collections::HashSet::new();
+    for (site, user, password) in values {
+        let valid = crate::transport::site_credential_prefix(site)
+            .is_some_and(|prefix| prefixes.insert(prefix.to_string()));
+        if !valid || user.is_empty() || user.len() > 1024 || user.contains(':')
+            || user.chars().any(char::is_control) || password.is_empty()
+            || password.len() > 4096 || password.chars().any(char::is_control) {
+            return Err(std::io::Error::other("Prefixo repetido ou credencial inválida."));
+        }
+    }
+    Ok(())
+}
+
+fn read_site_credentials(dir: &Path) -> std::io::Result<SiteCredentials> {
+    let data = match std::fs::read(dir.join("site-credentials.dat")) {
+        Ok(data) => data,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let decoded = protect_proxy_data(&data, false)?;
+    let values: SiteCredentials = serde_json::from_slice(&decoded)
+        .map_err(|_| std::io::Error::other("Cadastro de credenciais inválido."))?;
+    validate_site_credentials(&values)?;
+    Ok(values)
+}
+
+fn save_site_credentials(dir: &Path, values: &[(String, String, String)]) -> std::io::Result<()> {
+    read_site_credentials(dir)?;
+    validate_site_credentials(values)?;
+    let data = serde_json::to_vec(values).map_err(|_| std::io::Error::other("Cadastro de credenciais inválido."))?;
+    let encrypted = protect_proxy_data(&data, true)?;
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join("site-credentials.dat.new");
+    std::fs::write(&tmp, encrypted)?;
+    #[link(name="kernel32")] extern "system" { fn MoveFileExW(from:*const u16,to:*const u16,flags:u32)->i32; }
+    let from = wide(&tmp.to_string_lossy());
+    let to = wide(&dir.join("site-credentials.dat").to_string_lossy());
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1|0x8) } == 0 { return Err(std::io::Error::last_os_error()); }
+    Ok(())
+}
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
 fn temporary_folder_path(dir:&Path)->PathBuf{
  std::fs::read_to_string(dir.join("temporary-folder.txt")).ok().map(|value|PathBuf::from(value.trim()))
@@ -275,6 +318,17 @@ unsafe fn restore_user_settings(){
 }
 #[cfg(test)]
 mod settings_tests {
+ #[test]
+ fn site_credentials_are_protected_and_reopen() {
+    let dir = std::env::temp_dir().join(format!("flowdm-sites-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let values = vec![("https://example.test/private".into(), "fixture".into(), "fixture-secret".into())];
+    super::save_site_credentials(&dir, &values).unwrap();
+    assert!(super::read_site_credentials(&dir).unwrap() == values);
+    assert!(!std::fs::read(dir.join("site-credentials.dat")).unwrap().windows(14).any(|w| w == b"fixture-secret"));
+    super::save_site_credentials(&dir, &[]).unwrap();
+    assert!(super::read_site_credentials(&dir).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+ }
  #[test]
  fn proxy_settings_reopen_and_password_is_protected() {
     let dir = std::env::temp_dir().join(format!("flowdm-proxy-{}-{:?}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));

@@ -3473,6 +3473,7 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
                 password: old.http_password.clone(),
                 browser_headers: old.browser_headers.clone(),
                 proxy: Default::default(),
+                site_credentials: Vec::new(),
             };
             if editable_options {
                 options.reference = get_text(item(h, 1974)).trim().to_owned();
@@ -6130,7 +6131,7 @@ unsafe fn open_site_user(index: Option<usize>) {
     (*APP).site_user_edit = index;
     label(h, "Servidor/Caminho", 5650, [98, 10, 390, 22]);
     let protocol = ctrl(h, "COMBOBOX", "", 5651, TABSTOP | 0x200003, [14, 36, 78, 28]);
-    for name in ["https://", "http://", "ftp://", "mms://"] {
+    for name in ["https://", "http://"] {
         SendMessageW(protocol, 0x143, 0, wide(name).as_ptr() as isize);
     }
     SendMessageW(protocol, 0x14e, 0, 0);
@@ -6143,7 +6144,7 @@ unsafe fn open_site_user(index: Option<usize>) {
     button(h, "OK", 5658, [400, 112, 90, 26]);
     button(h, "Cancelar", 5659, [400, 147, 90, 26]);
     if let Some((site, user, password)) = index.and_then(|i| (&(*APP).site_users).get(i).cloned()) {
-        for (i, prefix) in ["https://", "http://", "ftp://", "mms://"].iter().enumerate() {
+        for (i, prefix) in ["https://", "http://"].iter().enumerate() {
             if let Some(path) = site.strip_prefix(prefix) {
                 SendMessageW(protocol, 0x14e, i, 0);
                 set_text(item(h, 5652), path);
@@ -6588,9 +6589,11 @@ unsafe fn open_options() {
     button(h, ui_text("Novo"), 5605, [40, 460, 95, 28]);
     button(h, ui_text("Editar"), 5606, [155, 460, 95, 28]);
     button(h, ui_text("Apagar"), 5607, [270, 460, 95, 28]);
+    let loaded = read_site_credentials(&(*APP).persistence_dir);
+    if let Ok(values) = &loaded { (*APP).site_users = values.clone(); }
     refresh_site_users(h);
-    label(h, "Usuários e senhas ainda não são salvos nem usados nos downloads; controles desativados.", 5608, [28, 500, 466, 34]);
-    for id in [5604, 5605, 5606, 5607] { enable(h, id, false); }
+    label(h, if loaded.is_ok() { "Credenciais protegidas pelo Windows. HTTPS ou HTTP local (IP de loopback)." } else { "Não foi possível ler o cadastro protegido. Arquivo preservado." }, 5608, [28, 500, 466, 34]);
+    if loaded.is_err() { enable(h, 5604, false); enable(h, 5605, false); }
 
     label(
         h,
@@ -7629,8 +7632,12 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         5607 if h == (*APP).options => {
             if let Some(index) = selected_site_user(h) {
-                (*APP).site_users.remove(index);
-                refresh_site_users(h);
+                let mut values = (*APP).site_users.clone();
+                values.remove(index);
+                if save_site_credentials(&(*APP).persistence_dir, &values).is_ok() {
+                    (*APP).site_users = values;
+                    refresh_site_users(h);
+                } else { MessageBoxW(h, wide("Não foi possível apagar as credenciais.").as_ptr(), wide("Usuário").as_ptr(), 0x30); }
             }
         }
         5658 if h == (*APP).site_user_window => {
@@ -7651,14 +7658,23 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             } else {
                 format!("{protocol}{}", path.trim())
             };
-            let value = (site, user, password);
+            let site = match crate::transport::site_credential_prefix(&site) {
+                Some(prefix) => prefix.to_string(),
+                None => { MessageBoxW(h, wide("Informe HTTPS ou HTTP local (IP de loopback), sem usuário, senha, consulta ou fragmento.").as_ptr(), wide("Usuário").as_ptr(), 0x30); return; }
+            };
+            let value = (site, user.trim().to_owned(), password);
+            let mut values = (*APP).site_users.clone();
             if let Some(index) = (*APP).site_user_edit {
-                if let Some(entry) = (&mut (*APP).site_users).get_mut(index) {
+                if let Some(entry) = values.get_mut(index) {
                     *entry = value;
                 }
             } else {
-                (*APP).site_users.push(value);
+                values.push(value);
             }
+            if let Err(error) = save_site_credentials(&(*APP).persistence_dir, &values) {
+                MessageBoxW(h, wide(&format!("Não foi possível salvar as credenciais do site: {error}")).as_ptr(), wide("Usuário").as_ptr(), 0x30); return;
+            }
+            (*APP).site_users = values;
             refresh_site_users((*APP).options);
             close_window(h);
         }
@@ -10509,12 +10525,17 @@ unsafe fn start_real(idx: usize) {
             return;
         }
     };
+    let site_credentials = match read_site_credentials(&(*APP).persistence_dir) {
+        Ok(values) => values,
+        Err(_) => { MessageBoxW((*APP).main, wide("Não foi possível ler as credenciais protegidas. Download não iniciado.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+    };
     let options = crate::transport::HttpRequestOptions {
         reference: d.reference.clone(),
         username: d.http_username.clone(),
         password: d.http_password.clone(),
         browser_headers: d.browser_headers.clone(),
         proxy,
+        site_credentials,
     };
     if let Err(error) = options.validate(&d.url) {
         let task = &mut (&mut (*APP).downloads)[idx];

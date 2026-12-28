@@ -509,6 +509,30 @@ pub struct HttpRequestOptions {
     /// Session-only, allow-listed headers copied from an authenticated browser request.
     pub browser_headers: String,
     pub proxy: DownloadProxy,
+    pub site_credentials: Vec<(String, String, String)>,
+}
+pub fn site_credential_prefix(value: &str) -> Option<url::Url> {
+    let parsed = url::Url::parse(value.trim()).ok()?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none()
+        || !parsed.username().is_empty() || parsed.password().is_some()
+        || parsed.query().is_some() || parsed.fragment().is_some() { return None; }
+    if parsed.scheme() == "http" && !loopback_url(&parsed) { return None; }
+    Some(parsed)
+}
+fn loopback_url(target: &url::Url) -> bool {
+    match target.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    }
+}
+pub fn site_credentials_for_url<'a>(entries: &'a [(String, String, String)], target: &url::Url) -> Option<(&'a str, &'a str)> {
+    entries.iter().filter_map(|(prefix, user, password)| {
+        let prefix = site_credential_prefix(prefix)?;
+        let tail = target.path().strip_prefix(prefix.path())?;
+        let path_ok = prefix.path().ends_with('/') || tail.is_empty() || tail.starts_with('/');
+        (prefix.origin() == target.origin() && path_ok).then_some((prefix.path().len(), user.as_str(), password.as_str()))
+    }).max_by_key(|(length, _, _)| *length).map(|(_, user, password)| (user, password))
 }
 impl HttpRequestOptions {
     pub fn validate(&self, original: &str) -> io::Result<()> {
@@ -597,6 +621,7 @@ fn open_get(
 ) -> io::Result<GetResponse> {
     let mut headers = options.request_headers(original, headers)?;
     let mut current = url::Url::parse(original).map_err(|_| invalid("URL invalida."))?;
+    let original_origin = current.origin();
     current.set_fragment(None);
     let mut wire_url = original.to_owned();
     let mut seen = std::collections::HashSet::new();
@@ -616,11 +641,21 @@ fn open_get(
         });
         let user_agent = wide(browser_agent.unwrap_or(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))));
         // WinHTTP supplies its own User-Agent from the session. Avoid a duplicate.
-        let wire_headers: String = headers.lines()
+        let mut wire_headers: String = headers.lines()
             .filter(|line| !line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("User-Agent")))
             .map(|line| format!("{line}\r\n"))
             .collect();
         let (access, proxy) = options.proxy.route(&current);
+        // Resolve credentials for each request, including redirects, without
+        // modifying the task history or carrying a credential to another origin.
+        if current.origin() == original_origin && options.username.is_empty()
+            && (current.scheme() == "https" || (loopback_url(&current) && access == 1))
+            && !headers.lines().any(|line| line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("Authorization"))) {
+            if let Some((user, password)) = site_credentials_for_url(&options.site_credentials, &current) {
+                let plain = format!("{user}:{password}");
+                wire_headers.push_str(&format!("Authorization: Basic {}\r\n", http_base64::base64_encode(plain.as_bytes())));
+            }
+        }
         let proxy_name = proxy.as_deref().map(wide);
         let response = unsafe {
             let session = Internet::new(WinHttpOpen(
@@ -1552,6 +1587,51 @@ mod tests {
             text
         });
         (url, thread)
+    }
+    #[test]
+    fn registered_site_credentials_select_longest_path_and_origin() {
+        let entries = vec![
+            ("https://example.test/".into(), "general".into(), "secret".into()),
+            ("https://example.test/private".into(), "specific".into(), "secret".into()),
+        ];
+        for (address, expected) in [
+            ("https://example.test/private/file", Some("specific")),
+            ("https://example.test/private", Some("specific")),
+            ("https://example.test/private-other", Some("general")),
+            ("https://example.test:8443/private/file", None),
+            ("https://example.test.evil/private/file", None),
+            ("http://example.test/private/file", None),
+        ] {
+            assert_eq!(site_credentials_for_url(&entries, &url::Url::parse(address).unwrap()).map(|(user, _)| user), expected);
+        }
+    }
+
+    #[test]
+    fn registered_site_credentials_authenticate_local_download() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                socket.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            let expected = format!("Authorization: Basic {}", http_base64::base64_encode(b"specific:fixture-secret"));
+            let authorized = String::from_utf8_lossy(&head).lines().any(|line| line == expected);
+            let response: &[u8] = if authorized { b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok" }
+                else { b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" };
+            socket.write_all(response).unwrap();
+        });
+        let options = HttpRequestOptions { site_credentials: vec![
+            (base.clone(), "general".into(), "wrong".into()),
+            (format!("{base}/private"), "specific".into(), "fixture-secret".into()),
+        ], ..Default::default() };
+        let response = open_get(&format!("{base}/private/file"), "", true, &options, || false).unwrap();
+        assert_eq!(response.status, 200);
+        server.join().unwrap();
     }
     fn resumable(dest: &Path) -> TransferState {
         let mut state = TransferState::new(dest).unwrap();
