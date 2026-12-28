@@ -1,6 +1,7 @@
 {
   "update_title": "PEMBARUAN FlowDM v{0} ke {1}",
   "update_available": "Versi baru siap diunduh dan dipasang.",
+  "update_ready": "Pembaruan telah diunduh. FlowDM siap dimulai ulang.",
   "update_news": "Yang baru",
   "update_now": "Perbarui sekarang",
   "update_dismiss": "Abaikan",

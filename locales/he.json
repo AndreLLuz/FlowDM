@@ -1,6 +1,7 @@
 {
   "update_title": "עדכון FlowDM מ־v{0} אל {1}",
   "update_available": "גרסה חדשה יותר מוכנה להורדה ולהתקנה.",
+  "update_ready": "העדכון הורד. FlowDM מוכן להפעלה מחדש.",
   "update_news": "מה חדש",
   "update_now": "עדכן עכשיו",
   "update_dismiss": "דחה",

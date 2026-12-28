@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM UUENDUS v{0} versioonile {1}",
   "update_available": "Uuem versioon on allalaadimiseks ja paigaldamiseks valmis.",
+  "update_ready": "Värskendus on alla laaditud. FlowDM on taaskäivitamiseks valmis.",
   "update_news": "Uudised",
   "update_now": "Uuenda kohe",
   "update_dismiss": "Loobu",

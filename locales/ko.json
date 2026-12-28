@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM 업데이트 v{0} → {1}",
   "update_available": "새 버전을 다운로드하고 설치할 수 있습니다.",
+  "update_ready": "업데이트가 다운로드되었습니다. FlowDM을 다시 시작할 준비가 되었습니다.",
   "update_news": "새로운 기능",
   "update_now": "지금 업데이트",
   "update_dismiss": "닫기",

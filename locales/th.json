@@ -1,6 +1,7 @@
 {
   "update_title": "อัปเดต FlowDM v{0} เป็น {1}",
   "update_available": "มีเวอร์ชันใหม่พร้อมดาวน์โหลดและติดตั้ง",
+  "update_ready": "ดาวน์โหลดการอัปเดตแล้ว FlowDM พร้อมเริ่มใหม่",
   "update_news": "มีอะไรใหม่",
   "update_now": "อัปเดตทันที",
   "update_dismiss": "ปิด",

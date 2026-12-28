@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM AGGIORNAMENTO v{0} a {1}",
   "update_available": "Una nuova versione è pronta per il download e l’installazione.",
+  "update_ready": "L’aggiornamento è stato scaricato. FlowDM è pronto per il riavvio.",
   "update_news": "Novità",
   "update_now": "Aggiorna ora",
   "update_dismiss": "Ignora",

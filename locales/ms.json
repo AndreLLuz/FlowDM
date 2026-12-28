@@ -1,6 +1,7 @@
 {
   "update_title": "KEMAS KINI FlowDM v{0} ke {1}",
   "update_available": "Versi lebih baharu sedia dimuat turun dan dipasang.",
+  "update_ready": "Kemas kini telah dimuat turun. FlowDM sedia untuk dimulakan semula.",
   "update_news": "Perkara baharu",
   "update_now": "Kemas kini sekarang",
   "update_dismiss": "Abaikan",

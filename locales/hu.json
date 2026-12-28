@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM FRISSÍTÉS v{0} → {1}",
   "update_available": "Újabb verzió tölthető le és telepíthető.",
+  "update_ready": "A frissítés letöltődött. A FlowDM készen áll az újraindításra.",
   "update_news": "Újdonságok",
   "update_now": "Frissítés most",
   "update_dismiss": "Elvetés",

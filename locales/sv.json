@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM UPPDATERING v{0} till {1}",
   "update_available": "En nyare version är redo att hämtas och installeras.",
+  "update_ready": "Uppdateringen har laddats ned. FlowDM är redo att startas om.",
   "update_news": "Nyheter",
   "update_now": "Uppdatera nu",
   "update_dismiss": "Stäng",

@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM GÜNCELLEME v{0} → {1}",
   "update_available": "Daha yeni bir sürüm indirilmeye ve kurulmaya hazır.",
+  "update_ready": "Güncelleme indirildi. FlowDM yeniden başlatılmaya hazır.",
   "update_news": "Yenilikler",
   "update_now": "Şimdi güncelle",
   "update_dismiss": "Kapat",

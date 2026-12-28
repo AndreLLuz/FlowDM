@@ -133,7 +133,7 @@ unsafe fn update_show_ready(version: &str) {
     let h = (*APP).update_window;
     if h.is_null() { return; }
     set_text(item(h, 19215), "✓");
-    set_text(item(h, 19201), ui_text("update_available"));
+    set_text(item(h, 19201), ui_text("update_ready"));
     set_text(item(h, 19206), &ui_format("update_title", &[env!("CARGO_PKG_VERSION").into(), version.to_owned()]));
     show(h, 19205, false);
     show(h, 19216, false);
@@ -376,6 +376,17 @@ mod update_tests {
         assert_eq!(update_restart_action_label("Installation complete. Restart FlowDM now?", "Update now"), "Restart FlowDM now");
         assert_eq!(update_restart_action_label("Instalação concluída. Reiniciar FlowDM agora?", "Atualizar agora"), "Reiniciar FlowDM agora");
         assert_eq!(update_restart_action_label("Reinicie agora", "Atualizar agora"), "Atualizar agora");
+    }
+    #[test]
+    fn ready_update_message_describes_restart_not_download() {
+        let pt: serde_json::Value = serde_json::from_str(include_str!("../locales/pt-BR.json")).unwrap();
+        let en: serde_json::Value = serde_json::from_str(include_str!("../locales/en.json")).unwrap();
+        let pt_message = pt["update_ready"].as_str().unwrap().to_lowercase();
+        let en_message = en["update_ready"].as_str().unwrap().to_lowercase();
+        assert!(pt_message.contains("reiniciar"));
+        assert!(!pt_message.contains("baixar e instalar"));
+        assert!(en_message.contains("restart"));
+        assert!(!en_message.contains("download and install"));
     }
     #[test]
     fn numeric_versions_compare_correctly() {

@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM AŽURIRANJE v{0} na {1}",
   "update_available": "Novija verzija spremna je za preuzimanje i instalaciju.",
+  "update_ready": "Ažuriranje je preuzeto. FlowDM je spreman za ponovno pokretanje.",
   "update_news": "Novosti",
   "update_now": "Ažuriraj sada",
   "update_dismiss": "Odbaci",

@@ -1,6 +1,7 @@
 {
   "update_title": "CẬP NHẬT FlowDM v{0} lên {1}",
   "update_available": "Phiên bản mới hơn đã sẵn sàng để tải xuống và cài đặt.",
+  "update_ready": "Bản cập nhật đã được tải xuống. FlowDM sẵn sàng khởi động lại.",
   "update_news": "Điểm mới",
   "update_now": "Cập nhật ngay",
   "update_dismiss": "Bỏ qua",

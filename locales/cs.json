@@ -1,6 +1,7 @@
 {
   "update_title": "FlowDM AKTUALIZACE v{0} na {1}",
   "update_available": "Novější verze je připravena ke stažení a instalaci.",
+  "update_ready": "Aktualizace je stažena. FlowDM je připraven k restartu.",
   "update_news": "Novinky",
   "update_now": "Aktualizovat nyní",
   "update_dismiss": "Zavřít",

@@ -1,6 +1,7 @@
 {
   "update_title": "ACTUALIZARE FlowDM v{0} la {1}",
   "update_available": "O versiune mai nouă este gata de descărcare și instalare.",
+  "update_ready": "Actualizarea a fost descărcată. FlowDM este gata să repornească.",
   "update_news": "Noutăți",
   "update_now": "Actualizează acum",
   "update_dismiss": "Respinge",
