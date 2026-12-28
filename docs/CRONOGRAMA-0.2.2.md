@@ -2,7 +2,7 @@
 
 | Nº | Ajuste | Situação |
 | -- | --- | --- |
-| 01 | Barra de atualização enchendo | 🔴 Pendente |
+| 01 | Barra de atualização enchendo | 🟢 Concluído |
 | 02 | Aba Salvar: pasta temporária e data do servidor | 🔴 Pendente |
 | 03 | Aba Downloads: opções restantes | 🔴 Pendente |
 | 04 | Aba Proxy/Socks funcionando | 🔴 Pendente |

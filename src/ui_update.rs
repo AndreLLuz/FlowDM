@@ -1,6 +1,8 @@
 // The release list includes experimental releases, unlike /releases/latest.
 const UPDATE_API: &str = "https://api.github.com/repos/AndreLLuz/FlowDM/releases?per_page=30";
 const UPDATE_ROOT: &str = "https://github.com/AndreLLuz/FlowDM/releases";
+// PBS_SMOOTH only. PBS_MARQUEE caused an animated blue block while the size was unknown.
+const UPDATE_PROGRESS_STYLE: u32 = 0x0001;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct UpdateRelease {
@@ -99,7 +101,7 @@ unsafe fn show_update(release: UpdateRelease) {
     ctrl(h, "STATIC", "", 19206, 0x180, [24, 220, 512, 24]);
     label(h, "", 19215, [24, 160, 360, 28]);
     ctrl(h, "STATIC", "", 19216, 0x82, [400, 160, 136, 28]);
-    let progress = ctrl(h, "msctls_progress32", "", 19205, 0x0009, [24, 195, 512, 16]);
+    let progress = ctrl(h, "msctls_progress32", "", 19205, UPDATE_PROGRESS_STYLE, [24, 195, 512, 16]);
     SendMessageW(progress, 0x0406, 0, 1000);
     ShowWindow(item(h, 19215), 0);
     ShowWindow(item(h, 19216), 0);
@@ -121,12 +123,8 @@ unsafe fn update_show_downloading(received: u64, total: u64) {
     set_text(item(h, 19215), ui_text("receiving"));
     set_text(item(h, 19216), percent);
     set_text(item(h, 19206), metrics);
-    if total == 0 {
-        SendMessageW(item(h, 19205), 0x040a, 1, 30);
-    } else {
-        SendMessageW(item(h, 19205), 0x040a, 0, 0);
-        SendMessageW(item(h, 19205), 0x0402, position, 0);
-    }
+    // Unknown size is shown as an empty, determinate bar with “—%”; never animate a marquee.
+    SendMessageW(item(h, 19205), 0x0402, position, 0);
 }
 
 unsafe fn update_show_ready(version: &str) {
@@ -185,7 +183,6 @@ unsafe fn poll_update() {
                 show((*APP).update_window, 19215, false);
                 show((*APP).update_window, 19216, false);
                 show((*APP).update_window, 19205, false);
-                SendMessageW(item((*APP).update_window, 19205), 0x040a, 0, 0);
                 SendMessageW(item((*APP).update_window, 19205), 0x0402, 0, 0);
                 enable((*APP).update_window, 19203, true);
                 enable((*APP).update_window, 19204, true);
@@ -368,8 +365,17 @@ mod update_tests {
     fn download_progress_formats_percent_and_downloaded_over_total() {
         assert_eq!(update_download_progress(5 * 1024 * 1024, 10 * 1024 * 1024),
             (500, "50% · 5,000 MB / 10,000 MB".to_string()));
+        assert_eq!(update_download_progress(25, 100).0, 250);
+        assert_eq!(update_download_progress(100, 100).0, 1000);
         assert_eq!(update_download_progress(20, 10).0, 1000);
         assert_eq!(update_download_progress(0, 0), (0, "—% · 0,000 MB / —".to_string()));
+    }
+    #[test]
+    fn unknown_download_size_keeps_bar_empty_without_marquee_style() {
+        let (position, text) = update_download_progress(3 * 1024 * 1024, 0);
+        assert_eq!(position, 0);
+        assert_eq!(text, "—% · 3,000 MB / —");
+        assert_eq!(UPDATE_PROGRESS_STYLE & 0x0008, 0, "PBS_MARQUEE must stay disabled");
     }
     #[test]
     fn ready_update_button_uses_the_localized_restart_action() {
