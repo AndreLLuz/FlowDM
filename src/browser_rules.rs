@@ -5,6 +5,45 @@ use url::Url;
 const MAX_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BrowserUiPreferences {
+    pub context_download_link: bool,
+}
+
+impl Default for BrowserUiPreferences {
+    fn default() -> Self {
+        Self {
+            context_download_link: true,
+        }
+    }
+}
+
+pub fn browser_ui_preferences_path() -> PathBuf {
+    config_dir().join("browser-ui-preferences.json")
+}
+
+pub fn read_browser_ui_preferences() -> BrowserUiPreferences {
+    read_browser_ui_preferences_from(&browser_ui_preferences_path())
+}
+
+fn read_browser_ui_preferences_from(path: &Path) -> BrowserUiPreferences {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<BrowserUiPreferences>(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_browser_ui_preferences(prefs: BrowserUiPreferences) -> std::io::Result<()> {
+    write_browser_ui_preferences_to(&browser_ui_preferences_path(), prefs)
+}
+
+fn write_browser_ui_preferences_to(path: &Path, prefs: BrowserUiPreferences) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+    let bytes = serde_json::to_vec(&prefs).map_err(std::io::Error::other)?;
+    std::fs::write(path, bytes)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserExclusions {
@@ -693,6 +732,19 @@ pub fn suppress_warning(rules: &mut BrowserExclusions) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_ui_preferences_roundtrip_and_reject_unknown_fields() {
+        let path = std::env::temp_dir().join(format!("flowdm-browser-ui-{}.json", std::process::id()));
+        for enabled in [false, true] {
+            let prefs = BrowserUiPreferences { context_download_link: enabled };
+            write_browser_ui_preferences_to(&path, prefs).unwrap();
+            assert_eq!(read_browser_ui_preferences_from(&path), prefs);
+        }
+        std::fs::write(&path, br#"{"context_download_link":true,"unexpected":1}"#).unwrap();
+        assert_eq!(read_browser_ui_preferences_from(&path), BrowserUiPreferences::default());
+        let _ = std::fs::remove_file(path);
+    }
     use std::time::SystemTime;
 
     #[test]

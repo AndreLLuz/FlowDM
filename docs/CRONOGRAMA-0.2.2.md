@@ -8,8 +8,8 @@
 | 04 | Aba Proxy/Socks: proxy HTTP/HTTPS funcionando | 🟢 Concluído |
 | 05 | Aba Sites e Usuários funcionando | 🟢 Concluído |
 | 06 | Aba Dial Up/VPN: manter desativada com aviso claro | 🟢 Concluído |
-| 07 | Menu de contexto e painéis funcionando | 🔴 Pendente |
-| 08 | Botão Baixar este vídeo | 🔴 Pendente |
+| 07 | Menu de contexto funcionando | 🟢 Concluído |
+| 08 | Painéis de download e botão Baixar este vídeo | 🔴 Pendente |
 | 09 | Firefox e Opera | 🔴 Pendente |
 | 10 | Magnet: Ler e iniciar | 🔴 Pendente |
 | 11 | Link vencido: capturar novo endereço e retomar | 🔴 Pendente |
@@ -20,3 +20,4 @@
 
 - 🔴 Suporte a SOCKS na aba Proxy/Socks, adiado após a aprovação do proxy HTTP/HTTPS no item 04.
 - 🔴 Integração futura da discagem Dial Up legada com os downloads. A aba permanece desativada enquanto essa integração não existir.
+- 🔴 Painéis de download no navegador: controles permanecem desativados até existir suporte real na extensão; acompanhar junto com o item 08.

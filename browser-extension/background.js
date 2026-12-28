@@ -1,8 +1,22 @@
 "use strict";
 importScripts("capture.js");
-const HOST="br.com.fluxodm.bridge",MENU="fluxodm-send-link";
+importScripts("context-menu.js");
+const HOST="br.com.fluxodm.bridge",MENU=FLOWDM_LINK_MENU_ID;
 const defaults=FluxCapture.defaults;
 const LIMIT=35;
+let uiPreferenceCache=null,uiPreferenceRefresh=null;
+async function refreshBrowserUiPreferences(){
+ if(uiPreferenceRefresh)return uiPreferenceRefresh;
+ uiPreferenceRefresh=(async()=>{
+  const response=await sendToHost({version:1,type:"getUiPreferences"});
+  if(!response?.ok||typeof response.context_download_link!=="boolean")return;
+  const enabled=response.context_download_link;
+  if(uiPreferenceCache===enabled)return;
+  const updated=await syncFlowDMContextMenu(chrome,enabled);
+  if(updated)uiPreferenceCache=enabled;
+ })().catch(()=>{}).finally(()=>{uiPreferenceRefresh=null});
+ return uiPreferenceRefresh;
+}
 const SPECIAL_CLICK_TTL=10000,SPECIAL_INTENT_LIMIT=128;
 const specialClickIntents=new Map();
 let specialKeySettingsCache=null,specialKeySettingsPromise=null,specialKeySettingsLoadedAt=0;
@@ -64,7 +78,7 @@ const GOOGLE_HEADERS_TTL=120000;
 const GOOGLE_HEADERS_LIMIT=24;
 const googleRequestHeaderMemory=new Map();
 const googleRequestHeaderTasks=new Map();
-if(chrome.webRequest?.onBeforeSendHeaders?.addListener)chrome.webRequest.onBeforeSendHeaders.addListener(details=>{
+registerExtensionEvent(chrome.webRequest?.onBeforeSendHeaders,details=>{
  if(details.method!=="GET")return;
  let host;try{const parsed=new URL(details.url);if(parsed.protocol!=="https:")return;host=parsed.hostname.toLowerCase()}catch(_){return}
  if(!googleRequestHeaderHosts.has(host))return;
@@ -136,12 +150,13 @@ function record(candidate){
  recordQueue=task.catch(()=>{});
  return task;
 }
-chrome.runtime.onInstalled.addListener(()=>{
+registerExtensionEvent(chrome.runtime?.onInstalled,()=>{
  // Idempotente após atualizar 0.0.7 -> 0.0.8 ou recarregar o MV3.
- chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:MENU,title:"Baixar com FlowDM",contexts:["link"]});chrome.contextMenus.create({id:"fluxodm-options",title:"Opções e diagnóstico",contexts:["action"]});});
+ chrome.contextMenus.removeAll(()=>{uiPreferenceCache=null;chrome.contextMenus.create({id:"fluxodm-options",title:"Opções e diagnóstico",contexts:["action"]});refreshBrowserUiPreferences();});
  refreshAction();
 });
-chrome.contextMenus.onClicked.addListener(async (info,tab)=>{
+registerExtensionEvent(chrome.runtime?.onStartup,()=>refreshBrowserUiPreferences());
+registerExtensionEvent(chrome.contextMenus?.onClicked,async (info,tab)=>{
  if(info.menuItemId==="fluxodm-options"){if(tab?.id)await chrome.storage.session.set({sourceTabId:tab.id});await chrome.runtime.openOptionsPage();return;}
  if(info.menuItemId!==MENU||!info.linkUrl)return;
  try{await chrome.storage.session.set({lastResult:await sendUrl(info.linkUrl)})}
@@ -273,10 +288,10 @@ async function observeItem(item){
  let rules;try{rules=await loadCaptureRules()}catch(_){return}
  const kind=FluxCapture.downloadKind(item,rules);if(kind)await record({url:item.url,kind,source:"download",totalBytes:item.totalBytes});
 }
-if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilename.addListener){
+if(chrome.downloads?.onDeterminingFilename?.addListener){
  // A captura automatica roda na definicao do nome, sem concorrer com o dialogo
  // nativo "Salvar como". O contrato exige suggest() em todos os caminhos.
- chrome.downloads.onDeterminingFilename.addListener((item,suggest)=>{
+ registerExtensionEvent(chrome.downloads?.onDeterminingFilename,(item,suggest)=>{
   let finished=false;
   const finish=()=>{if(finished)return;finished=true;try{suggest()}catch(_){}};
   if(!item||!Number.isInteger(item.id)){finish();return true}
@@ -305,7 +320,7 @@ if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilenam
  // If the browser does not deliver onDeterminingFilename (or CDP changes
  // download behavior), try the same guarded handoff after the event delay.
  // Never retry after a native message, even if the response was lost.
- chrome.downloads.onCreated.addListener(item=>{
+ registerExtensionEvent(chrome.downloads?.onCreated,item=>{
   setTimeout(async()=>{
    try{
     if(!item||automaticIds.has(item.id)||determiningIds.has(item.id)||inFlight.has(item.id))return;
@@ -318,7 +333,7 @@ if(chrome.downloads.onDeterminingFilename&&chrome.downloads.onDeterminingFilenam
   },250);
  });
 }else{
- chrome.downloads.onCreated.addListener(async item=>{
+ registerExtensionEvent(chrome.downloads?.onCreated,async item=>{
   try{
    if(await automaticDownload(item))return;
    await observeItem(item);
@@ -333,14 +348,14 @@ async function refreshAction(){
  await chrome.action.setTitle({title:cfg.enabled?"FlowDM: ativo — clique para desativar":"FlowDM: desativado — clique para ativar"});
 }
 let toggleQueue=Promise.resolve();
-chrome.action.onClicked.addListener(()=>{
+registerExtensionEvent(chrome.action?.onClicked,()=>{
  toggleQueue=toggleQueue.then(async()=>{const cfg=await state();await chrome.storage.local.set({enabled:!cfg.enabled});await refreshAction()}).catch(()=>{});
  return toggleQueue;
 });
-chrome.runtime.onStartup.addListener(refreshAction);
-chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.enabled)refreshAction()});
+registerExtensionEvent(chrome.runtime?.onStartup,refreshAction);
+registerExtensionEvent(chrome.storage?.onChanged,(changes,area)=>{if(area==="local"&&changes.enabled)refreshAction()});
 refreshAction().catch(()=>{});
-chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+registerExtensionEvent(chrome.runtime?.onMessage,(message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||!message||typeof message!=="object"||Array.isArray(message))return false;
  if(message.type==="specialKeyPressed"){
   if(Object.keys(message).some(key=>!["type","key"].includes(key))||!["Alt","Shift","Ctrl","Del","Ins"].includes(message.key)||!sender.tab||!Number.isInteger(sender.tab.id))return false;
@@ -374,7 +389,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   })().then(reply).catch(()=>reply({ok:false}));
   return true;
  }
- const fields={hello:[],download:["url"],capture:["url","mime"],listCaptures:[],clearCaptures:[],getCaptureRules:[],saveCaptureRules:["rules","expected"]};
+ const fields={hello:[],download:["url"],capture:["url","mime"],listCaptures:[],clearCaptures:[],getCaptureRules:[],saveCaptureRules:["rules","expected"],getUiPreferences:[],saveUiPreferences:["context_download_link"]};
  if(!Object.hasOwn(fields,message.type)||Object.keys(message).some(key=>key!=="type"&&!fields[message.type].includes(key)))return false;
  if(["download","capture"].includes(message.type)&&!FluxCapture.safeUrl(message.url))return false;
  if(message.mime!==undefined&&typeof message.mime!=="string")return false;
@@ -383,6 +398,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(message.type==="hello")return await sendToHost({version:1,type:"hello"});
    if(message.type==="getCaptureRules")return {ok:true,rules:await loadCaptureRules()};
    if(message.type==="saveCaptureRules")return {ok:true,rules:await saveCaptureRules(message.rules,message.expected)};
+   if(message.type==="getUiPreferences"){const p=await sendToHost({version:1,...message});return p?.ok===true?p:{ok:false,error:p?.error||"Preferências de navegador indisponíveis"};}
+   if(message.type==="saveUiPreferences"){const p=await sendToHost({version:1,...message});if(p?.ok===true){uiPreferenceCache=null;await refreshBrowserUiPreferences();return p;}return p||{ok:false,error:"Não foi possível salvar preferências do navegador"};}
    if(message.type==="download")return await sendUrl(message.url);
    if(message.type==="listCaptures"){
     const entries=(await chrome.storage.local.get({captureHistory:[]})).captureHistory;

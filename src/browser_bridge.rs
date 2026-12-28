@@ -416,6 +416,24 @@ pub fn process_message(
                 "force_enabled":settings.force_enabled,"force_keys":settings.selected_force_keys(),
                 "force_right_click":settings.force_right_click,"force_downloads_only":settings.force_downloads_only})
         }
+        Some("getUiPreferences") if obj.len() == 2 => {
+            let prefs = crate::browser_rules::read_browser_ui_preferences();
+            json!({"ok":true,"context_download_link":prefs.context_download_link})
+        }
+        Some("saveUiPreferences")
+            if obj.len() == 3
+                && obj
+                    .get("context_download_link")
+                    .is_some_and(Value::is_boolean) =>
+        {
+            let prefs = crate::browser_rules::BrowserUiPreferences {
+                context_download_link: obj["context_download_link"].as_bool().unwrap_or(true),
+            };
+            match crate::browser_rules::write_browser_ui_preferences(prefs) {
+                Ok(()) => json!({"ok":true,"context_download_link":prefs.context_download_link}),
+                Err(_) => json!({"ok":false,"error":"preferencias do navegador nao puderam ser salvas"}),
+            }
+        }
         Some("getCaptureRules") if obj.len() == 2 => {
             match crate::browser_rules::read_for_host() {
                 Ok((rules, exists)) => json!({"ok":true,"exists":exists,"rules":{
@@ -748,6 +766,47 @@ mod tests {
         assert_eq!(process_message(&forbidden_rule, ORIGIN, &approved, exe)["error"], "campos de regras invalidos");
         let extra = json!({"version":1,"type":"getCaptureRules","command":"other"});
         assert_eq!(process_message(&extra, ORIGIN, &approved, exe)["ok"], false);
+    }
+
+    #[test]
+    fn browser_ui_preferences_protocol_is_allowlisted_and_origin_scoped() {
+        let approved = vec![ORIGIN.into()];
+        let exe = Path::new("absent.exe");
+        let read = process_message(
+            &json!({"version":1,"type":"getUiPreferences"}),
+            ORIGIN,
+            &approved,
+            exe,
+        );
+        assert_eq!(read["ok"], true);
+        assert!(read["context_download_link"].is_boolean());
+        assert_eq!(
+            process_message(
+                &json!({"version":1,"type":"getUiPreferences"}),
+                "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+                &approved,
+                exe
+            )["ok"],
+            false
+        );
+        assert_eq!(
+            process_message(
+                &json!({"version":1,"type":"saveUiPreferences","context_download_link":"yes"}),
+                ORIGIN,
+                &approved,
+                exe
+            )["ok"],
+            false
+        );
+        assert_eq!(
+            process_message(
+                &json!({"version":1,"type":"saveUiPreferences","context_download_link":true,"unexpected":1}),
+                ORIGIN,
+                &approved,
+                exe
+            )["ok"],
+            false
+        );
     }
 
     #[test]

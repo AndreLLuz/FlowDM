@@ -4664,6 +4664,7 @@ unsafe fn open_context_menu_dialog() {
         1861,
         [142, 10, 340, 30],
     );
+    enable(h, 1861, false);
     label(
         h,
         ui_text("Selecione os itens que serão exibidos no menu de contexto do navegador:"),
@@ -4676,16 +4677,18 @@ unsafe fn open_context_menu_dialog() {
         1863,
         [24, 93, 470, 28],
     );
-    set_check(h, 1863, true);
+    set_check(h, 1863, crate::browser_rules::read_browser_ui_preferences().context_download_link);
     checkbox(
         h,
         ui_text("Fazer o download de todos os links usando o FlowDM"),
         1864,
         [24, 127, 470, 30],
     );
+    set_check(h, 1864, false);
+    enable(h, 1864, false);
     label(
         h,
-        ui_text("Estas opções são apenas visuais nesta etapa."),
+        ui_text("O item de link funciona no Chrome e Edge. Baixar todos os links e Firefox ainda não têm suporte."),
         1867,
         [24, 164, 470, 22],
     );
@@ -4912,10 +4915,14 @@ unsafe fn open_panel_custom_dialog() {
     enable(h, 1912, false);
     label(
         h,
-        ui_text("Estas opções são apenas visuais nesta etapa."),
+        ui_text("Painéis no navegador ainda não têm suporte no protocolo da extensão. As opções estão desativadas e não serão salvas."),
         1913,
         [22, 530, 535, 22],
     );
+    for id in [1876, 1877, 1883, 1888, 1889, 1890, 1906, 1907, 1909, 1911,
+        1894, 1895, 1899, 1900, 1901, 1902, 1903, 1912] {
+        enable(h, id, false);
+    }
     button(h, ui_text("OK"), 1914, [382, 600, 82, 30]);
     button(h, ui_text("Cancelar"), 1915, [474, 600, 92, 30]);
     for id in 1873..=1913 {
@@ -8423,15 +8430,15 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             enable(h, 1912, sites_only);
         }
         1914 | 1915 if h == (*APP).panel_custom_window => close_window(h),
-        1860 if h == (*APP).context_menu_window => {
-            set_text(item(h, 1860), "• Chrome, Edge, IE");
-            set_text(item(h, 1861), "Firefox e outros baseados no Mozilla");
+        1865 if h == (*APP).context_menu_window => {
+            let prefs = crate::browser_rules::BrowserUiPreferences { context_download_link: check(h, 1863) };
+            if crate::browser_rules::write_browser_ui_preferences(prefs).is_err() {
+                MessageBoxW(h, wide(ui_text("Não foi possível salvar a preferência do menu do navegador.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
+            } else {
+                close_window(h);
+            }
         }
-        1861 if h == (*APP).context_menu_window => {
-            set_text(item(h, 1860), "Chrome, Edge, IE");
-            set_text(item(h, 1861), "• Firefox e outros baseados no Mozilla");
-        }
-        1865 | 1866 if h == (*APP).context_menu_window => close_window(h),
+        1866 if h == (*APP).context_menu_window => close_window(h),
         1841 if h == (*APP).keyboard_window => {
             for key_id in 1842..=1845 {
                 enable(h, key_id, check(h, 1841));
