@@ -11,9 +11,10 @@ struct UserSettings {
     speed_limit_kib:u64,
     remember_limit:bool,
     remembered_limit:Option<u64>,
+    use_server_creation_date:bool,
 }
 impl Default for UserSettings {
- fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28,speed_limiter_enabled:false,speed_limiter_always_start:false,speed_limit_kib:512,remember_limit:false,remembered_limit:None}}
+ fn default()->Self{Self{connections:8,show_complete:true,dark:true,remember_path:true,language:28,speed_limiter_enabled:false,speed_limiter_always_start:false,speed_limit_kib:512,remember_limit:false,remembered_limit:None,use_server_creation_date:false}}
 }
 impl UserSettings {
     fn new_task_limit(&self) -> Option<u64> {
@@ -23,6 +24,23 @@ impl UserSettings {
 const SETTINGS_MAGIC:&[u8;8]=b"FLUXOP10";
 const SETTINGS_MAX:usize=8192;
 fn settings_path(dir:&Path)->PathBuf{dir.join("options-v1.dat")}
+fn temporary_folder_path(dir:&Path)->PathBuf{
+ std::fs::read_to_string(dir.join("temporary-folder.txt")).ok().map(|value|PathBuf::from(value.trim()))
+  .filter(|path|path.is_absolute()).unwrap_or_else(||dir.join("Temp"))
+}
+fn save_temporary_folder(dir:&Path,path:&Path)->std::io::Result<()> {
+ if !path.is_absolute() {
+  return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"A pasta temporária precisa ser um caminho absoluto."));
+ }
+ std::fs::create_dir_all(path)?;
+ std::fs::create_dir_all(dir)?;
+ let temporary=dir.join("temporary-folder.txt.new");
+ std::fs::write(&temporary,path.to_string_lossy().as_bytes())?;
+ #[link(name="kernel32")]extern "system"{fn MoveFileExW(from:*const u16,to:*const u16,flags:u32)->i32;}
+ let from=wide(&temporary.to_string_lossy()); let to=wide(&dir.join("temporary-folder.txt").to_string_lossy());
+ if unsafe{MoveFileExW(from.as_ptr(),to.as_ptr(),0x1|0x8)}==0{return Err(std::io::Error::last_os_error())}
+ Ok(())
+}
 fn settings_check(s:&UserSettings)->std::io::Result<()>{
  if crate::transport::HTTP_CONNECTION_CHOICES.contains(&s.connections) && (s.language as usize) < LANGUAGES.len()
     && (1..=102_400).contains(&s.speed_limit_kib)
@@ -32,7 +50,7 @@ fn settings_check(s:&UserSettings)->std::io::Result<()>{
 fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
  settings_check(&s)?;
  let json=serde_json::to_vec(&serde_json::json!({
-  "version":4,
+  "version":5,
   "connections":s.connections,
   "show_complete":s.show_complete,
   "dark":s.dark,
@@ -42,7 +60,8 @@ fn encode_settings(s:UserSettings)->std::io::Result<Vec<u8>>{
   "speed_limiter_always_start":s.speed_limiter_always_start,
   "speed_limit_kib":s.speed_limit_kib,
   "remember_limit":s.remember_limit,
-  "remembered_limit":s.remembered_limit
+  "remembered_limit":s.remembered_limit,
+  "use_server_creation_date":s.use_server_creation_date
  })).map_err(std::io::Error::other)?;
  let digest=ring::digest::digest(&ring::digest::SHA256,&json);
  let mut result=Vec::with_capacity(44+json.len());
@@ -62,7 +81,7 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
  let fields:serde_json::Value=serde_json::from_slice(body).map_err(|_|invalid())?;
  let map=fields.as_object().ok_or_else(invalid)?;
  let version=map.get("version").and_then(|v|v.as_u64()).ok_or_else(invalid)?;
- if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)||(version==4 && (map.len()==10 || map.len()==11))){return Err(invalid())}
+ if !((version==1 && map.len()==5)||((version==2 || version==3) && map.len()==6)||(version==4 && (map.len()==10 || map.len()==11))||(version==5 && map.len()==12)){return Err(invalid())}
  let boolean=|key:&str|map.get(key).and_then(|v|v.as_bool()).ok_or_else(invalid);
  let stored_connections=map.get("connections").and_then(|v|v.as_u64()).and_then(|v|u8::try_from(v).ok()).ok_or_else(invalid)?;
  let connections=crate::transport::normalize_http_connection_choice(stored_connections).ok_or_else(invalid)?;
@@ -75,7 +94,8 @@ fn decode_settings(data:&[u8])->std::io::Result<UserSettings>{
   let remembered=map.get("remembered_limit").and_then(|v|if v.is_null(){None}else{v.as_u64()}).filter(|v|(1024..=10_000_000*1024).contains(v));
   (global.is_some() && map.get("speed_limiter_enabled").and_then(|v|v.as_bool()).unwrap_or(false),map.get("speed_limiter_always_start").and_then(|v|v.as_bool()).unwrap_or(false),global.unwrap_or(512),map.get("remember_limit").and_then(|v|v.as_bool()).unwrap_or(false),remembered)
  };
- let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language,speed_limiter_enabled,speed_limiter_always_start,speed_limit_kib,remember_limit,remembered_limit};
+ let use_server_creation_date=version>=5 && boolean("use_server_creation_date")?;
+ let s=UserSettings{connections,show_complete:boolean("show_complete")?,dark:boolean("dark")?,remember_path:boolean("remember_path")?,language,speed_limiter_enabled,speed_limiter_always_start,speed_limit_kib,remember_limit,remembered_limit,use_server_creation_date};
  settings_check(&s)?;
  Ok(s)
 }
@@ -112,7 +132,8 @@ unsafe fn active_user_settings()->UserSettings{
  UserSettings{connections:(*APP).default_connections,show_complete:(*APP).show_complete,
   dark:(*APP).dark,remember_path:(*APP).remember_path,language:(*APP).language,
   speed_limiter_enabled:(*APP).speed_limiter_enabled,speed_limiter_always_start:(*APP).speed_limiter_always_start,speed_limit_kib:(*APP).speed_limit_kib,
-  remember_limit:(*APP).remember_limit,remembered_limit:(*APP).remembered_limit}
+  remember_limit:(*APP).remember_limit,remembered_limit:(*APP).remembered_limit,
+  use_server_creation_date:(*APP).use_server_creation_date}
 }
 unsafe fn save_current_settings()->std::io::Result<()>{
  if (*APP).settings_blocked {
@@ -158,6 +179,7 @@ unsafe fn restore_user_settings(){
    (*APP).speed_limit_kib=s.speed_limit_kib;
    (*APP).remember_limit=s.remember_limit;
    (*APP).remembered_limit=s.remembered_limit;
+   (*APP).use_server_creation_date=s.use_server_creation_date;
   },
   Err(e)=>{(*APP).settings_error=Some(e.to_string());(*APP).settings_blocked=true;}
  }
@@ -255,12 +277,21 @@ mod settings_tests {
  #[test]fn file_roundtrip(){
   let dir=std::env::temp_dir().join(format!("fluxodm-options-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   assert_eq!(read_user_settings(&dir).unwrap(),None);
-  let a=UserSettings{connections:2,speed_limiter_enabled:true,speed_limit_kib:321,remember_limit:true,remembered_limit:Some(2048),..UserSettings::default()};
+  let a=UserSettings{connections:2,speed_limiter_enabled:true,speed_limit_kib:321,remember_limit:true,remembered_limit:Some(2048),use_server_creation_date:true,..UserSettings::default()};
   write_user_settings(&dir,a).unwrap();
   assert_eq!(read_user_settings(&dir).unwrap(),Some(a));
   let b=UserSettings{connections:4,show_complete:false,speed_limiter_enabled:false,remember_limit:false,..a};
   write_user_settings(&dir,b).unwrap();
   assert_eq!(read_user_settings(&dir).unwrap(),Some(b));
+  std::fs::remove_dir_all(dir).unwrap();
+ }
+ #[test]fn temporary_folder_selection_is_saved_and_reopened(){
+  let dir=std::env::temp_dir().join(format!("flowdm-temp-folder-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+  let selected=dir.join("selected-temp");
+  assert_eq!(temporary_folder_path(&dir),dir.join("Temp"));
+  save_temporary_folder(&dir,&selected).unwrap();
+  assert_eq!(temporary_folder_path(&dir),selected);
+  assert!(selected.is_dir());
   std::fs::remove_dir_all(dir).unwrap();
  }
 }

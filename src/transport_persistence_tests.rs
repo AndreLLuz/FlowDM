@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod persistence_transport_tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::{io::{Read, Write}, net::TcpListener, thread, time::{SystemTime, UNIX_EPOCH}};
 
     fn destination(label: &str) -> PathBuf {
         let id = SystemTime::now()
@@ -20,6 +20,87 @@ mod persistence_transport_tests {
             }
         }
         fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn temporary_directory_and_server_time_survive_recovery_roundtrip() {
+        let dest = destination("temporary-directory");
+        let temporary = dest.parent().unwrap().join("chosen-temp");
+        let expected_time = httpdate::parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+        let mut state = TransferState::new_in_temporary_directory(&dest, &temporary).unwrap();
+        assert_eq!(state.part.parent(), Some(temporary.as_path()));
+        state.file.as_mut().unwrap().write_all(b"hello").unwrap();
+        state.bytes = 5;
+        state.total = Some(10);
+        state.validator = Some("\"fixture-etag\"".into());
+        state.server_modified = Some(expected_time);
+        let descriptor = state.snapshot_for_recovery("http://127.0.0.1/file").unwrap().unwrap();
+        save_recovery(&dest, &descriptor).unwrap();
+        let stored = load_recovery(&dest).unwrap();
+        assert_eq!(stored.part_path, temporary_part_path(&dest, &temporary));
+        assert_eq!(stored.server_modified, Some(expected_time));
+        // Windows does not allow the recovery handle to reopen the partial while
+        // the original transfer still owns it.
+        drop(state);
+        let resumed = TransferState::open_recovery(&dest, &stored).unwrap();
+        assert_eq!(resumed.part, stored.part_path);
+        drop(resumed);
+        fs::remove_dir_all(temporary).unwrap();
+        cleanup(&dest);
+    }
+
+    #[test]
+    fn server_creation_date_is_applied_only_when_enabled_and_http_date_is_valid() {
+        let dest = destination("server-created-time");
+        let file_path = part_path(&dest);
+        let file = OpenOptions::new().write(true).create_new(true).open(&file_path).unwrap();
+        let original = file.metadata().unwrap().created().unwrap();
+        let server_time = httpdate::parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+        assert_eq!(parse_server_modified_time("Wed, 21 Oct 2015 07:28:00 GMT"), Some(server_time));
+        assert_eq!(parse_server_modified_time("not an HTTP date"), None);
+        apply_server_creation_time(&file, false, Some(server_time)).unwrap();
+        assert_eq!(file.metadata().unwrap().created().unwrap(), original);
+        apply_server_creation_time(&file, true, Some(server_time)).unwrap();
+        assert_eq!(file.metadata().unwrap().created().unwrap(), server_time);
+        drop(file);
+        cleanup(&dest);
+    }
+
+    #[test]
+    fn download_uses_custom_temporary_directory_and_server_creation_date() {
+        let dest = destination("temporary-download");
+        let temporary = dest.parent().unwrap().join("configured-temp");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
+        let body = b"download-with-server-time".to_vec();
+        let expected_time = httpdate::parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+        let server_body = body.clone();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while stream.read_exact(&mut byte).is_ok() {
+                request.push(byte[0]);
+                if request.ends_with(b"\r\n\r\n") { break; }
+                assert!(request.len() < 32_768);
+            }
+            write!(stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nETag: \"server-time-v1\"\r\nConnection: close\r\n\r\n",
+                server_body.len()).unwrap();
+            stream.write_all(&server_body).unwrap();
+        });
+        let mut state = TransferState::new_in_temporary_directory(&dest, &temporary).unwrap();
+        state.set_server_creation_date_enabled(true);
+        assert_eq!(state.part.parent(), Some(temporary.as_path()));
+        assert_eq!(run_transfer_auto_into_with_connections(
+            &url, &mut state, Arc::new(TransferControl::new()), 1, |_, _, _, _| {},
+        ).unwrap(), TransferOutcome::Completed);
+        server.join().unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), body);
+        assert_eq!(fs::metadata(&dest).unwrap().created().unwrap(), expected_time);
+        assert!(!temporary_part_path(&dest, &temporary).exists());
+        fs::remove_dir_all(temporary).unwrap();
+        cleanup(&dest);
     }
     fn single_stream(dest: &Path) -> TransferState {
         let mut state = TransferState::new(dest).unwrap();
@@ -240,6 +321,8 @@ mod persistence_transport_tests {
                 part_size: total,
                 part_last_write: 0,
                 fingerprint: [0; 32],
+                part_path: part_path(&dest),
+                server_modified: None,
             };
             let encoded = encode_descriptor(&descriptor, &dest).unwrap();
             let decoded = decode_descriptor(&encoded, &dest).unwrap();
@@ -247,5 +330,59 @@ mod persistence_transport_tests {
             assert_eq!(decoded.segments.last().unwrap().1, total - 1);
         }
         fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn partial_stays_in_chosen_temp_during_download() {
+        let dest = destination("live-temporary");
+        let temporary = destination("live-chosen-temp").parent().unwrap().to_path_buf();
+        let temporary_part = temporary_part_path(&dest, &temporary);
+        let destination_part = part_path(&dest);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while stream.read_exact(&mut byte).is_ok() {
+                request.push(byte[0]);
+                if request.ends_with(b"\r\n\r\n") { break; }
+                assert!(request.len() < 32_768);
+            }
+            // Hold the response open after the first bytes until the live partial is checked.
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 131072\r\nConnection: close\r\n\r\n").unwrap();
+            stream.write_all(&[b'x'; 65536]).unwrap();
+            stream.flush().unwrap();
+            release_rx.recv_timeout(std::time::Duration::from_secs(15)).unwrap();
+            stream.write_all(&[b'y'; 65536]).unwrap();
+        });
+        let mut state = TransferState::new_in_temporary_directory(&dest, &temporary).unwrap();
+        let mut observed = false;
+        let outcome = run_transfer_auto_into_with_connections(
+            &url, &mut state, Arc::new(TransferControl::new()), 1,
+            |bytes, total, _, _| {
+                if bytes > 0 && !observed {
+                    assert_eq!(total, Some(131072));
+                    assert!(bytes < 131072);
+                    assert_eq!(temporary_part.parent(), Some(temporary.as_path()));
+                    assert_eq!(temporary_part.extension().and_then(|s| s.to_str()), Some("part"));
+                    assert_eq!(fs::metadata(&temporary_part).unwrap().len(), bytes);
+                    assert!(!destination_part.exists());
+                    assert!(!dest.exists());
+                    assert!(!fs::read_dir(dest.parent().unwrap()).unwrap().any(|entry| entry.unwrap().path().extension().and_then(|s| s.to_str()) == Some("part")));
+                    observed = true;
+                    release_tx.send(()).unwrap();
+                }
+            },
+        ).unwrap();
+        assert!(observed, "no in-progress partial was observed");
+        assert_eq!(outcome, TransferOutcome::Completed);
+        server.join().unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), [vec![b'x'; 65536], vec![b'y'; 65536]].concat());
+        assert!(!temporary_part.exists());
+        assert!(!destination_part.exists());
+        fs::remove_dir(&temporary).unwrap();
+        cleanup(&dest);
     }
 }

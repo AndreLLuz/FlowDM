@@ -859,6 +859,8 @@ mod segmented_tests {
             part_size: expected.len() as u64,
             part_last_write,
             fingerprint,
+            part_path: part_path(&dest),
+            server_modified: None,
         };
         save_recovery(&dest, &saved).unwrap();
         let descriptor = load_recovery(&dest).unwrap();

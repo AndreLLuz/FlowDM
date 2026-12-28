@@ -63,6 +63,12 @@ impl Worker {
         let state = TransferState::new(destination)?;
         Ok(Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual))
     }
+    pub fn start_with_quota_and_save_options(url: String, destination: &Path, temporary_directory: &Path, use_server_creation_date: bool, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> io::Result<Self> {
+        options.validate(&url)?;
+        let mut state = TransferState::new_in_temporary_directory(destination, temporary_directory)?;
+        state.set_server_creation_date_enabled(use_server_creation_date);
+        Ok(Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual))
+    }
     #[cfg(test)]
     pub fn resume(url: String, state: TransferState) -> Self {
         Self::resume_with_connections(url, state, 8)
@@ -80,6 +86,10 @@ impl Worker {
         Self::from_state(url, state, connections, options, rate)
     }
     pub fn resume_with_quota(url: String, state: TransferState, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
+        Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual)
+    }
+    pub fn resume_with_quota_and_save_options(url: String, mut state: TransferState, use_server_creation_date: bool, connections: u8, options: HttpRequestOptions, rate: (u64, u64), quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) -> Self {
+        state.set_server_creation_date_enabled(use_server_creation_date);
         Self::from_state_with_quota(url, state, connections, options, rate, quota, task_id, manual)
     }
     #[cfg(test)]

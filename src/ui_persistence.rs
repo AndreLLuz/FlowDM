@@ -694,6 +694,8 @@ mod persistence_catalog_tests {
             part_size,
             part_last_write,
             fingerprint: fingerprint.finish().as_ref().try_into().unwrap(),
+            part_path: crate::transport::part_path_public(destination),
+            server_modified: None,
         };
         crate::transport::save_recovery(destination, &descriptor).unwrap();
     }

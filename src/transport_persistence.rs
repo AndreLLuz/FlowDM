@@ -3,7 +3,7 @@
 #[cfg(test)]
 include!("transport_persistence_tests.rs");
 const RESUME_MAGIC: &[u8; 8] = b"FLUXRS05";
-const RESUME_VERSION: u32 = 1;
+const RESUME_VERSION: u32 = 2;
 const RESUME_MAX: u64 = 128 * 1024;
 
 pub fn resume_path(destination: &Path) -> PathBuf {
@@ -21,6 +21,8 @@ pub struct RecoveryDescriptor {
     pub part_size: u64,
     pub part_last_write: u64,
     pub fingerprint: [u8; 32],
+    pub part_path: PathBuf,
+    pub server_modified: Option<std::time::SystemTime>,
 }
 fn checksum(bytes: &[u8]) -> [u8; 32] {
     ring::digest::digest(&ring::digest::SHA256, bytes)
@@ -92,6 +94,9 @@ fn verify_descriptor(meta: &RecoveryDescriptor, destination: &Path) -> io::Resul
     if meta.url.len() > 32768 || parse_url(&meta.url).is_err() {
         return Err(invalid("URL de recuperação inválida."));
     }
+    if !meta.part_path.is_absolute() || meta.part_path.file_name().is_none() || meta.part_path == destination {
+        return Err(invalid("Caminho do parcial de recuperação inválido."));
+    }
     if meta.segments.len() > 32
         || meta.segments.is_empty()
         || !safe_resume_validator(&meta.url, meta.validator.as_deref())
@@ -133,7 +138,9 @@ fn encode_descriptor(meta: &RecoveryDescriptor, destination: &Path) -> io::Resul
     let mut bytes = Vec::new();
     bytes.extend_from_slice(RESUME_MAGIC);
     bytes.extend_from_slice(&RESUME_VERSION.to_le_bytes());
-    for text in [&*dest, &meta.url, meta.validator.as_deref().unwrap_or("")] {
+    let part = meta.part_path.to_string_lossy();
+    let modified = meta.server_modified.map(httpdate::fmt_http_date).unwrap_or_default();
+    for text in [&*dest, &meta.url, meta.validator.as_deref().unwrap_or(""), &*part, &modified] {
         let text = text.as_bytes();
         let length = u32::try_from(text.len()).map_err(|_| invalid("Campo longo."))?;
         bytes.extend_from_slice(&length.to_le_bytes());
@@ -177,11 +184,12 @@ fn decode_descriptor(data: &[u8], destination: &Path) -> io::Result<RecoveryDesc
     }
     let mut version = [0u8; 4];
     cursor.read_exact(&mut version)?;
-    if u32::from_le_bytes(version) != RESUME_VERSION {
+    let mut text = Vec::new();
+    let descriptor_version = u32::from_le_bytes(version);
+    if !matches!(descriptor_version, 1 | RESUME_VERSION) {
         return Err(invalid("Versão de recuperação incompatível."));
     }
-    let mut text = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..if descriptor_version == 1 { 3 } else { 5 } {
         let mut length = [0u8; 4];
         cursor.read_exact(&mut length)?;
         let length = u32::from_le_bytes(length) as usize;
@@ -221,15 +229,23 @@ fn decode_descriptor(data: &[u8], destination: &Path) -> io::Result<RecoveryDesc
     if cursor.position() != body.len() as u64 {
         return Err(invalid("Dados extras em metadados."));
     }
+    let (url, validator, part_path, server_modified) = if descriptor_version == 1 {
+        (text[1].clone(), text[2].clone(), part_path(destination), None)
+    } else {
+        (text[1].clone(), text[2].clone(), PathBuf::from(&text[3]),
+            if text[4].is_empty() { None } else { Some(httpdate::parse_http_date(&text[4]).map_err(|_| invalid("Data Last-Modified inválida."))?) })
+    };
     let meta = RecoveryDescriptor {
-        url: text[1].clone(),
+        url,
         total: Some(numbers[0]),
-        validator: Some(text[2].clone()),
+        validator: Some(validator),
         segments,
         bytes: numbers[1],
         part_size: numbers[2],
         part_last_write: numbers[3],
         fingerprint,
+        part_path,
+        server_modified,
     };
     verify_descriptor(&meta, destination)?;
     Ok(meta)
@@ -269,13 +285,15 @@ impl TransferState {
             part_size,
             part_last_write,
             fingerprint,
+            part_path: self.part.clone(),
+            server_modified: self.server_modified,
         };
         verify_descriptor(&metadata, &self.destination)?;
         Ok(Some(metadata))
     }
     pub fn open_recovery(destination: &Path, descriptor: &RecoveryDescriptor) -> io::Result<Self> {
         verify_descriptor(descriptor, destination)?;
-        let part = part_path(destination);
+        let part = descriptor.part_path.clone();
         let mut file = OpenOptions::new()
             .write(true)
             .read(true)
@@ -315,6 +333,8 @@ impl TransferState {
             destination: destination.to_owned(),
             part,
             file: Some(file),
+            server_modified: descriptor.server_modified,
+            use_server_creation_date: false,
         })
     }
 }

@@ -4,7 +4,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     mem::{size_of, zeroed},
-    os::windows::fs::{FileExt, OpenOptionsExt},
+    os::windows::{ffi::OsStrExt, fs::{FileExt, FileTimesExt, OpenOptionsExt}},
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
@@ -14,6 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 type Handle = *mut c_void;
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn MoveFileW(existing: *const u16, new_name: *const u16) -> i32;
+}
 pub const HTTP_CONNECTION_CHOICES: [u8; 6] = [1, 2, 4, 8, 16, 32];
 pub fn normalize_http_connection_choice(value: u8) -> Option<u8> {
     if HTTP_CONNECTION_CHOICES.contains(&value) {
@@ -377,12 +381,20 @@ fn rejects_invalid_etag_for_resume() {
     assert_eq!(strong_etag(Some("\"abc\"".into())), Some("\"abc\"".into()));
 }
 pub fn part_path_public(destination: &Path) -> PathBuf {
-    part_path(destination)
+    load_recovery(destination).map(|descriptor| descriptor.part_path).unwrap_or_else(|_| part_path(destination))
+}
+pub fn temporary_part_path_public(destination: &Path, temporary_directory: &Path) -> PathBuf {
+    temporary_part_path(destination, temporary_directory)
 }
 fn part_path(destination: &Path) -> PathBuf {
     let mut p = destination.as_os_str().to_os_string();
     p.push(".part");
     PathBuf::from(p)
+}
+fn temporary_part_path(destination: &Path, temporary_directory: &Path) -> PathBuf {
+    let digest = ring::digest::digest(&ring::digest::SHA256, destination.to_string_lossy().as_bytes());
+    let suffix: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    temporary_directory.join(format!("flowdm-{suffix}.part"))
 }
 
 // Redirects are opt-in. Cross-origin redirects are accepted only from HTTPS
@@ -654,6 +666,8 @@ pub struct TransferState {
     destination: PathBuf,
     part: PathBuf,
     file: Option<File>,
+    server_modified: Option<std::time::SystemTime>,
+    use_server_creation_date: bool,
 }
 impl TransferState {
     pub(crate) fn can_retry_network(&self, url: &str) -> bool {
@@ -687,6 +701,18 @@ impl TransferState {
     pub fn new(destination: &Path) -> io::Result<Self> {
         validate_destination(destination)?;
         let part = part_path(destination);
+        let file = OpenOptions::new().write(true).read(true).create_new(true).share_mode(0).open(&part)?;
+        Ok(Self { bytes: 0, total: None, validator: None, segments: None,
+            destination: destination.to_owned(), part, file: Some(file), server_modified: None,
+            use_server_creation_date: false })
+    }
+    pub fn new_in_temporary_directory(destination: &Path, temporary_directory: &Path) -> io::Result<Self> {
+        validate_destination(destination)?;
+        if !temporary_directory.is_absolute() {
+            return Err(invalid("A pasta temporária precisa ser um caminho absoluto."));
+        }
+        fs::create_dir_all(temporary_directory)?;
+        let part = temporary_part_path(destination, temporary_directory);
         let file = OpenOptions::new()
             .write(true)
             .read(true)
@@ -701,7 +727,12 @@ impl TransferState {
             destination: destination.to_owned(),
             part,
             file: Some(file),
+            server_modified: None,
+            use_server_creation_date: false,
         })
+    }
+    pub fn set_server_creation_date_enabled(&mut self, enabled: bool) {
+        self.use_server_creation_date = enabled;
     }
 
     pub fn open_empty_partial(destination: &Path) -> io::Result<Self> {
@@ -723,8 +754,75 @@ impl TransferState {
             destination: destination.to_owned(),
             part,
             file: Some(file),
+            server_modified: None,
+            use_server_creation_date: false,
         })
     }
+}
+fn response_modified_time(request: Handle) -> Option<std::time::SystemTime> {
+    unsafe { header(request, "Last-Modified").ok().flatten() }
+        .and_then(|value| parse_server_modified_time(&value))
+}
+fn parse_server_modified_time(value: &str) -> Option<std::time::SystemTime> {
+    httpdate::parse_http_date(value.trim()).ok()
+}
+fn apply_server_creation_time(file: &File, enabled: bool, modified: Option<std::time::SystemTime>) -> io::Result<()> {
+    if enabled {
+        if let Some(created) = modified {
+            file.set_times(std::fs::FileTimes::new().set_created(created))?;
+        }
+    }
+    Ok(())
+}
+fn publish_partial(state: &TransferState) -> io::Result<()> {
+    static PUBLISH_ID: AtomicU64 = AtomicU64::new(1);
+    let mut stage_name = state.destination.as_os_str().to_os_string();
+    stage_name.push(format!(
+        ".flowdm-publish-{}-{}.tmp",
+        std::process::id(),
+        PUBLISH_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let stage = PathBuf::from(stage_name);
+    let result: io::Result<()> = (|| {
+        let reopened_source;
+        let source = if let Some(file) = state.file.as_ref() {
+            file
+        } else {
+            reopened_source = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&state.part)?;
+            &reopened_source
+        };
+        apply_server_creation_time(source, state.use_server_creation_date, state.server_modified)?;
+        let mut input = source.try_clone()?;
+        input.seek(SeekFrom::Start(0))?;
+        let mut output = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&stage)?;
+        io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        apply_server_creation_time(&output, state.use_server_creation_date, state.server_modified)?;
+        drop(output);
+        // The stage lives beside the destination, so this remains an atomic
+        // same-volume move even when the selected temporary folder is elsewhere.
+        let source_wide = stage.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+        let destination_wide = state.destination.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+        if unsafe { MoveFileW(source_wide.as_ptr(), destination_wide.as_ptr()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&stage);
+    } else {
+        let _ = fs::remove_file(&state.part);
+    }
+    result
 }
 fn validate_destination(destination: &Path) -> io::Result<()> {
     if !destination.is_absolute() || destination.file_name().is_none() {
@@ -1007,8 +1105,7 @@ fn run_transfer_into_with_probe(
         file.sync_all()?;
         verify_google_archive_before_publish(file, state.validator.as_deref())?;
         drop(state.file.take());
-        fs::hard_link(&state.part, &state.destination)?;
-        let _ = fs::remove_file(&state.part);
+        publish_partial(state)?;
         return Ok(TransferOutcome::Completed);
     }
     let resuming = retry || state.bytes > 0;
@@ -1037,6 +1134,7 @@ fn run_transfer_into_with_probe(
     let request = &response.request;
     let status = response.status;
     unsafe {
+        if let Some(modified) = response_modified_time(request.0) { state.server_modified = Some(modified); }
         let validator = response_validator(request.0, url)?;
         let restarted_from_zero = resuming && status == 200;
         if restarted_from_zero && validator.is_none() {
@@ -1164,8 +1262,7 @@ fn run_transfer_into_with_probe(
         verify_google_archive_before_publish(file, state.validator.as_deref())?;
         let file = state.file.take().unwrap();
         drop(file);
-        fs::hard_link(&state.part, &state.destination)?;
-        let _ = fs::remove_file(&state.part);
+        publish_partial(state)?;
         Ok(TransferOutcome::Completed)
     }
 }

@@ -555,6 +555,7 @@ struct App {
     shine: u32,
     show_complete: bool,
     default_connections: u8,
+    use_server_creation_date: bool,
     settings_blocked: bool,
     update_window: Hwnd,
     update_release: Option<UpdateRelease>,
@@ -6322,31 +6323,16 @@ unsafe fn open_options() {
         5208,
         [42, 400, 450, 27],
     );
-    set_check(h, 5208, false);
-    enable(h, 5208, false);
+    set_check(h, 5208, (*APP).use_server_creation_date);
+    enable(h, 5208, true);
     label(h, ui_text("Pasta temporária"), 5209, [28, 440, 460, 25]);
-    let temp_config = (*APP).persistence_dir.join("temporary-folder.txt");
-    let temp_folder = std::fs::read_to_string(&temp_config).ok()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| (*APP).persistence_dir.join("Temp"));
+    let temp_folder = temporary_folder_path(&(*APP).persistence_dir);
     let temp_display = format!("{}\\", temp_folder.to_string_lossy());
     edit(h, &temp_display, 5210, [42, 467, 345, 32]);
     SendMessageW(item(h, 5210), 0x00cf, 1, 0); // EM_SETREADONLY
     button(h, ui_text("Procurar"), 5211, [395, 467, 98, 32]);
-    label(
-        h,
-        "Indisponível nesta versão: downloads usam arquivos parciais junto ao destino.",
-        5215,
-        [42, 506, 450, 25],
-    );
-    label(
-        h,
-        "A pasta temporária configurada abaixo ainda não é aplicada aos downloads.",
-        5216,
-        [42, 532, 450, 44],
-    );
-    label(h, "Data de criação fornecida pelo servidor também não é aplicada.", 5217, [42, 575, 450, 22]);
-    enable(h, 5211, false);
+    label(h, ui_text("A pasta temporária é necessária para salvar as partes do arquivo durante o download."), 5215, [42, 506, 450, 44]);
+    enable(h, 5211, true);
     for id in [5203, 5206, 5207, 5210, 5212] {
         enable(h, id, true);
     }
@@ -8192,16 +8178,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         5211 if h == (*APP).options => {
-            let configured = (*APP).persistence_dir.join("temporary-folder.txt");
-            let current = std::fs::read_to_string(&configured).ok()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| (*APP).persistence_dir.join("Temp"));
+            let current = temporary_folder_path(&(*APP).persistence_dir);
             if let Some(folder) = browse_for_folder(h, 5210, current) {
-                let path = folder.trim_end_matches('\\').to_string();
-                if let Err(error) = std::fs::create_dir_all(&path)
-                    .and_then(|_| std::fs::write(configured, &path)) {
+                let path = PathBuf::from(folder);
+                if let Err(error) = save_temporary_folder(&(*APP).persistence_dir, &path) {
                     MessageBoxW(h, wide(&format!("Não foi possível salvar a pasta temporária: {error}")).as_ptr(),
                         wide("FlowDM").as_ptr(), 0x30);
+                } else {
+                    set_text(item(h, 5210), &format!("{}\\", path.to_string_lossy()));
                 }
             }
         }
@@ -8388,6 +8372,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 dark: check(h, 533),
                 remember_path: check(h, 534),
                 language: (*APP).language,
+                use_server_creation_date: check(h, 5208),
                 ..active_user_settings()
             };
             if (*APP).settings_blocked {
@@ -8437,6 +8422,7 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             (*APP).default_connections = settings.connections;
             (*APP).show_complete = settings.show_complete;
             (*APP).remember_path = settings.remember_path;
+            (*APP).use_server_creation_date = settings.use_server_creation_date;
             (*APP).dark = settings.dark;
             if !(*APP).progress.is_null() {
                 set_check((*APP).progress, 261, settings.show_complete);
@@ -9413,6 +9399,7 @@ pub fn run() {
             shine: 0,
             show_complete: true,
             default_connections: 8,
+            use_server_creation_date: false,
             settings_blocked: false,
             update_window: null_mut(),
             update_release: None,
@@ -10411,6 +10398,9 @@ unsafe fn start_real(idx: usize) {
         return;
     }
     let saved_state = job.state.take();
+    let destination = PathBuf::from(&d.destination);
+    let temporary_directory = temporary_folder_path(&(*APP).persistence_dir);
+    let temporary_partial = crate::transport::temporary_part_path_public(&destination, &temporary_directory);
     // Clear the previous pause before starting: a new worker may exhaust the quota immediately.
     let _ = (*APP).volume_quota.clear_paused(d.id);
     (*APP).quota_paused.remove(&d.id);
@@ -10433,9 +10423,10 @@ unsafe fn start_real(idx: usize) {
             return;
         }
         sync_all_real_limits_for_count(prospective_count);
-        Ok(Worker::resume_with_quota(
+        Ok(Worker::resume_with_quota_and_save_options(
             d.url.clone(),
             state,
+            (*APP).use_server_creation_date,
             d.connections,
             options,
             initial_rate,
@@ -10443,14 +10434,16 @@ unsafe fn start_real(idx: usize) {
             d.id,
             d.status != Status::Queued,
         ))
-    } else if crate::transport::part_path_public(&PathBuf::from(&d.destination)).exists() {
+    } else if crate::transport::part_path_public(&destination).exists() || temporary_partial.exists() {
         Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             ui_text("Existe parcial sem metadados válidos. Escolha outro destino para não sobrescrevê-lo."),
         ))
     } else {
         sync_all_real_limits_for_count(prospective_count);
-        Worker::start_with_quota(d.url.clone(), &PathBuf::from(&d.destination), d.connections, options, initial_rate, (*APP).volume_quota.clone(), d.id, d.status != Status::Queued)
+        Worker::start_with_quota_and_save_options(d.url.clone(), &destination, &temporary_directory,
+            (*APP).use_server_creation_date, d.connections, options, initial_rate,
+            (*APP).volume_quota.clone(), d.id, d.status != Status::Queued)
     };
     match worker {
         Ok(worker) => {

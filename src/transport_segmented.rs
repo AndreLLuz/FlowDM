@@ -64,7 +64,7 @@ fn identity_encoding(request: Handle) -> io::Result<bool> {
 /// to the unchanged streaming engine, including servers without strong ETag.
 enum ProbeResult {
     Stream(RangeRequest),
-    Segmented(u64, String),
+    Segmented(u64, String, Option<std::time::SystemTime>),
     RetryUnsegmented(Option<(u64, String)>),
 }
 fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeResult> {
@@ -102,7 +102,7 @@ fn probe_segments(url: &str, options: &HttpRequestOptions) -> io::Result<ProbeRe
         if total < 2 * 65536 {
             ProbeResult::RetryUnsegmented(Some((total, tag)))
         } else {
-            ProbeResult::Segmented(total, tag)
+            ProbeResult::Segmented(total, tag, response_modified_time(request.request.0))
         }
     }))
 }
@@ -121,6 +121,7 @@ fn stream_probe_response(
     if !identity_encoding(request.request.0)? {
         return Err(invalid("Codificacao HTTP nao suportada."));
     }
+    if let Some(modified) = response_modified_time(request.request.0) { state.server_modified = Some(modified); }
     state.total = unsafe { content_length(request.request.0)? };
     state.validator = if request.redirected { None } else { unsafe { strong_etag(header(request.request.0, "ETag")?) } };
     // The server returned HTTP 200 to an explicit Range request.
@@ -169,8 +170,7 @@ fn stream_probe_response(
     }
     file.sync_all()?;
     drop(state.file.take());
-    fs::hard_link(&state.part, &state.destination)?;
-    let _ = fs::remove_file(&state.part);
+    publish_partial(state)?;
     Ok(TransferOutcome::Completed)
 }
 enum RangeEvent {
@@ -304,10 +304,12 @@ pub(crate) fn run_transfer_attempt(
             });
           }
           ProbeResult::RetryUnsegmented(proof) => verified_range = proof,
-          ProbeResult::Segmented(total, validator) if requested == 1 => {
+          ProbeResult::Segmented(total, validator, modified) if requested == 1 => {
             verified_range = Some((total, validator));
+            state.server_modified = modified;
           }
-          ProbeResult::Segmented(total, validator) => {
+          ProbeResult::Segmented(total, validator, modified) => {
+            state.server_modified = modified;
             let effective = (total / 65536).max(1).min(u64::from(requested));
             if effective == 1 {
                 verified_range = Some((total, validator));
@@ -426,8 +428,7 @@ pub(crate) fn run_transfer_attempt(
     }
     verify_google_archive_before_publish(state.file.as_mut().unwrap(), state.validator.as_deref())?;
     drop(state.file.take());
-    fs::hard_link(&state.part, &state.destination)?;
-    let _ = fs::remove_file(&state.part);
+    publish_partial(state)?;
     Ok(TransferOutcome::Completed)
 }
 
