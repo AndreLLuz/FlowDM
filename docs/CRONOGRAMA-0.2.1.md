@@ -6,7 +6,7 @@
 | 02 | Teclas especiais para impedir/forçar captura, com teclas independentes e clique direito | 🟢 Concluído |
 | 03 | Reinício automático aproveitando o HTTP 200 de retomada com If-Range, gravando do byte zero sem nova requisição | 🟢 Concluído |
 | 04 | Segunda abertura traz a janela existente | 🟢 Concluído |
-| 05 | Conferir abas Salvar, Downloads, Conexão, Proxy/Socks, Sites e Usuários, Dial Up/VPN e Sons | 🔴 Pendente |
+| 05 | Conferir abas Salvar, Downloads, Conexão, Proxy/Socks, Sites e Usuários, Dial Up/VPN e Sons | 🟢 Concluído |
 | 06 | Regressão e atualização automática na VM | 🔴 Pendente |
 | 07 | Notas, pacote, VM e publicação, conferindo About, README e notas | 🔴 Pendente |
 

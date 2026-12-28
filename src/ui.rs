@@ -5774,6 +5774,49 @@ const SOUND_EVENTS: [&str; 4] = [
     "Download concluído", "Falha no download", "Fila iniciada", "Fila encerrada",
 ];
 
+fn decoded_sound_event(data: &[u8], row: usize) -> Option<(bool, String)> {
+    let values: Vec<(bool, String)> = serde_json::from_slice(data).ok()?;
+    values.get(row).cloned()
+}
+
+fn configured_sound_event(data: &[u8], row: usize) -> Option<String> {
+    let (enabled, path) = decoded_sound_event(data, row)?;
+    (enabled && !path.trim().is_empty()).then_some(path)
+}
+
+#[cfg(test)]
+mod sound_event_tests {
+    use super::{configured_sound_event, decoded_sound_event};
+
+    #[test]
+    fn sound_event_requires_enabled_and_nonempty_path() {
+        let data = br#"[[true,"C:\\sounds\\done.wav"],[false,"C:\\sounds\\fail.wav"]]"#;
+        assert_eq!(configured_sound_event(data, 0).as_deref(), Some("C:\\sounds\\done.wav"));
+        assert_eq!(configured_sound_event(data, 1), None);
+        assert_eq!(configured_sound_event(data, 2), None);
+    }
+
+    #[test]
+    fn sound_event_ignores_malformed_or_empty_configuration() {
+        assert_eq!(decoded_sound_event(b"not json", 0), None);
+        assert_eq!(configured_sound_event(br#"[[true,"  "]]"#, 0), None);
+    }
+}
+
+unsafe fn play_sound_event(row: usize) {
+    if row >= SOUND_EVENTS.len() {
+        return;
+    }
+    let path = (*APP).persistence_dir.join("sound-events.json");
+    let Some(sound) = std::fs::read(path)
+        .ok()
+        .and_then(|bytes| configured_sound_event(&bytes, row))
+    else {
+        return;
+    };
+    let _ = PlaySoundW(wide(&sound).as_ptr(), null_mut(), 0x20000 | 1 | 2);
+}
+
 const BROWSE_SOUND_EVENT_MESSAGE: u32 = 0x8004;
 
 #[repr(C)]
@@ -6280,6 +6323,7 @@ unsafe fn open_options() {
         [42, 400, 450, 27],
     );
     set_check(h, 5208, false);
+    enable(h, 5208, false);
     label(h, ui_text("Pasta temporária"), 5209, [28, 440, 460, 25]);
     let temp_config = (*APP).persistence_dir.join("temporary-folder.txt");
     let temp_folder = std::fs::read_to_string(&temp_config).ok()
@@ -6291,17 +6335,19 @@ unsafe fn open_options() {
     button(h, ui_text("Procurar"), 5211, [395, 467, 98, 32]);
     label(
         h,
-        ui_text("A pasta temporária é necessária para salvar as partes do arquivo durante o download."),
+        "Indisponível nesta versão: downloads usam arquivos parciais junto ao destino.",
         5215,
         [42, 506, 450, 25],
     );
     label(
         h,
-        ui_text("Se você tem vários discos rígidos no computador, poderá usar diferentes pastas (discos) para o arquivo \"Temporário\" e também para \"Salvar em\" a fim de obter maior velocidade ao unir as partes dos arquivos baixados."),
+        "A pasta temporária configurada abaixo ainda não é aplicada aos downloads.",
         5216,
         [42, 532, 450, 44],
     );
-    for id in [5203, 5206, 5207, 5208, 5210, 5211, 5212] {
+    label(h, "Data de criação fornecida pelo servidor também não é aplicada.", 5217, [42, 575, 450, 22]);
+    enable(h, 5211, false);
+    for id in [5203, 5206, 5207, 5210, 5212] {
         enable(h, id, true);
     }
     set_small_control_font(h, 5203, 10);
@@ -6351,7 +6397,8 @@ unsafe fn open_options() {
     edit(h, &user_agent, 5317, [28, 475, 466, 28]);
     label(h, ui_text("Configurar verificação contra vírus"), 5319, [28, 532, 358, 24]);
     button(h, ui_text("Editar..."), 5320, [395, 527, 99, 28]);
-    for id in [5305, 5306] { enable(h, id, true); }
+    label(h, "Personalização dos diálogos e verificação antivírus indisponíveis nesta versão.", 5318, [28, 565, 466, 30]);
+    for id in [5302, 5304, 5305, 5306, 5320] { enable(h, id, false); }
 
     label(h, ui_text("Tipo de conexão"), 5400, [300, 76, 195, 28]);
     set_control_font_weight(h, 5400, 12, 700);
@@ -6449,6 +6496,10 @@ unsafe fn open_options() {
     for id in [5521, 5523, 5528, 5529, 5530, 5532, 5533, 5534, 5535, 5540] {
         enable(h, id, false);
     }
+    label(h, "Proxy/Socks ainda não é aplicado aos downloads nesta versão; controles desativados.", 5538, [28, 565, 466, 30]);
+    for id in [5501, 5502, 5510, 5511, 5512, 5513, 5521, 5523, 5524, 5528, 5529, 5530, 5532, 5533, 5534, 5535, 5540] {
+        enable(h, id, false);
+    }
 
     label(
         h,
@@ -6462,6 +6513,8 @@ unsafe fn open_options() {
     button(h, ui_text("Editar"), 5606, [155, 460, 95, 28]);
     button(h, ui_text("Apagar"), 5607, [270, 460, 95, 28]);
     refresh_site_users(h);
+    label(h, "Usuários e senhas ainda não são salvos nem usados nos downloads; controles desativados.", 5608, [28, 500, 466, 34]);
+    for id in [5604, 5605, 5606, 5607] { enable(h, id, false); }
 
     label(
         h,
@@ -6493,6 +6546,8 @@ unsafe fn open_options() {
     edit(h, "30", 5716, [306, 463, 56, 28]);
     label(h, "segundos", 5717, [372, 469, 92, 24]);
     update_dialup_controls(h);
+    label(h, "Dial Up/VPN não está conectado ao motor de downloads nesta versão; controles desativados.", 5718, [28, 520, 466, 38]);
+    for id in 5701..=5717 { enable(h, id, false); }
 
     label(
         h,
@@ -6510,14 +6565,13 @@ unsafe fn open_options() {
     let sounds = list_create(h, 5804, [28, 151, 466, 302], &["Evento", "Arquivo de som"], &[235, 224]);
     (*APP).sound_programmatic_update = true;
     SendMessageW(sounds, 0x1036, 4, 4);
-    let saved: Vec<(bool, String)> = std::fs::read((*APP).persistence_dir.join("sound-events.json"))
-        .ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
+    let saved = std::fs::read((*APP).persistence_dir.join("sound-events.json")).ok();
     for (row, event) in SOUND_EVENTS.iter().enumerate() {
         cell(sounds, row, 0, event, true);
-        if let Some((checked, path)) = saved.get(row) {
-            cell(sounds, row, 1, path, false);
+        if let Some((checked, path)) = saved.as_deref().and_then(|data| decoded_sound_event(data, row)) {
+            cell(sounds, row, 1, &path, false);
             let mut state: LvItem = zeroed();
-            state.state = if *checked && !path.is_empty() { 0x2000 } else { 0x1000 };
+            state.state = if checked && !path.is_empty() { 0x2000 } else { 0x1000 };
             state.state_mask = 0xf000;
             SendMessageW(sounds, 0x102b, row, &state as *const _ as isize);
         }
@@ -10645,7 +10699,10 @@ unsafe fn poll_real() {
                                 });
                                 let manual_stop = d.status == Status::Stopping && d.pause_reason == PauseReason::Manual;
                                 d.status = match outcome {
-                                    TransferOutcome::Completed => Status::Complete,
+                                    TransferOutcome::Completed => {
+                                        play_sound_event(0);
+                                        Status::Complete
+                                    }
                                     TransferOutcome::Paused => Status::Paused,
                                     TransferOutcome::QuotaPaused => Status::Paused,
                                     TransferOutcome::Cancelled => Status::Cancelled,
@@ -10669,6 +10726,7 @@ unsafe fn poll_real() {
                                 (*APP).persistence_dirty = true;
                             }
                             Err(e) => {
+                                play_sound_event(1);
                                 (d.parts, d.segment_lengths) = state.segment_snapshot();
                                 d.total = state.total.unwrap_or(0);
                                 d.total_known = state.total.is_some();

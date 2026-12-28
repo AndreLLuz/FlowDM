@@ -136,13 +136,17 @@ unsafe fn queue_start(queue_id: u64) {
     if (*APP).closing {
         return;
     }
-    let tasks = if let Some(q) = (*APP).queue_plan.get_mut(queue_id) {
+    let (started, tasks) = if let Some(q) = (*APP).queue_plan.get_mut(queue_id) {
+        let started = !q.active;
         q.active = true;
         (*APP).queue_dirty = true;
-        q.order.clone()
+        (started, q.order.clone())
     } else {
         return;
     };
+    if started {
+        play_sound_event(2);
+    }
     // Starting a queue must preserve individual manual pauses.
     let quota_available = (*APP).volume_quota.status().is_ok_and(|status| !status.full);
     for d in &mut (*APP).downloads {
@@ -169,9 +173,16 @@ unsafe fn queue_stop(queue_id: u64) {
     (*APP)
         .waiting_for_slot
         .retain(|id| (*APP).queue_plan.queue_for(*id) != queue_id);
-    if let Some(q) = (*APP).queue_plan.get_mut(queue_id) {
+    let stopped = if let Some(q) = (*APP).queue_plan.get_mut(queue_id) {
+        let stopped = q.active;
         q.active = false;
         (*APP).queue_dirty = true;
+        stopped
+    } else {
+        false
+    };
+    if stopped {
+        play_sound_event(3);
     }
     (*APP)
         .last_queue_stop

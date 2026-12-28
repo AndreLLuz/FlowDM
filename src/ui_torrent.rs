@@ -1659,6 +1659,7 @@ unsafe fn poll_torrent() {
                         refresh = true;
                     }
                     Event::Error(text) => {
+                        play_sound_event(1);
                         job.last_text = text.clone();
                         job.pending_start = false;
                         let d = &mut (&mut (*APP).downloads)[idx];
@@ -1684,6 +1685,7 @@ unsafe fn poll_torrent() {
                         if file_progress.len() == job.files.len() { job.file_progress = file_progress; }
                         job.last_text = text;
                         let d = &mut (&mut (*APP).downloads)[idx];
+                        let newly_completed = complete && d.status != Status::Complete;
                         d.description = ui_format("BitTorrent: enviado {}", &[format!("{}", size(uploaded_bytes))]);
                         d.total = total_bytes;
                         d.total_known = total_bytes > 0;
@@ -1716,6 +1718,9 @@ unsafe fn poll_torrent() {
                             d.last_attempt_at = transfer_local_timestamp();
                         }
                         if complete {
+                            if newly_completed {
+                                play_sound_event(0);
+                            }
                             d.pause_reason = PauseReason::Manual;
                             job.pending_start = false;
                         }
