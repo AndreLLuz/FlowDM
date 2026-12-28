@@ -1038,13 +1038,12 @@ fn run_transfer_into_with_probe(
     let status = response.status;
     unsafe {
         let validator = response_validator(request.0, url)?;
-        if resuming {
-            if status != 206 {
-                control.set_resume_capability(Some(false));
-                return Err(io::Error::other(
-                    "Servidor não honrou a retomada (esperado 206).",
-                ));
-            }
+        let restarted_from_zero = resuming && status == 200;
+        if restarted_from_zero && validator.is_none() {
+            control.set_resume_capability(Some(false));
+            return Err(invalid("Resposta 200 sem validador forte para reinício seguro."));
+        }
+        if resuming && status == 206 {
             let parsed = match header(request.0, "Content-Range")?
                 .ok_or_else(|| invalid("Content-Range ausente."))
                 .and_then(|range| parse_content_range(&range))
@@ -1065,12 +1064,22 @@ fn run_transfer_into_with_probe(
                 control.set_resume_capability(Some(false));
                 return Err(invalid("ETag ausente ou divergente durante a retomada."));
             }
+        } else if resuming && status != 200 {
+            control.set_resume_capability(Some(false));
+            return Err(io::Error::other(format!(
+                "Servidor não honrou a retomada (HTTP {status})."
+            )));
         } else if status != 200 {
             return Err(io::Error::other(format!(
                 "Resposta HTTP {status}; arquivo não salvo."
             )));
         }
-        if !resuming {
+        if !resuming || restarted_from_zero {
+            if restarted_from_zero {
+                file.set_len(0)?;
+                state.bytes = 0;
+                remove_recovery(&state.destination)?;
+            }
             state.total = content_length(request.0)?;
             state.validator = if response.redirected {
                 None
@@ -1083,7 +1092,7 @@ fn run_transfer_into_with_probe(
             control.set_resume_capability(Some(false));
             return Err(invalid("Codificação incompatível com a retomada."));
         }
-        if resuming && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
+        if resuming && !restarted_from_zero && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
         {
             control.set_resume_capability(Some(false));
             return Err(invalid("Content-Length incompatível com a retomada."));
@@ -1630,7 +1639,7 @@ mod tests {
     fn resume_sends_range_and_appends_matching_response() {
         let (url, thread) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
         let dest = output();
-        let state = resumable(&dest);
+        let mut state = resumable(&dest);
         let (outcome, _) =
             run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
         let request = thread.join().unwrap();
@@ -1642,17 +1651,42 @@ mod tests {
         fs::remove_dir(dest.parent().unwrap()).unwrap();
     }
     #[test]
+    fn resume_200_restarts_from_zero_without_second_request() {
+        let (url, server) = serve_checked(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v2\"\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nnewcontent",
+        );
+        let dest = output();
+        let mut state = resumable(&dest);
+        let part = part_path(&dest);
+        let recovery = state.snapshot_for_recovery(&url).unwrap().unwrap();
+        save_recovery(&dest, &recovery).unwrap();
+        let (outcome, _) = run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
+        let request = server.join().unwrap();
+        assert!(request.contains("Range: bytes=5-"));
+        assert!(request.contains("If-Range: \"v1\""));
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), b"newcontent");
+        assert!(!part.exists());
+        assert!(!resume_path(&dest).exists());
+        fs::remove_file(&dest).unwrap();
+        fs::remove_dir(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
     fn ignored_range_does_not_change_prefix() {
         let (url, thread) = serve_checked(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nother",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"v2\"\r\nConnection: close\r\n\r\nother",
         );
         let dest = output();
         let state = resumable(&dest);
         let part = part_path(&dest);
-        assert!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).is_err());
-        thread.join().unwrap();
-        assert_eq!(fs::read(&part).unwrap(), b"hello");
-        fs::remove_file(part).unwrap();
+        let (outcome, _) = run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
+        let request = thread.join().unwrap();
+        assert!(request.contains("Range: bytes=5-"));
+        assert!(request.contains("If-Range: \"v1\""));
+        assert_eq!(outcome, TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), b"other");
+        assert!(!part.exists());
+        fs::remove_file(&dest).unwrap();
         fs::remove_dir(dest.parent().unwrap()).unwrap();
     }
     #[test]
@@ -1695,7 +1729,6 @@ mod tests {
     #[test]
     fn divergent_resume_response_matrix_preserves_partial_and_recovery() {
         let cases: &[(&str, &'static [u8])] = &[
-            ("status-200", b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nother"),
             ("status-416", b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
             ("missing-content-range", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
             ("malformed-content-range", b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes x-y/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld"),
