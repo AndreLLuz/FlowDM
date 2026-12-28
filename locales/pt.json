@@ -467,6 +467,7 @@
   "Endereço ou destino inválido, ocupado ou protegido pelo download.": "Endereço ou destino inválido, ocupado ou protegido pelo download.",
   "Arquivo não encontrado ou excluído": "File not found or deleted",
   "O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.": "The completed file was not found at its saved destination; it may have been deleted or moved.",
+  "Arquivo excluído": "File deleted",
   "Ações de sistema em desenvolvimento.": "System actions are under development.",
   "Desmarque o aviso de conclusão para configurar as opções abaixo.": "Uncheck the completion message to configure the options below.",
   "Desligar": "Shut down",

@@ -224,6 +224,7 @@
   "Aguardando término da operação...": "Waiting for the operation to finish...",
   "Error — open details": "Error — open details",
   "O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.": "The completed file was not found at its saved destination; it may have been deleted or moved.",
+  "Arquivo excluído": "File deleted",
   "Erro — abrir detalhes": "Error — open details",
   "Colunas": "Columns",
   "Selecione as colunas que você gostaria de deixar visíveis. Utilize os botões mover para cima e mover para baixo para organizar as colunas.": "Select the columns you would like to make visible. Use the move up and move down buttons to arrange the columns.",

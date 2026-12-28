@@ -692,7 +692,7 @@ unsafe fn status(d: &Download) -> String {
         }
         Status::Paused => tr((*APP).language, "paused").into(),
         Status::Queued => tr((*APP).language, "queued").into(),
-        Status::Complete => tr((*APP).language, "complete").into(),
+        Status::Complete => completed_status_label(d, (*APP).language).into(),
         Status::Cancelled => tr((*APP).language, "cancelled").into(),
         Status::Stopping => {
             if (*APP).language == 0 {
@@ -3012,12 +3012,12 @@ fn cancelled_row_cells(d: &Download, language: u8) -> (String, String, String) {
     (tr(language, "cancelled").into(), String::new(), String::new())
 }
 
-fn list_progress_value(d: &Download, language: u8) -> Option<String> {
+pub(crate) fn list_progress_value(d: &Download, language: u8) -> Option<String> {
     if d.status == Status::Cancelled {
         return Some(tr(language, "cancelled").into());
     }
     if d.status == Status::Complete {
-        return Some(ui_text("Completo").into());
+        return Some(completed_status_label(d, language).into());
     }
     (d.total_known && d.total > 0 && d.status != Status::Queued).then(|| {
         let pct = format!("{}%", decimal(d.list_fraction() * 100.0, 2));
@@ -3027,6 +3027,14 @@ fn list_progress_value(d: &Download, language: u8) -> Option<String> {
             pct
         }
     })
+}
+
+fn completed_status_label(d: &Download, language: u8) -> &'static str {
+    if d.real && !torrent_source(&d.url) && !Path::new(&d.destination).is_file() {
+        tr(language, "Arquivo excluído")
+    } else {
+        tr(language, "complete")
+    }
 }
 
 unsafe fn update_list() {

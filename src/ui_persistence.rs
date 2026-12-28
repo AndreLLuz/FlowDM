@@ -514,18 +514,30 @@ unsafe fn save_persisted_downloads() -> io::Result<()> {
     (*APP).persistence_dirty = false;
     Ok(())
 }
-fn restore_download_record(mut d: Download, language: u8) -> (Download, Option<crate::transport::TransferState>) {
-    restore_download_record_with_options(d, language, false)
+#[cfg(test)]
+pub(crate) fn restore_download_record(
+    d: Download,
+    _language: u8,
+) -> (Download, Option<crate::transport::TransferState>) {
+    restore_download_record_with_options(d, false)
 }
-fn restore_download_record_with_options(mut d: Download, language: u8, ignore_partial_mtime: bool) -> (Download, Option<crate::transport::TransferState>) {
+fn restore_download_record_with_options(
+    mut d: Download,
+    ignore_partial_mtime: bool,
+) -> (Download, Option<crate::transport::TransferState>) {
     let dest = PathBuf::from(&d.destination);
     let part = crate::transport::part_path_public(&dest);
     let mut recovered_state = None;
+    // Older builds changed a completed download to Error when the final file
+    // was missing. Recover that historical completion without treating it as
+    // resumable partial data.
+    if d.status == Status::Error && is_missing_completed_file_record(&d) {
+        d.status = Status::Complete;
+        d.error.clear();
+    }
     if d.status == Status::Complete {
-        if !dest.is_file() {
-            d.status = Status::Error;
-            d.error = tr(language, "O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.").into();
-        }
+        // Completion is a historical fact. Availability is presented by the
+        // UI from the destination path, so a missing file never becomes 99.99%.
     } else if part.exists() {
         let recovery = crate::transport::load_recovery(&dest).and_then(|meta| {
             if meta.url != d.url {
@@ -570,6 +582,22 @@ fn restore_download_record_with_options(mut d: Download, language: u8, ignore_pa
     (d, recovered_state)
 }
 
+fn is_missing_completed_file_error(error: &str) -> bool {
+    error == "Arquivo concluído não encontrado no destino salvo."
+        || error.contains("não foi encontrado no destino salvo")
+        || error.contains("was not found at its saved destination")
+}
+
+fn is_missing_completed_file_record(download: &Download) -> bool {
+    if is_missing_completed_file_error(&download.error) {
+        return true;
+    }
+    download.total_known
+        && download.total > 0
+        && download.downloaded() >= download.total
+        && download.error == "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito."
+}
+
 fn record_manual_pause(d: &mut Download, quota: &crate::volume_quota::VolumeQuota) -> io::Result<()> {
     d.pause_reason = PauseReason::Manual;
     quota.clear_paused(d.id)
@@ -590,7 +618,7 @@ unsafe fn load_persisted_downloads() {
     let ignore_partial_mtime = read_download_preferences(&(*APP).persistence_dir)
         .map(|preferences| preferences.ignore_partial_mtime).unwrap_or(false);
     for d in records {
-        let (d, state) = restore_download_record_with_options(d, (*APP).language, ignore_partial_mtime);
+        let (d, state) = restore_download_record_with_options(d, ignore_partial_mtime);
         if let Some(state) = state {
             (*APP).jobs.insert(
                 d.id,
@@ -1000,9 +1028,13 @@ mod persistence_catalog_tests {
         let (complete, state) = restore_download_record(http_record(&complete_dest, Status::Complete), 0);
         assert_eq!(complete.status, Status::Complete);
         assert!(state.is_none());
+        assert_eq!(
+            crate::ui::list_progress_value(&complete, 28).as_deref(),
+            Some("Completo")
+        );
         let missing_complete_dest = dir.join("missing-complete.bin");
         let (missing_complete, _) = restore_download_record(http_record(&missing_complete_dest, Status::Complete), 0);
-        assert_eq!(missing_complete.status, Status::Error);
+        assert_eq!(missing_complete.status, Status::Complete);
         let cancelled_dest = dir.join("cancelled.bin");
         let (cancelled, state) = restore_download_record(http_record(&cancelled_dest, Status::Cancelled), 0);
         assert_eq!(cancelled.status, Status::Cancelled);
@@ -1020,6 +1052,90 @@ mod persistence_catalog_tests {
         let (restored_error, state) = restore_download_record(error_record, 0);
         assert_eq!(restored_error.status, Status::Paused);
         assert_eq!(state.unwrap().bytes, 9);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn completed_download_stays_complete_after_final_file_is_deleted_and_app_reopens() {
+        let dir = test_dir("deleted-completed-file");
+        let destination = dir.join("already-complete.bin");
+        std::fs::write(&destination, b"download finished").unwrap();
+        let mut record = http_record(&destination, Status::Complete);
+        record.total = 17;
+        record.total_known = true;
+        record.parts[0] = 17;
+        write_catalog_file(&dir, &[record]).unwrap();
+
+        // The file is removed after a successful download, before the next launch.
+        std::fs::remove_file(&destination).unwrap();
+        let record = read_catalog_file(&dir).unwrap().remove(0);
+        let (restored, state) = restore_download_record(record, 0);
+
+        assert_eq!(restored.status, Status::Complete);
+        assert!(state.is_none());
+        assert_eq!(
+            crate::ui::list_progress_value(&restored, 28).as_deref(),
+            Some("Arquivo excluído")
+        );
+        assert!(!restored.destination.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_missing_completed_file_error_is_migrated_to_complete_on_reopen() {
+        let dir = test_dir("legacy-deleted-completed-file");
+        let destination = dir.join("already-complete.bin");
+        let mut record = http_record(&destination, Status::Error);
+        record.total = 100;
+        record.total_known = true;
+        record.parts[0] = 100;
+        record.error = "O arquivo concluído não foi encontrado no destino salvo; pode ter sido apagado ou movido.".into();
+
+        let (restored, state) = restore_download_record(record, 0);
+
+        assert_eq!(restored.status, Status::Complete);
+        assert!(state.is_none());
+        assert_eq!(
+            crate::ui::list_progress_value(&restored, 28).as_deref(),
+            Some("Arquivo excluído")
+        );
+
+        let mut partial = http_record(&destination, Status::Error);
+        partial.total = 100;
+        partial.total_known = true;
+        partial.parts[0] = 50;
+        partial.error = "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
+        let (partial, _) = restore_download_record(partial, 0);
+        assert_eq!(partial.status, Status::Error);
+        assert_eq!(
+            crate::ui::list_progress_value(&partial, 28).as_deref(),
+            Some("50,00%")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_completed_error_after_missing_partial_restart_is_migrated_on_reopen() {
+        let dir = test_dir("legacy-missing-partial-after-complete");
+        let destination = dir.join("already-complete.bin");
+        let mut record = http_record(&destination, Status::Error);
+        record.total = 100;
+        record.total_known = true;
+        record.parts[0] = 100;
+        // This is the catalog state produced by the older recovery path after
+        // it had already replaced the original completed-file error message.
+        record.error = "Arquivo parcial anterior não encontrado; nenhum dado foi sobrescrito.".into();
+        write_catalog_file(&dir, &[record]).unwrap();
+
+        let persisted = read_catalog_file(&dir).unwrap().remove(0);
+        let (restored, state) = restore_download_record(persisted, 0);
+
+        assert_eq!(restored.status, Status::Complete);
+        assert!(state.is_none());
+        assert_eq!(
+            crate::ui::list_progress_value(&restored, 28).as_deref(),
+            Some("Arquivo excluído")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
