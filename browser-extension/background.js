@@ -1,6 +1,7 @@
 "use strict";
 importScripts("capture.js");
 importScripts("context-menu.js");
+importScripts("panel-policy.js");
 const HOST="br.com.fluxodm.bridge",MENU=FLOWDM_LINK_MENU_ID;
 const defaults=FluxCapture.defaults;
 const LIMIT=35;
@@ -357,6 +358,22 @@ registerExtensionEvent(chrome.storage?.onChanged,(changes,area)=>{if(area==="loc
 refreshAction().catch(()=>{});
 registerExtensionEvent(chrome.runtime?.onMessage,(message,sender,reply)=>{
  if(sender.id!==chrome.runtime.id||!message||typeof message!=="object"||Array.isArray(message))return false;
+ if(message.type==="panelSettings" || message.type==="panelDownload"){
+  if(!sender.tab || !FluxCapture.safeUrl(sender.url))return false;
+  (async()=>{
+   const config=await state();
+   const prefs=await sendToHost({version:1,type:"getUiPreferences"});
+   const rules=await loadCaptureRules();
+   if(!config.enabled || !prefs?.ok || !prefs.panels || FluxCapture.excludedByRules(sender.url,rules))return {ok:false};
+   if(message.type==="panelSettings")return {ok:true,prefs:prefs.panels,rules};
+   const links=message.kind==="links";
+   const candidate=FlowPanel.direct(message.url);
+   if(!candidate || !FlowPanel.allowedPage(sender.url,prefs.panels,links) || FluxCapture.excludedByRules(candidate.url,rules))return {ok:false};
+   if(links ? !prefs.panels.links_enabled : (!prefs.panels.media_enabled || !FlowPanel.formats.has(candidate.ext) || !prefs.panels.formats.toLowerCase().split(/\s+/).includes(candidate.ext)))return {ok:false};
+   return sendUrl(candidate.url);
+  })().then(reply).catch(()=>reply({ok:false}));
+  return true;
+ }
  if(message.type==="specialKeyPressed"){
   if(Object.keys(message).some(key=>!["type","key"].includes(key))||!["Alt","Shift","Ctrl","Del","Ins"].includes(message.key)||!sender.tab||!Number.isInteger(sender.tab.id))return false;
   loadSpecialKeySettings(true).then(reply).catch(()=>reply({enabled:false,keys:[],force_enabled:false,force_keys:[]}));return true;

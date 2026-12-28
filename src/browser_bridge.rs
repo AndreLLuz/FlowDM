@@ -418,7 +418,7 @@ pub fn process_message(
         }
         Some("getUiPreferences") if obj.len() == 2 => {
             let prefs = crate::browser_rules::read_browser_ui_preferences();
-            json!({"ok":true,"context_download_link":prefs.context_download_link})
+            json!({"ok":true,"context_download_link":prefs.context_download_link,"panels":prefs.panels})
         }
         Some("saveUiPreferences")
             if obj.len() == 3
@@ -426,10 +426,9 @@ pub fn process_message(
                     .get("context_download_link")
                     .is_some_and(Value::is_boolean) =>
         {
-            let prefs = crate::browser_rules::BrowserUiPreferences {
-                context_download_link: obj["context_download_link"].as_bool().unwrap_or(true),
-            };
-            match crate::browser_rules::write_browser_ui_preferences(prefs) {
+            let mut prefs = crate::browser_rules::read_browser_ui_preferences();
+            prefs.context_download_link = obj["context_download_link"].as_bool().unwrap_or(true);
+            match crate::browser_rules::write_browser_ui_preferences(prefs.clone()) {
                 Ok(()) => json!({"ok":true,"context_download_link":prefs.context_download_link}),
                 Err(_) => json!({"ok":false,"error":"preferencias do navegador nao puderam ser salvas"}),
             }

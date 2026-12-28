@@ -5,16 +5,39 @@ use url::Url;
 const MAX_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BrowserUiPreferences {
     pub context_download_link: bool,
+    pub panels: PanelPreferences,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PanelPreferences {
+    pub media_enabled: bool,
+    pub media_compact: bool,
+    pub links_enabled: bool,
+    pub links_compact: bool,
+    pub formats: String,
+    pub minimum_kb: u32,
+    pub excluded_sites: String,
+    pub link_sites: String,
+}
+
+impl Default for PanelPreferences {
+    fn default() -> Self {
+        Self { media_enabled: true, media_compact: false, links_enabled: true,
+            links_compact: false, formats: "mp4 webm m4v ogv mp3 m4a aac wav ogg flac opus".into(), minimum_kb: 0,
+            excluded_sites: String::new(), link_sites: String::new() }
+    }
 }
 
 impl Default for BrowserUiPreferences {
     fn default() -> Self {
         Self {
             context_download_link: true,
+            panels: PanelPreferences::default(),
         }
     }
 }
@@ -737,10 +760,12 @@ mod tests {
     fn browser_ui_preferences_roundtrip_and_reject_unknown_fields() {
         let path = std::env::temp_dir().join(format!("flowdm-browser-ui-{}.json", std::process::id()));
         for enabled in [false, true] {
-            let prefs = BrowserUiPreferences { context_download_link: enabled };
-            write_browser_ui_preferences_to(&path, prefs).unwrap();
+            let prefs = BrowserUiPreferences { context_download_link: enabled, panels: PanelPreferences { media_compact: true, links_enabled: false, minimum_kb: 50, formats: "mp4 webm".into(), excluded_sites: "example.org".into(), link_sites: "example.net".into(), ..Default::default() } };
+            write_browser_ui_preferences_to(&path, prefs.clone()).unwrap();
             assert_eq!(read_browser_ui_preferences_from(&path), prefs);
         }
+        std::fs::write(&path, br#"{"context_download_link":false}"#).unwrap();
+        assert_eq!(read_browser_ui_preferences_from(&path), BrowserUiPreferences { context_download_link: false, ..Default::default() });
         std::fs::write(&path, br#"{"context_download_link":true,"unexpected":1}"#).unwrap();
         assert_eq!(read_browser_ui_preferences_from(&path), BrowserUiPreferences::default());
         let _ = std::fs::remove_file(path);

@@ -4733,202 +4733,28 @@ unsafe fn open_panel_custom_dialog() {
         present_window((*APP).panel_custom_window);
         return;
     }
-    let h = window(
-        ui_text("Personalizar painéis de Download do FlowDM nos navegadores"),
-        590,
-        650,
-        (*APP).options,
-        false,
-    );
+    let h = window(ui_text("Personalizar painéis de download do FlowDM"), 590, 510, (*APP).options, false);
     (*APP).panel_custom_window = h;
-    (*APP).panel_custom_tab = 0;
-    button(h, "• Para players da web", 1871, [10, 10, 174, 30]);
-    button(h, "Para arquivos selecionados", 1872, [186, 10, 210, 30]);
-    label(h, ui_text("O FlowDM irá mostrar o painel de download no reprodutor de mídia da web se for feita uma reprodução multimídia pelo navegador de internet."), 1873, [22, 48, 535, 42]);
-    label(
-        h,
-        "_______________________________________________________________",
-        1874,
-        [22, 91, 535, 12],
-    );
-    label(
-        h,
-        ui_text("Visualização do painel:"),
-        1875,
-        [22, 108, 230, 24],
-    );
-    checkbox(h, ui_text("Modo completo"), 1876, [48, 137, 150, 24]);
-    checkbox(h, ui_text("Modo compacto"), 1877, [48, 166, 150, 24]);
-    set_check(h, 1876, true);
-    label(h, "▶ Baixar este vídeo   ?  ×", 1878, [360, 138, 185, 24]);
-    label(h, "▶ ×", 1879, [485, 168, 60, 20]);
-    label(
-        h,
-        "_______________________________________________________________",
-        1880,
-        [22, 195, 535, 12],
-    );
-    label(
-        h,
-        ui_text("Mostrar o painel de download do FlowDM para estes tipos de arquivos:"),
-        1881,
-        [22, 211, 535, 24],
-    );
-    let formats = [
-        "FLV", "MP3", "MP4", "M4A", "MPG", "MPEG", "AVI", "WMV", "WMA", "WAV", "ASF", "RM", "OGG",
-        "MOV", "OGV", "TS", "MKV", "AAC", "VTT", "TTML", "TTML2", "DFXP", "SRT", "3GP", "QT",
-        "WEBM", "M4V", "F4V",
-    ];
-    let list = list_create(
-        h,
-        1883,
-        [58, 238, 270, 180],
-        &["Tipo de arquivo", "Tamanho mínimo"],
-        &[118, 132],
-    );
-    SendMessageW(list, 0x1036, 0, 0x10024);
-    for (row, ext) in formats.iter().enumerate() {
-        let mut name = wide(ext);
-        let mut entry: LvItem = zeroed();
-        entry.mask = 1 | 8;
-        entry.item = row as i32;
-        entry.state = 0x2000;
-        entry.state_mask = 0xf000;
-        entry.text = name.as_mut_ptr();
-        SendMessageW(list, 0x104d, row, &entry as *const _ as isize);
-        SendMessageW(list, 0x102b, row, &entry as *const _ as isize);
-        let minimum = if *ext == "MP3" {
-            "50,00 KB"
-        } else if *ext == "OGG" {
-            "100,00 KB"
-        } else {
-            ""
-        };
-        if !minimum.is_empty() {
-            cell(list, row, 1, minimum, false);
-        }
-    }
-    button(h, ui_text("Adicionar"), 1888, [350, 238, 185, 28]);
-    button(h, ui_text("Tamanho mínimo"), 1889, [350, 272, 185, 28]);
-    enable(h, 1889, false);
-    button(h, ui_text("Selecionar Tudo"), 1890, [350, 306, 185, 28]);
-    button(h, ui_text("Limpar Tudo"), 1906, [350, 340, 185, 28]);
-    button(h, ui_text("Exceções"), 1907, [350, 374, 185, 28]);
-    label(
-        h,
-        ui_text("Nota: Se você desmarcar um tipo de arquivo na lista acima e o mesmo tipo de arquivo estiver marcado na aba de downloads \"Opções -> Tipos de arquivos\", ele será capturado automaticamente pelo FlowDM e não será exibido pelo reprodutor de mídia da web. Para prevenir isto, marque a caixa abaixo:"),
-        1908,
-        [22, 420, 535, 72],
-    );
-    checkbox_multiline(
-        h,
-        ui_text("Não capturar downloads automaticamente de reprodutores de mídia da web"),
-        1909,
-        [55, 494, 500, 30],
-    );
-    label(
-        h,
-        "_______________________________________________________________",
-        1910,
-        [22, 530, 535, 12],
-    );
-    checkbox_multiline(
-        h,
-        ui_text("Mostrar painel de download para conteúdo protegido que o FlowDM não puder baixar"),
-        1911,
-        [55, 542, 500, 34],
-    );
-    label(
-        h,
-        ui_text("O FlowDM pode mostrar o painel quando você selecionar texto que contém links."),
-        1891,
-        [22, 48, 535, 42],
-    );
-    label(
-        h,
-        "_______________________________________________________________",
-        1892,
-        [22, 91, 535, 12],
-    );
-    label(
-        h,
-        ui_text("Visualização do painel:"),
-        1893,
-        [22, 108, 230, 24],
-    );
-    checkbox(h, ui_text("Modo completo"), 1894, [48, 137, 150, 24]);
-    checkbox(h, ui_text("Modo compacto"), 1895, [48, 166, 150, 24]);
-    set_check(h, 1894, true);
-    label(
-        h,
-        "▶ Fazer o download usando o FlowDM   ?  ×",
-        1896,
-        [328, 138, 220, 24],
-    );
-    label(h, "▶ ×", 1897, [485, 168, 60, 20]);
-    label(
-        h,
-        "_______________________________________________________________",
-        1898,
-        [22, 195, 535, 12],
-    );
-    checkbox(
-        h,
-        ui_text("Mostrar painel de download para quaisquer links selecionados"),
-        1899,
-        [48, 213, 500, 25],
-    );
-    checkbox(
-        h,
-        ui_text("Não mostrar painel de download para links selecionados"),
-        1900,
-        [48, 243, 500, 25],
-    );
-    checkbox(
-        h,
-        ui_text("Mostrar painel somente nos seguintes sites:"),
-        1901,
-        [48, 273, 500, 25],
-    );
-    set_check(h, 1899, true);
-    let sites = ctrl(h, "LISTBOX", "", 1902, 0x50200001, [70, 308, 335, 165]);
-    for site in [
-        "rapidshare.com",
-        "megaupload.com",
-        "depositfiles.com",
-        "filefactory.com",
-        "mediafire.com",
-        "sendspace.com",
-        "uploading.com",
-        "uploaded.to",
-        "apioaucd.to",
-        "zshare.net",
-        "hotfile.com",
-        "fileserve.com",
-        "filesonic.com",
-    ] {
-        SendMessageW(sites, 0x180, 0, wide(site).as_ptr() as isize);
-    }
-    button(h, ui_text("Adicionar"), 1903, [420, 308, 120, 30]);
-    button(h, ui_text("Apagar"), 1912, [420, 346, 120, 30]);
-    enable(h, 1903, false);
-    enable(h, 1912, false);
-    label(
-        h,
-        ui_text("Painéis no navegador ainda não têm suporte no protocolo da extensão. As opções estão desativadas e não serão salvas."),
-        1913,
-        [22, 530, 535, 22],
-    );
-    for id in [1876, 1877, 1883, 1888, 1889, 1890, 1906, 1907, 1909, 1911,
-        1894, 1895, 1899, 1900, 1901, 1902, 1903, 1912] {
-        enable(h, id, false);
-    }
-    button(h, ui_text("OK"), 1914, [382, 600, 82, 30]);
-    button(h, ui_text("Cancelar"), 1915, [474, 600, 92, 30]);
-    for id in 1873..=1913 {
-        set_small_control_font(h, id, 10);
-    }
-    show_panel_custom_tab(h, 0);
+    let prefs = crate::browser_rules::read_browser_ui_preferences().panels;
+    checkbox(h, "Mostrar painel sobre players de vídeo e áudio", 1876, [22, 20, 530, 28]);
+    set_check(h, 1876, prefs.media_enabled);
+    checkbox(h, "Modo compacto para players", 1877, [42, 52, 510, 28]);
+    set_check(h, 1877, prefs.media_compact);
+    label(h, "Formatos de mídia direta (separados por espaços)", 1881, [22, 90, 530, 24]);
+    ctrl(h, "EDIT", &prefs.formats, 1883, 0x80, [22, 116, 530, 29]);
+    label(h, "Não mostrar painel nestes domínios (separados por espaços)", 1908, [22, 157, 530, 26]);
+    ctrl(h, "EDIT", &prefs.excluded_sites, 1909, 0x80, [22, 185, 530, 29]);
+    checkbox(h, "Mostrar painel para links selecionados", 1899, [22, 229, 530, 28]);
+    set_check(h, 1899, prefs.links_enabled);
+    checkbox(h, "Modo compacto para links", 1895, [42, 261, 510, 28]);
+    set_check(h, 1895, prefs.links_compact);
+    label(h, "Links somente nestes domínios (vazio = todos)", 1901, [22, 300, 530, 25]);
+    ctrl(h, "EDIT", &prefs.link_sites, 1902, 0x80, [22, 327, 530, 29]);
+    label(h, "Tamanho mínimo da mídia em KB (0 = sem limite)", 1888, [22, 365, 420, 26]);
+    ctrl(h, "EDIT", &prefs.minimum_kb.to_string(), 1889, 0x80, [450, 365, 102, 28]);
+    label(h, "Com limite, mídias de tamanho desconhecido ficam ocultas. HLS, DASH, DRM e ao vivo indisponíveis.", 1913, [22, 399, 530, 44]);
+    button(h, ui_text("OK"), 1914, [382, 460, 82, 30]);
+    button(h, ui_text("Cancelar"), 1915, [474, 460, 92, 30]);
     theme();
     ShowWindow(h, 5);
     present_window(h);
@@ -8404,34 +8230,26 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5009 if h == (*APP).options => open_special_keys_dialog(),
         5010 if h == (*APP).options => open_context_menu_dialog(),
         5011 if h == (*APP).options => open_panel_custom_dialog(),
-        1888 if h == (*APP).panel_custom_window => open_add_format_dialog(h),
-        1890 if h == (*APP).panel_custom_window => set_panel_format_checks(h, true),
-        1906 if h == (*APP).panel_custom_window => set_panel_format_checks(h, false),
-        1907 if h == (*APP).panel_custom_window => open_panel_exceptions_dialog(h),
-        1922 if h == (*APP).add_format_window => commit_added_format(h),
-        1923 if h == (*APP).add_format_window => close_window(h),
-        1932 | 1933 if h == (*APP).exceptions_window => close_window(h),
-        1871 if h == (*APP).panel_custom_window => show_panel_custom_tab(h, 0),
-        1872 if h == (*APP).panel_custom_window => show_panel_custom_tab(h, 1),
-        1876 | 1877 if h == (*APP).panel_custom_window => {
-            set_check(h, id, true);
-            set_check(h, if id == 1876 { 1877 } else { 1876 }, false);
+        1914 if h == (*APP).panel_custom_window => {
+            let Ok(minimum_kb) = get_text(item(h, 1889)).trim().parse::<u32>() else {
+                MessageBoxW(h, wide("Informe um tamanho mínimo inteiro a partir de zero.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                return;
+            };
+            let mut prefs = crate::browser_rules::read_browser_ui_preferences();
+            prefs.panels = crate::browser_rules::PanelPreferences {
+                media_enabled: check(h, 1876), media_compact: check(h, 1877),
+                links_enabled: check(h, 1899), links_compact: check(h, 1895),
+                formats: get_text(item(h, 1883)), excluded_sites: get_text(item(h, 1909)),
+                link_sites: get_text(item(h, 1902)), minimum_kb,
+            };
+            if crate::browser_rules::write_browser_ui_preferences(prefs).is_err() {
+                MessageBoxW(h, wide("Não foi possível salvar os painéis.").as_ptr(), wide("FlowDM").as_ptr(), 0x10);
+            } else { close_window(h); }
         }
-        1894 | 1895 if h == (*APP).panel_custom_window => {
-            set_check(h, id, true);
-            set_check(h, if id == 1894 { 1895 } else { 1894 }, false);
-        }
-        1899..=1901 if h == (*APP).panel_custom_window => {
-            for option in 1899..=1901 {
-                set_check(h, option, option == id);
-            }
-            let sites_only = id == 1901;
-            enable(h, 1903, sites_only);
-            enable(h, 1912, sites_only);
-        }
-        1914 | 1915 if h == (*APP).panel_custom_window => close_window(h),
+        1915 if h == (*APP).panel_custom_window => close_window(h),
         1865 if h == (*APP).context_menu_window => {
-            let prefs = crate::browser_rules::BrowserUiPreferences { context_download_link: check(h, 1863) };
+            let mut prefs = crate::browser_rules::read_browser_ui_preferences();
+            prefs.context_download_link = check(h, 1863);
             if crate::browser_rules::write_browser_ui_preferences(prefs).is_err() {
                 MessageBoxW(h, wide(ui_text("Não foi possível salvar a preferência do menu do navegador.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
             } else {

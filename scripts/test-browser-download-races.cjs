@@ -17,6 +17,7 @@ function fixture(options={}){
    onInstalled:{addListener:()=>{}},onStartup:{addListener:()=>{}},onMessage:{addListener:listener=>{runtimeMessageListener=listener}},
    sendNativeMessage(_host,message,callback){calls.push(["sendNativeMessage",message.type]);nativeMessages.push(message);
     if(message.type==="getSpecialKeys")return callback({ok:true,enabled:options.specialEnabled!==false,keys:options.specialKeys||["Del"],force_enabled:options.forceEnabled===true,force_keys:options.forceKeys||["Ins"],force_right_click:options.forceRightClick===true,force_downloads_only:options.forceDownloadsOnly!==false});
+    if(message.type==="getUiPreferences")return callback({ok:true,context_download_link:true,panels:{media_enabled:true,media_compact:true,links_enabled:true,links_compact:false,formats:"mp4 webm mp3",excluded_sites:"",link_sites:""}});
     if(message.type==="getCaptureRules")return callback({ok:true,rules:{auto_capture:options.rules?.auto_capture!==false,capture_files:true,capture_media:true,minimum_size_mb:0,excluded_hosts:[],excluded_url_patterns:[],excluded_extensions:[],file_extensions:options.rules?.file_extensions||["pdf"],media_extensions:["mp4"]}});
     if(message.type==="download"&&message.automatic&&options.rules?.auto_capture===false)return callback({ok:false,excluded:true});
     if(message.type==="saveCaptureRules")return callback({ok:true});
@@ -270,5 +271,12 @@ const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/f
  assert(!JSON.stringify(f.session).includes("PRIVATE_TEST"),"diagnostics must not retain signed URL");
  assert.equal(f.current.paused,false,"failed handoff returns download to browser");
 
- console.log("DOWNLOAD_STATE_RACES=PASS: onDeterminingFilename cancel/resume races are silent; real pause/cancel/resume failures remain visible; automatic capture toggle leaves manual send available; unchecked lastError=0");
+ f=fixture();
+ const panelMessage=payload=>new Promise(resolve=>f.runtimeMessageListener(payload,{id:"race-test",url:"https://site.test/watch",tab:{id:1}},resolve));
+ assert.equal((await panelMessage({type:"panelSettings"})).prefs.media_compact,true);
+ assert.equal((await panelMessage({type:"panelDownload",kind:"media",url:"https://site.test/1080.webm"})).ok,true);
+ assert.equal(f.nativeMessages.find(x=>x.type==="download").url,"https://site.test/1080.webm");
+ assert.equal((await panelMessage({type:"panelDownload",kind:"media",url:"https://site.test/live.m3u8"})).ok,false);
+ assert.equal(f.nativeMessages.filter(x=>x.type==="download").length,1);
+ console.log("DOWNLOAD_STATE_RACES=PASS: download races, capture preferences, signed URLs and panel handoff");
 })().catch(error=>{console.error(error);process.exitCode=1});
