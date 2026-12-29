@@ -114,8 +114,7 @@ impl QueuePlan {
 
         let holds_slot = |d: &&Download| {
             d.real
-                && (matches!(d.status, Status::Running | Status::Stopping)
-                    || busy.contains(&d.id))
+                && (matches!(d.status, Status::Running | Status::Stopping) || busy.contains(&d.id))
         };
         let mut global = downloads.iter().filter(holds_slot).count();
         let mut per_queue: HashMap<u64, usize> = HashMap::new();
@@ -127,10 +126,14 @@ impl QueuePlan {
         for queue in &self.queues {
             let mut queue_count = per_queue.get(&queue.id).copied().unwrap_or(0);
             for id in &queue.order {
-                if global >= self.global_concurrency as usize || queue_count >= queue.concurrency as usize {
+                if global >= self.global_concurrency as usize
+                    || queue_count >= queue.concurrency as usize
+                {
                     break;
                 }
-                let Some(download) = downloads.iter().find(|d| d.id == *id) else { continue };
+                let Some(download) = downloads.iter().find(|d| d.id == *id) else {
+                    continue;
+                };
                 if (!queue.active && !waiting.contains(id))
                     || !download.real
                     || download.status != Status::Queued
@@ -177,11 +180,14 @@ impl QueuePlan {
         busy: &HashSet<u64>,
     ) -> bool {
         use crate::model::Status;
-        let running: Vec<_> = downloads.iter().filter(|d| {
-            d.real
-                && (matches!(d.status, Status::Running | Status::Stopping)
-                    || busy.contains(&d.id))
-        }).collect();
+        let running: Vec<_> = downloads
+            .iter()
+            .filter(|d| {
+                d.real
+                    && (matches!(d.status, Status::Running | Status::Stopping)
+                        || busy.contains(&d.id))
+            })
+            .collect();
         if running.len() >= self.global_concurrency as usize {
             return false;
         }
@@ -189,8 +195,13 @@ impl QueuePlan {
         if queue_id == 0 {
             return true;
         }
-        let Some(queue) = self.get(queue_id) else { return false };
-        running.iter().filter(|d| self.queue_for(d.id) == queue_id).count()
+        let Some(queue) = self.get(queue_id) else {
+            return false;
+        };
+        running
+            .iter()
+            .filter(|d| self.queue_for(d.id) == queue_id)
+            .count()
             < queue.concurrency as usize
     }
     /// Applies the approved opt-in startup behavior to recoverable paused tasks.
@@ -206,7 +217,9 @@ impl QueuePlan {
     ) -> bool {
         use crate::model::Status;
 
-        let start_queues: HashSet<u64> = self.queues.iter()
+        let start_queues: HashSet<u64> = self
+            .queues
+            .iter()
             .filter(|q| q.start_on_launch)
             .map(|q| q.id)
             .collect();
@@ -224,14 +237,17 @@ impl QueuePlan {
     }
     pub fn auto_resume_allowed(download: &Download, quota_available: bool) -> bool {
         use crate::model::{PauseReason, Status};
-        download.status == Status::Paused && match download.pause_reason {
-            PauseReason::Manual => false,
-            PauseReason::Quota => quota_available,
-            PauseReason::Shutdown => true,
-        }
+        download.status == Status::Paused
+            && match download.pause_reason {
+                PauseReason::Manual => false,
+                PauseReason::Quota => quota_available,
+                PauseReason::Shutdown => true,
+            }
     }
     pub fn queue_for(&self, download_id: u64) -> u64 {
-        if self.detached.contains(&download_id) { return 0; }
+        if self.detached.contains(&download_id) {
+            return 0;
+        }
         self.queues
             .iter()
             .find(|q| q.order.contains(&download_id))
@@ -239,7 +255,9 @@ impl QueuePlan {
             .unwrap_or(self.default_queue)
     }
     pub fn queue_name(&self, download_id: u64) -> &str {
-        if self.detached.contains(&download_id) { return ""; }
+        if self.detached.contains(&download_id) {
+            return "";
+        }
         self.get(self.queue_for(download_id))
             .map(|q| q.name.as_str())
             .unwrap_or("Principal")
@@ -285,11 +303,7 @@ impl QueuePlan {
         }
     }
     pub fn reconcile(&mut self, downloads: &[Download]) -> bool {
-        let valid: HashSet<u64> = downloads
-            .iter()
-            .filter(|d| d.real)
-            .map(|d| d.id)
-            .collect();
+        let valid: HashSet<u64> = downloads.iter().filter(|d| d.real).map(|d| d.id).collect();
         let before = self.detached.len();
         self.detached.retain(|id| valid.contains(id));
         let mut seen = self.detached.clone();
@@ -342,7 +356,9 @@ impl QueuePlan {
         }
         let mut ids = HashSet::new();
         let mut downloads = self.detached.clone();
-        if downloads.contains(&0) || downloads.len() > MAX_TASKS { return Err(invalid("Tarefas sem fila inválidas.")); }
+        if downloads.contains(&0) || downloads.len() > MAX_TASKS {
+            return Err(invalid("Tarefas sem fila inválidas."));
+        }
         for q in &self.queues {
             if q.id == 0
                 || q.id >= self.next_queue_id
@@ -374,7 +390,11 @@ impl QueuePlan {
     }
 }
 pub fn parse_limit(value: &str) -> Option<u8> {
-    value.trim().parse::<u8>().ok().filter(|n| (1..=16).contains(n))
+    value
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=16).contains(n))
 }
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -452,7 +472,9 @@ pub fn serialize(plan: &QueuePlan) -> io::Result<Vec<u8>> {
     let mut detached: Vec<_> = plan.detached.iter().copied().collect();
     detached.sort_unstable();
     out.extend_from_slice(&(detached.len() as u32).to_le_bytes());
-    for id in detached { out.extend_from_slice(&id.to_le_bytes()); }
+    for id in detached {
+        out.extend_from_slice(&id.to_le_bytes());
+    }
     if out.len() as u64 > MAX_BYTES - 32 {
         return Err(invalid("Filas muito grandes."));
     }
@@ -468,7 +490,9 @@ pub fn deserialize(data: &[u8]) -> io::Result<QueuePlan> {
         return Err(invalid("Checksum das filas não corresponde."));
     }
     let mut r = Reader { body, at: 0 };
-    if r.take(8)? != MAGIC { return Err(invalid("Versão das filas incompatível.")); }
+    if r.take(8)? != MAGIC {
+        return Err(invalid("Versão das filas incompatível."));
+    }
     let version = r.u32()?;
     if version != 1 && version != VERSION {
         return Err(invalid("Versão das filas incompatível."));
@@ -520,8 +544,14 @@ pub fn deserialize(data: &[u8]) -> io::Result<QueuePlan> {
     let mut detached = HashSet::new();
     if version >= 2 {
         let count = r.u32()? as usize;
-        if count > MAX_TASKS { return Err(invalid("Muitas tarefas sem fila.")); }
-        for _ in 0..count { if !detached.insert(r.u64()?) { return Err(invalid("Tarefa sem fila repetida.")); } }
+        if count > MAX_TASKS {
+            return Err(invalid("Muitas tarefas sem fila."));
+        }
+        for _ in 0..count {
+            if !detached.insert(r.u64()?) {
+                return Err(invalid("Tarefa sem fila repetida."));
+            }
+        }
     }
     if r.at != body.len() {
         return Err(invalid("Dados extras nas filas."));
@@ -661,8 +691,12 @@ mod tests {
         p.global_concurrency = 3;
         p.get_mut(1).unwrap().concurrency = 2;
         p.get_mut(1).unwrap().active = true;
-        for id in 1..=5 { p.assign(id, 1); }
-        let mut downloads: Vec<_> = (1..=5).map(|id| http_download(id, Status::Queued)).collect();
+        for id in 1..=5 {
+            p.assign(id, 1);
+        }
+        let mut downloads: Vec<_> = (1..=5)
+            .map(|id| http_download(id, Status::Queued))
+            .collect();
         assert_eq!(p.dispatch_candidates(&downloads), [1, 2]);
         downloads[0].status = Status::Running;
         downloads[1].status = Status::Running;
@@ -679,9 +713,15 @@ mod tests {
         p.get_mut(2).unwrap().concurrency = 2;
         p.get_mut(1).unwrap().active = true;
         p.get_mut(2).unwrap().active = true;
-        for id in [1, 2] { p.assign(id, 1); }
-        for id in [3, 4] { p.assign(id, 2); }
-        let downloads: Vec<_> = (1..=4).map(|id| http_download(id, Status::Queued)).collect();
+        for id in [1, 2] {
+            p.assign(id, 1);
+        }
+        for id in [3, 4] {
+            p.assign(id, 2);
+        }
+        let downloads: Vec<_> = (1..=4)
+            .map(|id| http_download(id, Status::Queued))
+            .collect();
         assert_eq!(p.dispatch_candidates(&downloads), [1, 2, 3]);
     }
     #[test]
@@ -692,11 +732,23 @@ mod tests {
         p.assign(1, 1);
         p.assign(2, 1);
         p.detach(2);
-        let mut downloads = vec![http_download(1, Status::Running), http_download(2, Status::Queued)];
+        let mut downloads = vec![
+            http_download(1, Status::Running),
+            http_download(2, Status::Queued),
+        ];
         assert!(!p.slot_available(2, &downloads));
-        for status in [Status::Paused, Status::Cancelled, Status::Complete, Status::Error, Status::Queued] {
+        for status in [
+            Status::Paused,
+            Status::Cancelled,
+            Status::Complete,
+            Status::Error,
+            Status::Queued,
+        ] {
             downloads[0].status = status;
-            assert!(p.slot_available(2, &downloads), "{status:?} must release the slot");
+            assert!(
+                p.slot_available(2, &downloads),
+                "{status:?} must release the slot"
+            );
         }
         downloads[0].status = Status::Stopping;
         assert!(!p.slot_available(2, &downloads));
@@ -711,7 +763,10 @@ mod tests {
         p.get_mut(1).unwrap().active = true;
         p.assign(1, 1);
         p.assign(2, 1);
-        let mut downloads = vec![http_download(1, Status::Stopping), http_download(2, Status::Queued)];
+        let mut downloads = vec![
+            http_download(1, Status::Stopping),
+            http_download(2, Status::Queued),
+        ];
         assert!(p.dispatch_candidates(&downloads).is_empty());
         downloads[0].status = Status::Running; // Retentativa mantém a tarefa ativa.
         assert!(p.dispatch_candidates(&downloads).is_empty());
@@ -728,7 +783,12 @@ mod tests {
         p.get_mut(2).unwrap().start_on_launch = false;
         p.assign(10, 1);
         p.assign(11, 2);
-        let mut downloads = vec![http_download(10, Status::Paused), http_download(11, Status::Paused), http_download(12, Status::Queued), http_download(13, Status::Paused)];
+        let mut downloads = vec![
+            http_download(10, Status::Paused),
+            http_download(11, Status::Paused),
+            http_download(12, Status::Queued),
+            http_download(13, Status::Paused),
+        ];
         p.assign(12, 1);
         p.assign(13, 1);
         downloads[0].pause_reason = crate::model::PauseReason::Shutdown;
@@ -768,7 +828,9 @@ mod tests {
         assert_eq!(parse_limit("abc"), None);
         let mut p = example();
         let saved = p.global_concurrency;
-        if let Some(limit) = parse_limit("17") { p.global_concurrency = limit; }
+        if let Some(limit) = parse_limit("17") {
+            p.global_concurrency = limit;
+        }
         assert_eq!(p.global_concurrency, saved);
     }
     #[test]
@@ -962,7 +1024,9 @@ mod tests {
         p.global_concurrency = 2;
         p.get_mut(1).unwrap().concurrency = 2;
         p.get_mut(1).unwrap().active = true;
-        for id in 1..=4 { p.assign(id, 1); }
+        for id in 1..=4 {
+            p.assign(id, 1);
+        }
         // Torrent first in queue order, then HTTP, then torrent: only the
         // first two may start, regardless of kind.
         let mut downloads = vec![
@@ -1000,7 +1064,9 @@ mod tests {
             http_download(2, Status::Queued),
         ];
         let busy: HashSet<u64> = [1].into_iter().collect();
-        assert!(p.dispatch_candidates_with(&downloads, &busy, &HashSet::new(), |_| true).is_empty());
+        assert!(p
+            .dispatch_candidates_with(&downloads, &busy, &HashSet::new(), |_| true)
+            .is_empty());
         assert!(!p.slot_available_with_busy(2, &downloads, &busy));
         // Once preparation ends without starting, the slot is free again.
         assert_eq!(p.dispatch_candidates(&downloads), [1]);

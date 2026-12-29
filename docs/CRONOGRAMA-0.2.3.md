@@ -6,7 +6,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | -- | --- | --- | --- |
 | 01 | Registrar a base de referência da 0.2.2, testes e estado do Git | Baixo | 🟢 Concluído |
 | 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🟢 Concluído |
-| 03 | Padronizar a formatação do código Rust | Baixo | 🔴 Pendente |
+| 03 | Padronizar a formatação do código Rust | Baixo | 🟢 Concluído |
 | 04 | Dividir `ui.rs` por responsabilidade | Médio | 🔴 Pendente |
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🔴 Pendente |
 | 06 | Organizar filas e persistência | Alto | 🔴 Pendente |
@@ -62,3 +62,13 @@ Próximo item após aprovação: mapear responsabilidades e dependências entre 
 ## Item 02 — mapa de responsabilidades e dependências
 
 Inventário das entradas e módulos Rust, relações com os binários auxiliares, fronteiras de `ui.rs` e `http_metadata.rs`, extensões e empacotamento documentado em [ARQUITETURA-0.2.2-REFATORACAO.md](ARQUITETURA-0.2.2-REFATORACAO.md). A análise estática identificou a composição por `include!` e `#[path]`, dependências compartilhadas e pontos de validação para os itens seguintes. Nenhuma alteração de código ou de comportamento foi realizada. Próximo item após aprovação: padronização da formatação Rust (03).
+
+## Item 03 — formatação Rust
+
+- `cargo fmt --all` normalizou os 17 arquivos apontados na base do item 01. `cargo fmt --all -- --check` passou. O escopo segue os módulos descobertos pelo Cargo/Rustfmt; arquivos de inclusão textual que o Cargo fmt não percorre permanecem como estavam para os itens de organização correspondentes.
+- Conferência independente: exportação de `HEAD` (`840685f`) em diretório exclusivo de `target`, seguida do mesmo `cargo fmt --all`. Os 46 arquivos Rust sob `src/` e `build.rs` da árvore de trabalho coincidem com a saída do formatador na cópia, após normalização de CRLF/LF. Assim, o diff Rust corresponde ao resultado reproduzível do formatador, inclusive a ordenação de imports, módulos e pontuação que ele aplica. Os dois arquivos com CRLF local preexistente mantiveram CRLF. Nenhuma mudança de lógica foi aplicada manualmente.
+- Suíte completa fora do sandbox: `cargo test --offline --locked` passou (512 testes, 392 + 84 + 36; zero falhas/ignorados). Também passaram os 13 testes Node, regras e concorrência de captura, host Firefox com o novo binário Release, helper/registro (68 verificações), testes estáticos de instalador e os 39 catálogos com 677 chaves cada.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host` passou, com os avisos de código sem uso preexistentes. A versão dos binários continua 0.2.2 neste ciclo de refatoração.
+- `target/release/fluxodm.exe` — SHA-256 `56C6C4DE7E7C989A0C1B4133C61F6AAFDB6C6BCAB73EE61B0E88E816AC491DA2`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
+- Sem validação manual da interface nesta etapa. Os resultados automatizados coincidem com a base do item 01. Próximo item após aprovação: dividir `ui.rs` por responsabilidade (04).

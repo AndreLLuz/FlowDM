@@ -8,7 +8,11 @@ fn compile_resource(compiler: &Path, source: &Path, output: &Path) {
         .arg(source)
         .status()
         .expect("Windows SDK rc.exe required");
-    assert!(status.success(), "resource compilation failed for {}", source.display());
+    assert!(
+        status.success(),
+        "resource compilation failed for {}",
+        source.display()
+    );
 }
 
 fn write_version_resource(
@@ -24,7 +28,10 @@ fn write_version_resource(
         .split('.')
         .map(|part| part.parse::<u16>().expect("Cargo version must be numeric"))
         .collect::<Vec<_>>();
-    assert!((2..=4).contains(&components.len()), "Cargo version must have 2 to 4 numeric parts");
+    assert!(
+        (2..=4).contains(&components.len()),
+        "Cargo version must have 2 to 4 numeric parts"
+    );
     components.resize(4, 0);
     let fixed_version = format!(
         "{},{},{},{}",
@@ -141,7 +148,10 @@ fn main() {
 
         println!("cargo:rustc-link-arg={}", icons_res.display());
         println!("cargo:rustc-link-arg-bin=fluxodm={}", app_version.display());
-        println!("cargo:rustc-link-arg-bin=fluxodm-native-host={}", host_version.display());
+        println!(
+            "cargo:rustc-link-arg-bin=fluxodm-native-host={}",
+            host_version.display()
+        );
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
         println!("cargo:rerun-if-changed=app.manifest");

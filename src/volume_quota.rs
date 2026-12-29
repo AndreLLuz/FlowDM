@@ -24,12 +24,22 @@ pub struct SystemClock {
     origin: Instant,
 }
 impl Default for SystemClock {
-    fn default() -> Self { Self { origin: Instant::now() } }
+    fn default() -> Self {
+        Self {
+            origin: Instant::now(),
+        }
+    }
 }
 impl Clock for SystemClock {
-    fn monotonic_ms(&self) -> u64 { self.origin.elapsed().as_millis().min(u64::MAX as u128) as u64 }
+    fn monotonic_ms(&self) -> u64 {
+        self.origin.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
     fn wall_ms(&self) -> i64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis().min(i64::MAX as u128) as i64
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(i64::MAX as u128) as i64
     }
 }
 
@@ -41,15 +51,26 @@ pub struct QuotaConfig {
     pub warn: bool,
 }
 impl Default for QuotaConfig {
-    fn default() -> Self { Self { enabled: false, size_mb: 200, period_hours: 5, warn: true } }
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            size_mb: 200,
+            period_hours: 5,
+            warn: true,
+        }
+    }
 }
 impl QuotaConfig {
     pub fn byte_limit(self) -> io::Result<u64> {
-        self.size_mb.checked_mul(1_048_576).filter(|_| self.size_mb > 0)
+        self.size_mb
+            .checked_mul(1_048_576)
+            .filter(|_| self.size_mb > 0)
             .ok_or_else(|| invalid("Tamanho da cota inválido ou grande demais."))
     }
     pub fn window_ms(self) -> io::Result<u64> {
-        self.period_hours.checked_mul(3_600_000).filter(|_| self.period_hours > 0)
+        self.period_hours
+            .checked_mul(3_600_000)
+            .filter(|_| self.period_hours > 0)
             .ok_or_else(|| invalid("Período da cota inválido ou grande demais."))
     }
     pub fn validate(self) -> io::Result<()> {
@@ -107,7 +128,9 @@ pub struct VolumeQuota {
 }
 
 impl VolumeQuota {
-    pub fn open(dir: &Path) -> Self { Self::open_with_clock(dir, Arc::new(SystemClock::default())) }
+    pub fn open(dir: &Path) -> Self {
+        Self::open_with_clock(dir, Arc::new(SystemClock::default()))
+    }
     pub fn open_with_clock(dir: &Path, clock: Arc<dyn Clock>) -> Self {
         let now_wall = clock.wall_ms();
         let now_mono = clock.monotonic_ms();
@@ -117,16 +140,33 @@ impl VolumeQuota {
         match fs::read(&settings_path) {
             Ok(bytes) => match serde_json::from_slice::<(bool, u64, u64, bool)>(&bytes) {
                 Ok((enabled, size_mb, period_hours, warn)) => {
-                    let candidate = QuotaConfig { enabled, size_mb, period_hours, warn };
+                    let candidate = QuotaConfig {
+                        enabled,
+                        size_mb,
+                        period_hours,
+                        warn,
+                    };
                     match candidate.validate() {
                         Ok(()) => config = candidate,
-                        Err(error) => blocked = Some(format!("Configuração da cota inválida; arquivo preservado: {error}")),
+                        Err(error) => {
+                            blocked = Some(format!(
+                                "Configuração da cota inválida; arquivo preservado: {error}"
+                            ))
+                        }
                     }
                 }
-                Err(error) => blocked = Some(format!("Configuração da cota corrompida; arquivo preservado: {error}")),
+                Err(error) => {
+                    blocked = Some(format!(
+                        "Configuração da cota corrompida; arquivo preservado: {error}"
+                    ))
+                }
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => blocked = Some(format!("Configuração da cota não pôde ser lida; arquivo preservado: {error}")),
+            Err(error) => {
+                blocked = Some(format!(
+                    "Configuração da cota não pôde ser lida; arquivo preservado: {error}"
+                ))
+            }
         }
         let ledger_path = dir.join(LEDGER_NAME);
         let mut logical_ms = now_wall.max(0) as u64;
@@ -158,10 +198,18 @@ impl VolumeQuota {
                     }
                 }
                 Ok(_) => blocked = Some("Ledger de cota incompatível; arquivo preservado.".into()),
-                Err(error) => blocked = Some(format!("Ledger de cota corrompido; arquivo preservado: {error}")),
+                Err(error) => {
+                    blocked = Some(format!(
+                        "Ledger de cota corrompido; arquivo preservado: {error}"
+                    ))
+                }
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => blocked = Some(format!("Ledger de cota não pôde ser lido; arquivo preservado: {error}")),
+            Err(error) => {
+                blocked = Some(format!(
+                    "Ledger de cota não pôde ser lido; arquivo preservado: {error}"
+                ))
+            }
         }
         let quota = Self {
             dir: dir.to_owned(),
@@ -186,10 +234,24 @@ impl VolumeQuota {
         }
         quota
     }
-    pub fn config(&self) -> QuotaConfig { self.state.lock().unwrap().config }
-    pub fn error(&self) -> Option<String> { self.state.lock().unwrap().blocked.clone() }
-    pub fn paused_ids(&self) -> Vec<u64> { self.state.lock().unwrap().paused_ids.iter().copied().collect() }
-    pub fn was_manually_started(&self, id: u64) -> bool { self.state.lock().unwrap().manual_paused_ids.contains(&id) }
+    pub fn config(&self) -> QuotaConfig {
+        self.state.lock().unwrap().config
+    }
+    pub fn error(&self) -> Option<String> {
+        self.state.lock().unwrap().blocked.clone()
+    }
+    pub fn paused_ids(&self) -> Vec<u64> {
+        self.state
+            .lock()
+            .unwrap()
+            .paused_ids
+            .iter()
+            .copied()
+            .collect()
+    }
+    pub fn was_manually_started(&self, id: u64) -> bool {
+        self.state.lock().unwrap().manual_paused_ids.contains(&id)
+    }
     pub fn retain_paused_ids(&self, valid: &std::collections::HashSet<u64>) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         state.paused_ids.retain(|id| valid.contains(id));
@@ -198,25 +260,38 @@ impl VolumeQuota {
     }
     pub fn mark_paused(&self, id: u64, manual: bool) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
-        if state.blocked.is_some() { return Err(invalid(state.blocked.as_deref().unwrap_or("Ledger bloqueado."))); }
+        if state.blocked.is_some() {
+            return Err(invalid(
+                state.blocked.as_deref().unwrap_or("Ledger bloqueado."),
+            ));
+        }
         let changed = state.paused_ids.insert(id) | (manual && state.manual_paused_ids.insert(id));
-        if changed { self.persist(&mut state)?; }
+        if changed {
+            self.persist(&mut state)?;
+        }
         Ok(())
     }
     pub fn clear_paused(&self, id: u64) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         let changed = state.paused_ids.remove(&id) | state.manual_paused_ids.remove(&id);
-        if changed { self.persist(&mut state)?; }
+        if changed {
+            self.persist(&mut state)?;
+        }
         Ok(())
     }
     pub fn claim_warning(&self) -> io::Result<bool> {
         let mut state = self.state.lock().unwrap();
-        if let Some(error) = &state.blocked { return Err(invalid(error)); }
+        if let Some(error) = &state.blocked {
+            return Err(invalid(error));
+        }
         self.advance(&mut state);
         self.prune(&mut state);
         let full = state.config.enabled && self.used(&state) >= state.config.byte_limit()?;
         if !full {
-            if state.warning_latched { state.warning_latched = false; self.persist(&mut state)?; }
+            if state.warning_latched {
+                state.warning_latched = false;
+                self.persist(&mut state)?;
+            }
             return Ok(false);
         }
         if state.config.warn && !state.warning_latched {
@@ -229,9 +304,16 @@ impl VolumeQuota {
     pub fn configure(&self, config: QuotaConfig) -> io::Result<()> {
         config.validate()?;
         let mut state = self.state.lock().unwrap();
-        if let Some(error) = &state.blocked { return Err(invalid(error)); }
-        let bytes = serde_json::to_vec(&(config.enabled, config.size_mb, config.period_hours, config.warn))
-            .map_err(io::Error::other)?;
+        if let Some(error) = &state.blocked {
+            return Err(invalid(error));
+        }
+        let bytes = serde_json::to_vec(&(
+            config.enabled,
+            config.size_mb,
+            config.period_hours,
+            config.warn,
+        ))
+        .map_err(io::Error::other)?;
         atomic_write(&self.dir.join(SETTINGS_NAME), &bytes)?;
         self.advance(&mut state);
         state.retention_ms = state.retention_ms.max(config.window_ms()?);
@@ -241,7 +323,9 @@ impl VolumeQuota {
     }
     pub fn status(&self) -> io::Result<QuotaStatus> {
         let mut state = self.state.lock().unwrap();
-        if let Some(error) = &state.blocked { return Err(invalid(error)); }
+        if let Some(error) = &state.blocked {
+            return Err(invalid(error));
+        }
         self.advance(&mut state);
         self.prune(&mut state);
         let used = self.used(&state);
@@ -249,30 +333,55 @@ impl VolumeQuota {
         Ok(QuotaStatus {
             enabled: state.config.enabled,
             used,
-            remaining: if state.config.enabled { limit.saturating_sub(used) } else { u64::MAX },
+            remaining: if state.config.enabled {
+                limit.saturating_sub(used)
+            } else {
+                u64::MAX
+            },
             warning: state.config.warn,
             full: state.config.enabled && used >= limit,
         })
     }
     pub fn reserve(self: &Arc<Self>, requested: usize) -> io::Result<Option<QuotaPermit>> {
         let mut state = self.state.lock().unwrap();
-        if let Some(error) = &state.blocked { return Err(invalid(error)); }
+        if let Some(error) = &state.blocked {
+            return Err(invalid(error));
+        }
         self.advance(&mut state);
         self.prune(&mut state);
         if !state.config.enabled {
-            return Ok(Some(QuotaPermit { owner: None, id: 0, amount: requested, settled: true }));
+            return Ok(Some(QuotaPermit {
+                owner: None,
+                id: 0,
+                amount: requested,
+                settled: true,
+            }));
         }
         let limit = state.config.byte_limit()?;
         let used = self.used(&state);
         let remaining = limit.saturating_sub(used);
-        if remaining == 0 { return Ok(None); }
+        if remaining == 0 {
+            return Ok(None);
+        }
         let amount = requested.min(remaining.min(usize::MAX as u64) as usize);
         let id = state.next_id;
-        state.next_id = state.next_id.checked_add(1).ok_or_else(|| invalid("Contador do ledger esgotado."))?;
+        state.next_id = state
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| invalid("Contador do ledger esgotado."))?;
         let at_ms = state.logical_ms;
-        state.entries.push(Entry { id, at_ms, bytes: amount as u64 });
+        state.entries.push(Entry {
+            id,
+            at_ms,
+            bytes: amount as u64,
+        });
         self.persist(&mut state)?;
-        Ok(Some(QuotaPermit { owner: Some(Arc::clone(self)), id, amount, settled: false }))
+        Ok(Some(QuotaPermit {
+            owner: Some(Arc::clone(self)),
+            id,
+            amount,
+            settled: false,
+        }))
     }
     fn advance(&self, state: &mut State) {
         let mono = self.clock.monotonic_ms();
@@ -280,7 +389,9 @@ impl VolumeQuota {
         let delta = mono.saturating_sub(state.last_mono_ms);
         state.last_mono_ms = mono;
         if let Some(until) = state.backward_until_ms {
-            if wall < until { return; }
+            if wall < until {
+                return;
+            }
             state.backward_until_ms = None;
             state.wall_floor_ms = wall;
             return;
@@ -290,7 +401,9 @@ impl VolumeQuota {
             return;
         }
         state.logical_ms = state.logical_ms.saturating_add(delta);
-        state.wall_floor_ms = state.wall_floor_ms.saturating_add(delta.min(i64::MAX as u64) as i64);
+        state.wall_floor_ms = state
+            .wall_floor_ms
+            .saturating_add(delta.min(i64::MAX as u64) as i64);
     }
     fn prune(&self, state: &mut State) {
         let cutoff = state.logical_ms.saturating_sub(state.retention_ms);
@@ -299,20 +412,28 @@ impl VolumeQuota {
     fn used(&self, state: &State) -> u64 {
         let window = state.config.window_ms().unwrap_or(u64::MAX);
         let cutoff = state.logical_ms.saturating_sub(window);
-        state.entries.iter().filter(|entry| entry.at_ms > cutoff)
+        state
+            .entries
+            .iter()
+            .filter(|entry| entry.at_ms > cutoff)
             .fold(0u64, |sum, entry| sum.saturating_add(entry.bytes))
     }
     fn settle(&self, id: u64, actual: u64) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         if let Some(index) = state.entries.iter().position(|entry| entry.id == id) {
-            if actual == 0 { state.entries.remove(index); }
-            else { state.entries[index].bytes = actual; }
+            if actual == 0 {
+                state.entries.remove(index);
+            } else {
+                state.entries[index].bytes = actual;
+            }
         }
         self.persist(&mut state)
     }
     fn persist(&self, state: &mut State) -> io::Result<()> {
         if let Err(error) = self.persist_locked_with(state) {
-            state.blocked = Some(format!("Ledger de cota não foi salvo; bloqueio preventivo ativo: {error}"));
+            state.blocked = Some(format!(
+                "Ledger de cota não foi salvo; bloqueio preventivo ativo: {error}"
+            ));
             return Err(error);
         }
         Ok(())
@@ -333,7 +454,10 @@ impl VolumeQuota {
             manual_paused_ids: state.manual_paused_ids.iter().copied().collect(),
             warning_latched: state.warning_latched,
         };
-        atomic_write(&self.dir.join(LEDGER_NAME), &serde_json::to_vec(&saved).map_err(io::Error::other)?)
+        atomic_write(
+            &self.dir.join(LEDGER_NAME),
+            &serde_json::to_vec(&saved).map_err(io::Error::other)?,
+        )
     }
 }
 
@@ -345,7 +469,9 @@ pub struct QuotaPermit {
 }
 impl QuotaPermit {
     pub fn commit(mut self, actual: usize) -> io::Result<()> {
-        if let Some(owner) = self.owner.take() { owner.settle(self.id, actual.min(self.amount) as u64)?; }
+        if let Some(owner) = self.owner.take() {
+            owner.settle(self.id, actual.min(self.amount) as u64)?;
+        }
         self.settled = true;
         Ok(())
     }
@@ -353,17 +479,24 @@ impl QuotaPermit {
 impl Drop for QuotaPermit {
     fn drop(&mut self) {
         if !self.settled {
-            if let Some(owner) = self.owner.take() { let _ = owner.settle(self.id, 0); }
+            if let Some(owner) = self.owner.take() {
+                let _ = owner.settle(self.id, 0);
+            }
         }
     }
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path.parent().ok_or_else(|| invalid("Caminho de ledger inválido."))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| invalid("Caminho de ledger inválido."))?;
     fs::create_dir_all(dir)?;
     let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
     let temp = dir.join(format!(".quota-{}-{id}.tmp", std::process::id()));
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
@@ -373,7 +506,9 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn replace_file(source: &Path, target: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
-    extern "system" { fn MoveFileExW(old: *const u16, new: *const u16, flags: u32) -> i32; }
+    extern "system" {
+        fn MoveFileExW(old: *const u16, new: *const u16, flags: u32) -> i32;
+    }
     let old: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
     let new: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
     if unsafe { MoveFileExW(old.as_ptr(), new.as_ptr(), 0x1 | 0x8) } == 0 {
@@ -382,29 +517,61 @@ fn replace_file(source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 #[cfg(not(windows))]
-fn replace_file(source: &Path, target: &Path) -> io::Result<()> { fs::rename(source, target) }
-fn invalid(message: impl Into<String>) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message.into()) }
+fn replace_file(source: &Path, target: &Path) -> io::Result<()> {
+    fs::rename(source, target)
+}
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-    struct FakeClock { mono: AtomicU64, wall: AtomicI64 }
+    struct FakeClock {
+        mono: AtomicU64,
+        wall: AtomicI64,
+    }
     impl FakeClock {
-        fn new() -> Self { Self { mono: AtomicU64::new(0), wall: AtomicI64::new(1_000_000) } }
-        fn advance(&self, ms: u64) { self.mono.fetch_add(ms, Ordering::SeqCst); self.wall.fetch_add(ms as i64, Ordering::SeqCst); }
-        fn set_wall(&self, ms: i64) { self.wall.store(ms, Ordering::SeqCst); }
+        fn new() -> Self {
+            Self {
+                mono: AtomicU64::new(0),
+                wall: AtomicI64::new(1_000_000),
+            }
+        }
+        fn advance(&self, ms: u64) {
+            self.mono.fetch_add(ms, Ordering::SeqCst);
+            self.wall.fetch_add(ms as i64, Ordering::SeqCst);
+        }
+        fn set_wall(&self, ms: i64) {
+            self.wall.store(ms, Ordering::SeqCst);
+        }
     }
     impl Clock for FakeClock {
-        fn monotonic_ms(&self) -> u64 { self.mono.load(Ordering::SeqCst) }
-        fn wall_ms(&self) -> i64 { self.wall.load(Ordering::SeqCst) }
+        fn monotonic_ms(&self) -> u64 {
+            self.mono.load(Ordering::SeqCst)
+        }
+        fn wall_ms(&self) -> i64 {
+            self.wall.load(Ordering::SeqCst)
+        }
     }
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("flowdm-quota-{name}-{}-{}", std::process::id(), TEMP_ID.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "flowdm-quota-{name}-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
-    fn config(size_mb: u64, hours: u64) -> QuotaConfig { QuotaConfig { enabled: true, size_mb, period_hours: hours, warn: true } }
+    fn config(size_mb: u64, hours: u64) -> QuotaConfig {
+        QuotaConfig {
+            enabled: true,
+            size_mb,
+            period_hours: hours,
+            warn: true,
+        }
+    }
     #[test]
     fn empty_and_corrupt_files_are_distinguished_and_corrupt_original_is_preserved() {
         let dir = temp_dir("load");
@@ -430,17 +597,40 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let quota = Arc::new(VolumeQuota::open_with_clock(&dir, clock.clone()));
         quota.configure(config(1, 1)).unwrap();
-        quota.reserve(1_048_576).unwrap().unwrap().commit(1_048_576).unwrap();
+        quota
+            .reserve(1_048_576)
+            .unwrap()
+            .unwrap()
+            .commit(1_048_576)
+            .unwrap();
         assert!(quota.claim_warning().unwrap());
         assert!(!quota.claim_warning().unwrap());
         clock.advance(3_600_000);
         assert!(!quota.claim_warning().unwrap());
-        quota.reserve(1_048_576).unwrap().unwrap().commit(1_048_576).unwrap();
+        quota
+            .reserve(1_048_576)
+            .unwrap()
+            .unwrap()
+            .commit(1_048_576)
+            .unwrap();
         assert!(quota.claim_warning().unwrap());
         let silent_dir = temp_dir("warning-off");
-        let silent = Arc::new(VolumeQuota::open_with_clock(&silent_dir, Arc::new(FakeClock::new())));
-        silent.configure(QuotaConfig { warn: false, ..config(1, 1) }).unwrap();
-        silent.reserve(1_048_576).unwrap().unwrap().commit(1_048_576).unwrap();
+        let silent = Arc::new(VolumeQuota::open_with_clock(
+            &silent_dir,
+            Arc::new(FakeClock::new()),
+        ));
+        silent
+            .configure(QuotaConfig {
+                warn: false,
+                ..config(1, 1)
+            })
+            .unwrap();
+        silent
+            .reserve(1_048_576)
+            .unwrap()
+            .unwrap()
+            .commit(1_048_576)
+            .unwrap();
         assert!(!silent.claim_warning().unwrap());
         let _ = fs::remove_dir_all(silent_dir);
         let _ = fs::remove_dir_all(dir);
@@ -481,7 +671,12 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let quota = Arc::new(VolumeQuota::open_with_clock(&dir, clock.clone()));
         quota.configure(config(1, 1)).unwrap();
-        quota.reserve(700_000).unwrap().unwrap().commit(700_000).unwrap();
+        quota
+            .reserve(700_000)
+            .unwrap()
+            .unwrap()
+            .commit(700_000)
+            .unwrap();
         quota.configure(config(2, 2)).unwrap();
         assert_eq!(quota.status().unwrap().used, 700_000);
         drop(quota);
@@ -501,9 +696,24 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let quota = Arc::new(VolumeQuota::open_with_clock(&dir, clock));
         quota.configure(config(1, 2)).unwrap();
-        quota.reserve(500_000).unwrap().unwrap().commit(500_000).unwrap();
-        quota.configure(QuotaConfig { enabled: false, ..config(1, 2) }).unwrap();
-        assert!(quota.reserve(900_000).unwrap().unwrap().commit(900_000).is_ok());
+        quota
+            .reserve(500_000)
+            .unwrap()
+            .unwrap()
+            .commit(500_000)
+            .unwrap();
+        quota
+            .configure(QuotaConfig {
+                enabled: false,
+                ..config(1, 2)
+            })
+            .unwrap();
+        assert!(quota
+            .reserve(900_000)
+            .unwrap()
+            .unwrap()
+            .commit(900_000)
+            .is_ok());
         quota.configure(config(1, 2)).unwrap();
         assert_eq!(quota.status().unwrap().used, 500_000);
         assert_eq!(quota.status().unwrap().remaining, 548_576);
@@ -515,7 +725,12 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let quota = Arc::new(VolumeQuota::open_with_clock(&dir, clock.clone()));
         quota.configure(config(1, 1)).unwrap();
-        quota.reserve(1_048_576).unwrap().unwrap().commit(1_048_576).unwrap();
+        quota
+            .reserve(1_048_576)
+            .unwrap()
+            .unwrap()
+            .commit(1_048_576)
+            .unwrap();
         clock.set_wall(1_000_000 + 3_600_000);
         assert!(quota.status().unwrap().full);
         clock.advance(3_600_000);

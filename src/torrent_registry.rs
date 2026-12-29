@@ -159,18 +159,36 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
     for row in list {
         let map = row.as_object().ok_or_else(|| invalid("Linha invalida"))?;
         const KEYS: [&str; 16] = [
-            "id", "source", "destination", "files", "down", "up", "status", "progress", "total",
-            "started_at", "last_attempt_at", "last_rate", "last_remaining", "info_hash",
-            "pause_reason", "peers",
+            "id",
+            "source",
+            "destination",
+            "files",
+            "down",
+            "up",
+            "status",
+            "progress",
+            "total",
+            "started_at",
+            "last_attempt_at",
+            "last_rate",
+            "last_remaining",
+            "info_hash",
+            "pause_reason",
+            "peers",
         ];
         if map.keys().any(|key| !KEYS.contains(&key.as_str())) {
             return Err(invalid("Campos inesperados"));
         }
         // The extended block (timestamps/rates) is all-or-nothing, as encoded.
-        let extended = ["started_at", "last_attempt_at", "last_rate", "last_remaining"]
-            .iter()
-            .filter(|key| map.contains_key(**key))
-            .count();
+        let extended = [
+            "started_at",
+            "last_attempt_at",
+            "last_rate",
+            "last_remaining",
+        ]
+        .iter()
+        .filter(|key| map.contains_key(**key))
+        .count();
         if extended != 0 && extended != 4 {
             return Err(invalid("Campos inesperados"));
         }
@@ -209,10 +227,22 @@ pub fn decode(input: &[u8]) -> io::Result<Vec<Entry>> {
             status: str_field("status")?,
             progress: number("progress")?,
             total: number("total")?,
-            started_at: if extended { str_field("started_at")? } else { String::new() },
-            last_attempt_at: if extended { str_field("last_attempt_at")? } else { String::new() },
+            started_at: if extended {
+                str_field("started_at")?
+            } else {
+                String::new()
+            },
+            last_attempt_at: if extended {
+                str_field("last_attempt_at")?
+            } else {
+                String::new()
+            },
             last_rate: if extended { number("last_rate")? } else { 0 },
-            last_remaining: if extended { number("last_remaining")? } else { 0 },
+            last_remaining: if extended {
+                number("last_remaining")?
+            } else {
+                0
+            },
             info_hash: if map.contains_key("info_hash") {
                 let hash = str_field("info_hash")?;
                 // Empty only when another optional field forced the record
@@ -373,7 +403,8 @@ mod tests {
             "status": "paused",
             "progress": 7,
             "total": 100
-        }])).unwrap();
+        }]))
+        .unwrap();
         let wrap = |body: &[u8]| {
             let hash = ring::digest::digest(&ring::digest::SHA256, body);
             let mut out = MAGIC.to_vec();
@@ -398,7 +429,8 @@ mod tests {
             "last_attempt_at": "",
             "last_rate": 0,
             "last_remaining": 0
-        }])).unwrap();
+        }]))
+        .unwrap();
         assert_eq!(decode(&wrap(&legacy13)).unwrap()[0].info_hash, "");
 
         let empty_hash_14 = serde_json::to_vec(&json!([{
@@ -416,7 +448,8 @@ mod tests {
             "last_rate": 0,
             "last_remaining": 0,
             "info_hash": ""
-        }])).unwrap();
+        }]))
+        .unwrap();
         assert!(decode(&wrap(&empty_hash_14)).is_err());
 
         let unknown_10 = serde_json::to_vec(&json!([{
@@ -430,7 +463,8 @@ mod tests {
             "progress": 7,
             "total": 100,
             "info_hash": "0123456789abcdef0123456789abcdef01234567"
-        }])).unwrap();
+        }]))
+        .unwrap();
         assert!(decode(&wrap(&unknown_10)).is_err());
     }
     #[test]
@@ -447,7 +481,10 @@ mod tests {
         let manual = example();
         let encoded = encode(&[manual.clone()]).unwrap();
         assert_eq!(decode(&encoded).unwrap(), vec![manual]);
-        assert_eq!(decode(&encoded).unwrap()[0].pause_reason, PauseReason::Manual);
+        assert_eq!(
+            decode(&encoded).unwrap()[0].pause_reason,
+            PauseReason::Manual
+        );
     }
     #[test]
     fn persists_peer_limit_and_defaults_for_legacy_records() {

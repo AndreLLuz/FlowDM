@@ -175,7 +175,17 @@ pub struct MinMax {
 extern "system" {
     pub fn RegisterClassW(c: *const WndClass) -> u16;
     pub fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
-    pub fn DrawIconEx(dc: Handle, x: i32, y: i32, icon: Handle, cx: i32, cy: i32, step: u32, brush: Handle, flags: u32) -> i32;
+    pub fn DrawIconEx(
+        dc: Handle,
+        x: i32,
+        y: i32,
+        icon: Handle,
+        cx: i32,
+        cy: i32,
+        step: u32,
+        brush: Handle,
+        flags: u32,
+    ) -> i32;
     pub fn CreateWindowExW(
         ex: u32,
         c: *const u16,

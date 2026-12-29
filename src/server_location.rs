@@ -64,20 +64,30 @@ fn resolve(host: &str) -> Location {
 }
 
 pub fn lookup(host: &str) -> Location {
-    let Ok(mut state) = LOOKUP.lock() else { return Location::Unknown };
+    let Ok(mut state) = LOOKUP.lock() else {
+        return Location::Unknown;
+    };
     if let Some((key, result)) = state.as_ref() {
-        if key == host { return result.clone() }
+        if key == host {
+            return result.clone();
+        }
         // Keep at most one DNS worker active, even when the selection changes.
-        if matches!(result, Location::Pending) { return Location::Pending }
+        if matches!(result, Location::Pending) {
+            return Location::Pending;
+        }
     }
     let key = host.to_owned();
     *state = Some((key.clone(), Location::Pending));
-    if std::thread::Builder::new().name("server-location".into()).spawn(move || {
-        let result = resolve(&key);
-        if let Ok(mut state) = LOOKUP.lock() {
-            *state = Some((key, result));
-        }
-    }).is_err() {
+    if std::thread::Builder::new()
+        .name("server-location".into())
+        .spawn(move || {
+            let result = resolve(&key);
+            if let Ok(mut state) = LOOKUP.lock() {
+                *state = Some((key, result));
+            }
+        })
+        .is_err()
+    {
         *state = Some((host.to_owned(), Location::Unknown));
         return Location::Unknown;
     }
@@ -90,8 +100,12 @@ pub fn flag(code: [u8; 2]) -> Option<(usize, usize, &'static [u8])> {
         let width = remaining[2] as usize;
         let height = remaining[3] as usize;
         let end = 4 + width * height * 3;
-        if end > remaining.len() { return None }
-        if remaining[..2] == code { return Some((width, height, &remaining[4..end])) }
+        if end > remaining.len() {
+            return None;
+        }
+        if remaining[..2] == code {
+            return Some((width, height, &remaining[4..end]));
+        }
         remaining = &remaining[end..];
     }
     None
@@ -106,6 +120,9 @@ pub fn country_name(code: [u8; 2]) -> String {
     let name = [code[0] as u16, code[1] as u16, 0];
     let mut buffer = [0u16; 128];
     let count = unsafe { GetGeoInfoEx(name.as_ptr(), 8, buffer.as_mut_ptr(), buffer.len() as i32) };
-    if count > 1 { String::from_utf16_lossy(&buffer[..count as usize - 1]) }
-    else { String::from_utf8_lossy(&code).into_owned() }
+    if count > 1 {
+        String::from_utf16_lossy(&buffer[..count as usize - 1])
+    } else {
+        String::from_utf8_lossy(&code).into_owned()
+    }
 }

@@ -27,9 +27,16 @@ pub struct PanelPreferences {
 
 impl Default for PanelPreferences {
     fn default() -> Self {
-        Self { media_enabled: true, media_compact: false, links_enabled: true,
-            links_compact: false, formats: "mp4 webm m4v ogv mp3 m4a aac wav ogg flac opus".into(), minimum_kb: 0,
-            excluded_sites: String::new(), link_sites: String::new() }
+        Self {
+            media_enabled: true,
+            media_compact: false,
+            links_enabled: true,
+            links_compact: false,
+            formats: "mp4 webm m4v ogv mp3 m4a aac wav ogg flac opus".into(),
+            minimum_kb: 0,
+            excluded_sites: String::new(),
+            link_sites: String::new(),
+        }
     }
 }
 
@@ -61,8 +68,13 @@ pub fn write_browser_ui_preferences(prefs: BrowserUiPreferences) -> std::io::Res
     write_browser_ui_preferences_to(&browser_ui_preferences_path(), prefs)
 }
 
-fn write_browser_ui_preferences_to(path: &Path, prefs: BrowserUiPreferences) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+fn write_browser_ui_preferences_to(
+    path: &Path,
+    prefs: BrowserUiPreferences,
+) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let bytes = serde_json::to_vec(&prefs).map_err(std::io::Error::other)?;
     std::fs::write(path, bytes)
 }
@@ -125,38 +137,70 @@ pub struct SpecialKeySettings {
 }
 impl Default for SpecialKeySettings {
     fn default() -> Self {
-        Self { enabled: true, alt: false, shift: false, ctrl: false, delete: true,
-            force_enabled: false, force_alt: false, force_shift: false, force_ctrl: false,
-            force_insert: true, force_right_click: false, force_downloads_only: true }
+        Self {
+            enabled: true,
+            alt: false,
+            shift: false,
+            ctrl: false,
+            delete: true,
+            force_enabled: false,
+            force_alt: false,
+            force_shift: false,
+            force_ctrl: false,
+            force_insert: true,
+            force_right_click: false,
+            force_downloads_only: true,
+        }
     }
 }
 impl SpecialKeySettings {
     pub fn selected_keys(&self) -> Vec<&'static str> {
         let mut keys = Vec::new();
-        if self.alt { keys.push("Alt"); }
-        if self.shift { keys.push("Shift"); }
-        if self.ctrl { keys.push("Ctrl"); }
-        if self.delete { keys.push("Del"); }
+        if self.alt {
+            keys.push("Alt");
+        }
+        if self.shift {
+            keys.push("Shift");
+        }
+        if self.ctrl {
+            keys.push("Ctrl");
+        }
+        if self.delete {
+            keys.push("Del");
+        }
         keys
     }
     pub fn selected_force_keys(&self) -> Vec<&'static str> {
         let mut keys = Vec::new();
-        if self.force_alt { keys.push("Alt"); }
-        if self.force_shift { keys.push("Shift"); }
-        if self.force_ctrl { keys.push("Ctrl"); }
-        if self.force_insert { keys.push("Ins"); }
+        if self.force_alt {
+            keys.push("Alt");
+        }
+        if self.force_shift {
+            keys.push("Shift");
+        }
+        if self.force_ctrl {
+            keys.push("Ctrl");
+        }
+        if self.force_insert {
+            keys.push("Ins");
+        }
         keys
     }
 }
-pub fn special_key_settings_path() -> PathBuf { config_dir().join("special-key-settings.json") }
+pub fn special_key_settings_path() -> PathBuf {
+    config_dir().join("special-key-settings.json")
+}
 pub fn read_special_key_settings() -> SpecialKeySettings {
-    std::fs::read(special_key_settings_path()).ok()
+    std::fs::read(special_key_settings_path())
+        .ok()
         .and_then(|bytes| serde_json::from_slice::<SpecialKeySettings>(&bytes).ok())
         .unwrap_or_default()
 }
 pub fn write_special_key_settings(settings: &SpecialKeySettings) -> std::io::Result<()> {
     let path = special_key_settings_path();
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let bytes = serde_json::to_vec(settings).map_err(std::io::Error::other)?;
     std::fs::write(path, bytes)
 }
@@ -173,12 +217,16 @@ pub fn default_excluded_hosts() -> Vec<String> {
 
 fn valid_file_extension(value: &str) -> bool {
     matches!(value.to_ascii_lowercase().as_str(), "r0*" | "r1*")
-        || (!value.is_empty() && value.len() <= 16 && value.bytes().all(|b| b.is_ascii_alphanumeric()))
+        || (!value.is_empty()
+            && value.len() <= 16
+            && value.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 pub fn default_media_extensions() -> Vec<String> {
     "mp4 m4v webm ogv ogg mp3 m4a aac wav flac opus"
-        .split_whitespace().map(str::to_owned).collect()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn config_dir() -> PathBuf {
@@ -212,24 +260,43 @@ fn read_from(path: &Path) -> BrowserExclusions {
 }
 
 fn clean_extensions(values: Vec<String>) -> Vec<String> {
-    values.into_iter().map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
-        .filter(|value| !value.is_empty() && value.len() <= 16 && value.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .take(MAX_RULES).collect()
+    values
+        .into_iter()
+        .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 16
+                && value.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+        .take(MAX_RULES)
+        .collect()
 }
 
 fn sanitize(mut rules: BrowserExclusions) -> BrowserExclusions {
-    rules.excluded_hosts = rules.excluded_hosts.into_iter()
+    rules.excluded_hosts = rules
+        .excluded_hosts
+        .into_iter()
         .map(|host| host.trim().trim_end_matches('.').to_ascii_lowercase())
         .filter(|host| !host.is_empty() && host.len() <= 253 && !host.chars().any(char::is_control))
-        .take(MAX_RULES).collect();
-    rules.excluded_url_patterns = rules.excluded_url_patterns.into_iter()
+        .take(MAX_RULES)
+        .collect();
+    rules.excluded_url_patterns = rules
+        .excluded_url_patterns
+        .into_iter()
         .map(|pattern| pattern.trim().to_owned())
-        .filter(|pattern| !pattern.is_empty() && pattern.len() <= 8192 && !pattern.chars().any(char::is_control))
-        .take(MAX_RULES).collect();
+        .filter(|pattern| {
+            !pattern.is_empty() && pattern.len() <= 8192 && !pattern.chars().any(char::is_control)
+        })
+        .take(MAX_RULES)
+        .collect();
     rules.excluded_extensions = clean_extensions(rules.excluded_extensions);
-    rules.file_extensions = rules.file_extensions.into_iter()
+    rules.file_extensions = rules
+        .file_extensions
+        .into_iter()
         .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
-        .filter(|value| valid_file_extension(value)).take(MAX_RULES).collect();
+        .filter(|value| valid_file_extension(value))
+        .take(MAX_RULES)
+        .collect();
     rules.file_extensions.sort();
     rules.file_extensions.dedup();
     rules.media_extensions = clean_extensions(rules.media_extensions);
@@ -238,27 +305,57 @@ fn sanitize(mut rules: BrowserExclusions) -> BrowserExclusions {
 }
 
 pub fn validate_capture_rules(rules: &BrowserExclusions) -> Result<(), &'static str> {
-    if rules.minimum_size_mb > 1_000_000 { return Err("minimum_size_mb fora do limite"); }
-    if rules.excluded_hosts.len() > MAX_RULES || rules.excluded_url_patterns.len() > MAX_RULES
-        || rules.excluded_extensions.len() > MAX_RULES || rules.file_extensions.len() > MAX_RULES
-        || rules.media_extensions.len() > MAX_RULES { return Err("lista de regras longa demais"); }
+    if rules.minimum_size_mb > 1_000_000 {
+        return Err("minimum_size_mb fora do limite");
+    }
+    if rules.excluded_hosts.len() > MAX_RULES
+        || rules.excluded_url_patterns.len() > MAX_RULES
+        || rules.excluded_extensions.len() > MAX_RULES
+        || rules.file_extensions.len() > MAX_RULES
+        || rules.media_extensions.len() > MAX_RULES
+    {
+        return Err("lista de regras longa demais");
+    }
     for host in &rules.excluded_hosts {
-        if host.is_empty() || host.len() > 253 || host.chars().any(char::is_control) { return Err("dominio invalido"); }
+        if host.is_empty() || host.len() > 253 || host.chars().any(char::is_control) {
+            return Err("dominio invalido");
+        }
         let domain = host.strip_prefix("*.").unwrap_or(host);
-        if domain.is_empty() || domain.contains('*') { return Err("dominio invalido"); }
-        let Ok(parsed) = Url::parse(&format!("https://{domain}/")) else { return Err("dominio invalido"); };
-        if parsed.host_str().is_none() || parsed.host_str().is_some_and(|host| !host.trim_end_matches('.').eq_ignore_ascii_case(domain.trim_end_matches('.')))
-            || !parsed.username().is_empty() || parsed.password().is_some()
-            || parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
+        if domain.is_empty() || domain.contains('*') {
+            return Err("dominio invalido");
+        }
+        let Ok(parsed) = Url::parse(&format!("https://{domain}/")) else {
+            return Err("dominio invalido");
+        };
+        if parsed.host_str().is_none()
+            || parsed.host_str().is_some_and(|host| {
+                !host
+                    .trim_end_matches('.')
+                    .eq_ignore_ascii_case(domain.trim_end_matches('.'))
+            })
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.path() != "/"
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
             return Err("dominio invalido");
         }
     }
     for pattern in &rules.excluded_url_patterns {
         validate_address_pattern(pattern)?;
     }
-    if rules.file_extensions.iter().any(|ext| !valid_file_extension(ext)) { return Err("extensao invalida"); }
+    if rules
+        .file_extensions
+        .iter()
+        .any(|ext| !valid_file_extension(ext))
+    {
+        return Err("extensao invalida");
+    }
     for list in [&rules.excluded_extensions, &rules.media_extensions] {
-        if list.iter().any(|ext| ext.is_empty() || ext.len() > 16 || !ext.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        if list.iter().any(|ext| {
+            ext.is_empty() || ext.len() > 16 || !ext.bytes().all(|b| b.is_ascii_alphanumeric())
+        }) {
             return Err("extensao invalida");
         }
     }
@@ -267,23 +364,46 @@ pub fn validate_capture_rules(rules: &BrowserExclusions) -> Result<(), &'static 
 
 pub fn validate_address_pattern(pattern: &str) -> Result<(), &'static str> {
     let invalid = "padrao de URL invalido";
-    if pattern.len() > 8192 || pattern.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') { return Err(invalid); }
-    let rest = pattern.strip_prefix("https://").or_else(|| pattern.strip_prefix("http://")).ok_or(invalid)?;
+    if pattern.len() > 8192
+        || pattern
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return Err(invalid);
+    }
+    let rest = pattern
+        .strip_prefix("https://")
+        .or_else(|| pattern.strip_prefix("http://"))
+        .ok_or(invalid)?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if authority.contains('@') || !authority.chars().any(|c| c.is_ascii_alphanumeric()) { return Err(invalid); }
+    if authority.contains('@') || !authority.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return Err(invalid);
+    }
     let parsed = Url::parse(&pattern.replace('*', "x")).map_err(|_| invalid)?;
-    if parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() { return Err(invalid); }
+    if parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(invalid);
+    }
     Ok(())
 }
 
 fn address_pattern_matches(pattern: &str, value: &str) -> bool {
-    if pattern.len() > 8192 || value.len() > 8192 { return false; }
-    let Some((first, rest)) = pattern.split_once('*') else { return pattern == value; };
-    let Some(value) = value.strip_prefix(first) else { return false; };
+    if pattern.len() > 8192 || value.len() > 8192 {
+        return false;
+    }
+    let Some((first, rest)) = pattern.split_once('*') else {
+        return pattern == value;
+    };
+    let Some(value) = value.strip_prefix(first) else {
+        return false;
+    };
     let (middle, last) = rest.rsplit_once('*').unwrap_or(("", rest));
-    let Some(mut remaining) = value.strip_suffix(last) else { return false; };
+    let Some(mut remaining) = value.strip_suffix(last) else {
+        return false;
+    };
     for part in middle.split('*').filter(|p| !p.is_empty()) {
-        let Some(index) = remaining.find(part) else { return false; };
+        let Some(index) = remaining.find(part) else {
+            return false;
+        };
         remaining = &remaining[index + part.len()..];
     }
     true
@@ -385,7 +505,10 @@ fn factory_address_patterns() -> Vec<String> {
         "https://www.bing.com/api/shopping/v1/ux/images/autoApply/*.mp4",
         "https://www.syssel.net/hoefs/software_count.php",
         "https://www.youtube.com/s/search/audio/*.mp3",
-    ].into_iter().map(str::to_owned).collect()
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 fn factory_rules() -> BrowserExclusions {
@@ -401,37 +524,57 @@ fn factory_rules() -> BrowserExclusions {
 
 fn read_or_seed_at(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
     let (rules, exists) = read_validated_from(path)?;
-    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied && rules.factory_webp_applied {
+    if exists
+        && rules.factory_address_patterns_applied
+        && rules.factory_capture_types_applied
+        && rules.factory_jxl_applied
+        && rules.factory_webp_applied
+    {
         return Ok((rules, true));
     }
 
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let _lock = RuleWriteLock::acquire(path)?;
     let (mut rules, exists) = read_validated_from(path)?;
-    if exists && rules.factory_address_patterns_applied && rules.factory_capture_types_applied && rules.factory_jxl_applied && rules.factory_webp_applied {
+    if exists
+        && rules.factory_address_patterns_applied
+        && rules.factory_capture_types_applied
+        && rules.factory_jxl_applied
+        && rules.factory_webp_applied
+    {
         return Ok((rules, true));
     }
 
     let seeded = if exists {
         if !rules.factory_address_patterns_applied {
             let mut seen = std::collections::HashSet::new();
-            rules.excluded_url_patterns.retain(|pattern| seen.insert(pattern.clone()));
+            rules
+                .excluded_url_patterns
+                .retain(|pattern| seen.insert(pattern.clone()));
             for pattern in factory_address_patterns() {
-                if seen.insert(pattern.clone()) { rules.excluded_url_patterns.push(pattern); }
+                if seen.insert(pattern.clone()) {
+                    rules.excluded_url_patterns.push(pattern);
+                }
             }
             rules.factory_address_patterns_applied = true;
         }
         if !rules.factory_capture_types_applied {
-            rules.file_extensions = merge_factory_list(default_file_extensions(), rules.file_extensions);
-            rules.excluded_hosts = merge_factory_list(default_excluded_hosts(), rules.excluded_hosts);
+            rules.file_extensions =
+                merge_factory_list(default_file_extensions(), rules.file_extensions);
+            rules.excluded_hosts =
+                merge_factory_list(default_excluded_hosts(), rules.excluded_hosts);
             rules.factory_capture_types_applied = true;
         }
         if !rules.factory_jxl_applied {
-            rules.file_extensions = merge_factory_list(vec!["jxl".to_owned()], rules.file_extensions);
+            rules.file_extensions =
+                merge_factory_list(vec!["jxl".to_owned()], rules.file_extensions);
             rules.factory_jxl_applied = true;
         }
         if !rules.factory_webp_applied {
-            rules.file_extensions = merge_factory_list(vec!["webp".to_owned()], rules.file_extensions);
+            rules.file_extensions =
+                merge_factory_list(vec!["webp".to_owned()], rules.file_extensions);
             rules.factory_webp_applied = true;
         }
         rules.file_extensions.sort();
@@ -447,27 +590,43 @@ fn read_or_seed_at(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
 fn read_validated_from(path: &Path) -> std::io::Result<(BrowserExclusions, bool)> {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((BrowserExclusions::default(), false)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((BrowserExclusions::default(), false))
+        }
         Err(error) => return Err(error),
     };
     if metadata.len() > MAX_FILE_BYTES {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "arquivo de regras excede o limite"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "arquivo de regras excede o limite",
+        ));
     }
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    std::fs::File::open(path)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "arquivo de regras excede o limite"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "arquivo de regras excede o limite",
+        ));
     }
     let rules = serde_json::from_slice::<BrowserExclusions>(&bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    validate_capture_rules(&rules).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    validate_capture_rules(&rules)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     Ok((sanitize(rules), true))
 }
 
 fn merge_factory_list(mut defaults: Vec<String>, existing: Vec<String>) -> Vec<String> {
     for value in existing {
-        if !defaults.iter().any(|entry| entry.eq_ignore_ascii_case(&value)) { defaults.push(value); }
+        if !defaults
+            .iter()
+            .any(|entry| entry.eq_ignore_ascii_case(&value))
+        {
+            defaults.push(value);
+        }
     }
     defaults
 }
@@ -479,12 +638,18 @@ pub fn write_if_unchanged(
     write_if_unchanged_at(&rules_path(), original, edited)
 }
 
-pub fn write_warning_rules(original: &BrowserExclusions, edited: &BrowserExclusions) -> std::io::Result<()> {
+pub fn write_warning_rules(
+    original: &BrowserExclusions,
+    edited: &BrowserExclusions,
+) -> std::io::Result<()> {
     let path = rules_path();
     let _lock = RuleWriteLock::acquire(&path)?;
     let (current, _) = read_validated_from(&path)?;
     if &current != original {
-        return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "as regras mudaram em outra janela"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "as regras mudaram em outra janela",
+        ));
     }
     write_unlocked(&path, edited)
 }
@@ -496,9 +661,8 @@ fn write_if_unchanged_at(
 ) -> std::io::Result<()> {
     let _lock = RuleWriteLock::acquire(path)?;
     let (current, _) = read_validated_from(path)?;
-    capture_rules_snapshot_check(original, &current).map_err(|message| {
-        std::io::Error::new(std::io::ErrorKind::WouldBlock, message)
-    })?;
+    capture_rules_snapshot_check(original, &current)
+        .map_err(|message| std::io::Error::new(std::io::ErrorKind::WouldBlock, message))?;
     let mut edited = edited.clone();
     edited.suppress_cancel_warning = current.suppress_cancel_warning;
     edited.factory_address_patterns_applied = current.factory_address_patterns_applied;
@@ -515,7 +679,8 @@ fn write_at(path: &Path, rules: &BrowserExclusions) -> std::io::Result<()> {
 }
 
 fn write_unlocked(path: &Path, rules: &BrowserExclusions) -> std::io::Result<()> {
-    validate_capture_rules(rules).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    validate_capture_rules(rules)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
     let rules = sanitize(rules.clone());
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)?;
@@ -547,22 +712,35 @@ fn write_unlocked(path: &Path, rules: &BrowserExclusions) -> std::io::Result<()>
     Ok(())
 }
 
-struct RuleWriteLock { path: PathBuf }
+struct RuleWriteLock {
+    path: PathBuf,
+}
 impl RuleWriteLock {
     fn acquire(rules_path: &Path) -> std::io::Result<Self> {
-        use std::{fs::OpenOptions, time::{Duration, Instant, SystemTime}};
+        use std::{
+            fs::OpenOptions,
+            time::{Duration, Instant, SystemTime},
+        };
         let path = rules_path.with_extension("json.lock");
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(_) => return Ok(Self { path }),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let stale = std::fs::metadata(&path).and_then(|meta| meta.modified())
-                        .ok().and_then(|time| SystemTime::now().duration_since(time).ok())
+                    let stale = std::fs::metadata(&path)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|time| SystemTime::now().duration_since(time).ok())
                         .is_some_and(|age| age > Duration::from_secs(30));
-                    if stale { let _ = std::fs::remove_file(&path); continue; }
+                    if stale {
+                        let _ = std::fs::remove_file(&path);
+                        continue;
+                    }
                     if Instant::now() >= deadline {
-                        return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "outra janela está salvando as regras"));
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::WouldBlock,
+                            "outra janela está salvando as regras",
+                        ));
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -571,7 +749,11 @@ impl RuleWriteLock {
         }
     }
 }
-impl Drop for RuleWriteLock { fn drop(&mut self) { let _ = std::fs::remove_file(&self.path); } }
+impl Drop for RuleWriteLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 
 fn capture_rules_snapshot_check(
     original: &BrowserExclusions,
@@ -597,7 +779,9 @@ pub fn capture_settings_equal(a: &BrowserExclusions, b: &BrowserExclusions) -> b
 }
 
 pub fn automatic_capture_allowed(url: &str) -> bool {
-    let Ok((rules, _)) = read_for_host() else { return false; };
+    let Ok((rules, _)) = read_for_host() else {
+        return false;
+    };
     rules.auto_capture && !is_excluded_with_rules(url, &rules)
 }
 
@@ -622,12 +806,15 @@ pub fn clipboard_download_candidate(value: &str, rules: &BrowserExclusions) -> O
         }
     };
     let is_file = rules.capture_files && rules.file_extensions.iter().any(|rule| configured(rule));
-    let is_media = rules.capture_media && rules.media_extensions.iter().any(|rule| configured(rule));
+    let is_media =
+        rules.capture_media && rules.media_extensions.iter().any(|rule| configured(rule));
     (is_file || is_media).then(|| value.to_owned())
 }
 
 fn is_excluded_with_rules(url: &str, rules: &BrowserExclusions) -> bool {
-    let Ok(parsed) = Url::parse(url) else { return false; };
+    let Ok(parsed) = Url::parse(url) else {
+        return false;
+    };
     let host = parsed
         .host_str()
         .unwrap_or_default()
@@ -640,12 +827,22 @@ fn is_excluded_with_rules(url: &str, rules: &BrowserExclusions) -> bool {
             Some(domain) => host.ends_with(&format!(".{domain}")),
             None => host == *rule || host.ends_with(&format!(".{rule}")),
         })
-        || rules.excluded_url_patterns.iter().any(|rule| {
-            address_pattern_matches(rule, url)
-        })
-        || parsed.path().rsplit('/').next().and_then(|name| name.rsplit_once('.')).map(|(_, ext)| {
-            rules.excluded_extensions.iter().any(|rule| rule.eq_ignore_ascii_case(ext))
-        }).unwrap_or(false)
+        || rules
+            .excluded_url_patterns
+            .iter()
+            .any(|rule| address_pattern_matches(rule, url))
+        || parsed
+            .path()
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(_, ext)| {
+                rules
+                    .excluded_extensions
+                    .iter()
+                    .any(|rule| rule.eq_ignore_ascii_case(ext))
+            })
+            .unwrap_or(false)
 }
 
 pub fn host_for_url(url: &str) -> Option<String> {
@@ -680,7 +877,9 @@ pub fn similar_pattern(url: &str) -> Option<String> {
 pub fn pattern_link_target(url: &str) -> Option<String> {
     let pattern = similar_pattern(url)?;
     let target = pattern.strip_suffix('*')?;
-    Url::parse(target).ok().filter(|parsed| matches!(parsed.scheme(), "http" | "https"))?;
+    Url::parse(target)
+        .ok()
+        .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))?;
     Some(target.to_owned())
 }
 
@@ -704,7 +903,11 @@ pub struct CancelWarningChoices {
 #[allow(dead_code)]
 impl Default for CancelWarningChoices {
     fn default() -> Self {
-        Self { exclude_host: false, exclude_pattern: true, suppress_warning: false }
+        Self {
+            exclude_host: false,
+            exclude_pattern: true,
+            suppress_warning: false,
+        }
     }
 }
 
@@ -714,9 +917,15 @@ pub fn apply_cancel_warning_choices(
     url: &str,
     choices: CancelWarningChoices,
 ) -> BrowserExclusions {
-    if choices.exclude_host { add_host(&mut rules, url); }
-    if choices.exclude_pattern { add_pattern(&mut rules, url); }
-    if choices.suppress_warning { suppress_warning(&mut rules); }
+    if choices.exclude_host {
+        add_host(&mut rules, url);
+    }
+    if choices.exclude_pattern {
+        add_pattern(&mut rules, url);
+    }
+    if choices.suppress_warning {
+        suppress_warning(&mut rules);
+    }
     rules
 }
 
@@ -758,16 +967,37 @@ mod tests {
 
     #[test]
     fn browser_ui_preferences_roundtrip_and_reject_unknown_fields() {
-        let path = std::env::temp_dir().join(format!("flowdm-browser-ui-{}.json", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("flowdm-browser-ui-{}.json", std::process::id()));
         for enabled in [false, true] {
-            let prefs = BrowserUiPreferences { context_download_link: enabled, panels: PanelPreferences { media_compact: true, links_enabled: false, minimum_kb: 50, formats: "mp4 webm".into(), excluded_sites: "example.org".into(), link_sites: "example.net".into(), ..Default::default() } };
+            let prefs = BrowserUiPreferences {
+                context_download_link: enabled,
+                panels: PanelPreferences {
+                    media_compact: true,
+                    links_enabled: false,
+                    minimum_kb: 50,
+                    formats: "mp4 webm".into(),
+                    excluded_sites: "example.org".into(),
+                    link_sites: "example.net".into(),
+                    ..Default::default()
+                },
+            };
             write_browser_ui_preferences_to(&path, prefs.clone()).unwrap();
             assert_eq!(read_browser_ui_preferences_from(&path), prefs);
         }
         std::fs::write(&path, br#"{"context_download_link":false}"#).unwrap();
-        assert_eq!(read_browser_ui_preferences_from(&path), BrowserUiPreferences { context_download_link: false, ..Default::default() });
+        assert_eq!(
+            read_browser_ui_preferences_from(&path),
+            BrowserUiPreferences {
+                context_download_link: false,
+                ..Default::default()
+            }
+        );
         std::fs::write(&path, br#"{"context_download_link":true,"unexpected":1}"#).unwrap();
-        assert_eq!(read_browser_ui_preferences_from(&path), BrowserUiPreferences::default());
+        assert_eq!(
+            read_browser_ui_preferences_from(&path),
+            BrowserUiPreferences::default()
+        );
         let _ = std::fs::remove_file(path);
     }
     use std::time::SystemTime;
@@ -777,11 +1007,20 @@ mod tests {
         let defaults = SpecialKeySettings::default();
         assert!(defaults.enabled);
         assert_eq!(defaults.selected_keys(), vec!["Del"]);
-        let selected = SpecialKeySettings { alt: true, ctrl: true, force_enabled: true, force_alt: true, ..defaults };
+        let selected = SpecialKeySettings {
+            alt: true,
+            ctrl: true,
+            force_enabled: true,
+            force_alt: true,
+            ..defaults
+        };
         assert_eq!(selected.selected_keys(), vec!["Alt", "Ctrl", "Del"]);
         assert_eq!(selected.selected_force_keys(), vec!["Alt", "Ins"]);
         let serialized = serde_json::to_vec(&selected).unwrap();
-        assert_eq!(serde_json::from_slice::<SpecialKeySettings>(&serialized).unwrap(), selected);
+        assert_eq!(
+            serde_json::from_slice::<SpecialKeySettings>(&serialized).unwrap(),
+            selected
+        );
     }
 
     #[test]
@@ -847,7 +1086,12 @@ mod tests {
         assert!(migrated.factory_jxl_applied);
         assert!(migrated.file_extensions.contains(&"jxl".to_owned()));
         assert!(migrated.file_extensions.contains(&"custom".to_owned()));
-        let mut expected = vec!["zip".to_owned(), "docx".to_owned(), "custom".to_owned(), "jxl".to_owned()];
+        let mut expected = vec![
+            "zip".to_owned(),
+            "docx".to_owned(),
+            "custom".to_owned(),
+            "jxl".to_owned(),
+        ];
         expected.sort();
         assert_eq!(migrated.file_extensions, expected);
 
@@ -907,7 +1151,8 @@ mod tests {
             Err("as regras mudaram em outra janela; recarregue antes de salvar")
         );
 
-        let path = std::env::temp_dir().join(format!("flowdm-rules-conflict-{}.json", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("flowdm-rules-conflict-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("json.lock"));
         write_at(&path, &original).unwrap();
@@ -932,7 +1177,10 @@ mod tests {
             choices,
         );
         assert_eq!(saved.excluded_hosts, default_excluded_hosts());
-        assert_eq!(saved.excluded_url_patterns, vec!["https://cdn.example.test/files/*".to_owned()]);
+        assert_eq!(
+            saved.excluded_url_patterns,
+            vec!["https://cdn.example.test/files/*".to_owned()]
+        );
         assert!(!saved.suppress_cancel_warning);
     }
 
@@ -1012,14 +1260,33 @@ mod tests {
     fn address_globs_match_literal_pieces_and_reject_invalid_patterns() {
         for pattern in factory_address_patterns() {
             assert!(validate_address_pattern(&pattern).is_ok(), "{pattern}");
-            assert!(address_pattern_matches(&pattern, &pattern.replace('*', "sample")), "{pattern}");
+            assert!(
+                address_pattern_matches(&pattern, &pattern.replace('*', "sample")),
+                "{pattern}"
+            );
         }
-        assert!(address_pattern_matches("https://*.gvt1.com/edgedl/*win*.zip?*", "https://cdn.gvt1.com/edgedl/a-win64.zip?token=1"));
-        assert!(!address_pattern_matches("https://*.gvt1.com/edgedl/*win*.zip?*", "https://cdn.gvt1.com/edgedl/linux.zip?token=1"));
-        for pattern in ["", "file://host/*", "https://*/*", "https://user@host/*", "https://host/white space", "https://host\\path"] {
+        assert!(address_pattern_matches(
+            "https://*.gvt1.com/edgedl/*win*.zip?*",
+            "https://cdn.gvt1.com/edgedl/a-win64.zip?token=1"
+        ));
+        assert!(!address_pattern_matches(
+            "https://*.gvt1.com/edgedl/*win*.zip?*",
+            "https://cdn.gvt1.com/edgedl/linux.zip?token=1"
+        ));
+        for pattern in [
+            "",
+            "file://host/*",
+            "https://*/*",
+            "https://user@host/*",
+            "https://host/white space",
+            "https://host\\path",
+        ] {
             assert!(validate_address_pattern(pattern).is_err(), "{pattern}");
         }
-        assert!(validate_address_pattern(&format!("https://example.test/{}", "x".repeat(8192))).is_err());
+        assert!(
+            validate_address_pattern(&format!("https://example.test/{}", "x".repeat(8192)))
+                .is_err()
+        );
         let mut rules = BrowserExclusions::default();
         rules.excluded_url_patterns = vec!["https://example.test/*".into(); 129];
         assert!(validate_capture_rules(&rules).is_err());
@@ -1041,13 +1308,23 @@ mod tests {
         write_at(&path, &legacy).unwrap();
         let (migrated, _) = read_or_seed_at(&path).unwrap();
         assert!(migrated.factory_capture_types_applied);
-        let mut expected_file_extensions = merge_factory_list(default_file_extensions(), vec!["custom".into()]);
+        let mut expected_file_extensions =
+            merge_factory_list(default_file_extensions(), vec!["custom".into()]);
         expected_file_extensions.sort();
         assert_eq!(migrated.file_extensions, expected_file_extensions);
-        assert_eq!(migrated.excluded_hosts, merge_factory_list(default_excluded_hosts(), vec!["custom.example.test".into()]));
+        assert_eq!(
+            migrated.excluded_hosts,
+            merge_factory_list(default_excluded_hosts(), vec!["custom.example.test".into()])
+        );
         assert!(migrated.excluded_url_patterns.is_empty());
-        assert!(is_excluded_with_rules("https://a.update.microsoft.com/file.zip", &migrated));
-        assert!(!is_excluded_with_rules("https://evil-update.microsoft.com/file.zip", &migrated));
+        assert!(is_excluded_with_rules(
+            "https://a.update.microsoft.com/file.zip",
+            &migrated
+        ));
+        assert!(!is_excluded_with_rules(
+            "https://evil-update.microsoft.com/file.zip",
+            &migrated
+        ));
         let mut edited = migrated.clone();
         edited.file_extensions.clear();
         edited.excluded_hosts.clear();
@@ -1080,12 +1357,23 @@ mod tests {
     fn capture_rules_validate_extensions_and_match_all_exclusion_kinds() {
         let mut rules = BrowserExclusions::default();
         rules.excluded_hosts.push("private.example".into());
-        rules.excluded_url_patterns.push("https://cdn.example.test/private/*".into());
+        rules
+            .excluded_url_patterns
+            .push("https://cdn.example.test/private/*".into());
         rules.excluded_extensions.push("tmp".into());
         assert!(validate_capture_rules(&rules).is_ok());
-        assert!(is_excluded_with_rules("https://sub.private.example/file.zip", &rules));
-        assert!(is_excluded_with_rules("https://cdn.example.test/private/file.zip", &rules));
-        assert!(is_excluded_with_rules("https://cdn.example.test/file.tmp", &rules));
+        assert!(is_excluded_with_rules(
+            "https://sub.private.example/file.zip",
+            &rules
+        ));
+        assert!(is_excluded_with_rules(
+            "https://cdn.example.test/private/file.zip",
+            &rules
+        ));
+        assert!(is_excluded_with_rules(
+            "https://cdn.example.test/file.tmp",
+            &rules
+        ));
         rules.excluded_extensions.push("bad/name".into());
         assert!(validate_capture_rules(&rules).is_err());
     }
@@ -1095,7 +1383,10 @@ mod tests {
         let mut rules = BrowserExclusions::default();
         rules.auto_capture = false;
         assert!(!rules.auto_capture);
-        assert!(!is_excluded_with_rules("https://example.test/file.zip", &rules));
+        assert!(!is_excluded_with_rules(
+            "https://example.test/file.zip",
+            &rules
+        ));
     }
 
     #[test]
@@ -1103,7 +1394,8 @@ mod tests {
         let mut rules = BrowserExclusions::default();
         rules.auto_capture = false; // Clipboard preference is independent from browser capture.
         assert_eq!(
-            clipboard_download_candidate("https://example.test/releases/flow.zip?token=x", &rules).as_deref(),
+            clipboard_download_candidate("https://example.test/releases/flow.zip?token=x", &rules)
+                .as_deref(),
             Some("https://example.test/releases/flow.zip?token=x")
         );
         for ignored in [
@@ -1114,14 +1406,24 @@ mod tests {
             "https://download.windowsupdate.com/file.zip",
             "https://example.test/file.unknown",
         ] {
-            assert_eq!(clipboard_download_candidate(ignored, &rules), None, "{ignored}");
+            assert_eq!(
+                clipboard_download_candidate(ignored, &rules),
+                None,
+                "{ignored}"
+            );
         }
 
         rules.capture_files = false;
-        assert_eq!(clipboard_download_candidate("https://example.test/file.zip", &rules), None);
+        assert_eq!(
+            clipboard_download_candidate("https://example.test/file.zip", &rules),
+            None
+        );
         assert!(clipboard_download_candidate("https://example.test/audio.mp3", &rules).is_some());
         rules.capture_media = false;
-        assert_eq!(clipboard_download_candidate("https://example.test/audio.mp3", &rules), None);
+        assert_eq!(
+            clipboard_download_candidate("https://example.test/audio.mp3", &rules),
+            None
+        );
 
         rules.capture_files = true;
         rules.file_extensions = vec!["R0*".into()];
@@ -1138,7 +1440,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("flowdm-invalid-rules-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rules.json");
-        for invalid in [b"{".as_slice(), br#"{"excluded_hosts":["bad/name"]}"#.as_slice()] {
+        for invalid in [
+            b"{".as_slice(),
+            br#"{"excluded_hosts":["bad/name"]}"#.as_slice(),
+        ] {
             std::fs::write(&path, invalid).unwrap();
             assert!(read_or_seed_at(&path).is_err());
             assert_eq!(std::fs::read(&path).unwrap(), invalid);

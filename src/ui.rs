@@ -169,15 +169,27 @@ fn load_category_overrides() -> Vec<StandardCategoryOverride> {
         .unwrap_or_default()
 }
 fn save_category_overrides(values: &[StandardCategoryOverride]) -> bool {
-    serde_json::to_vec_pretty(values).ok()
+    serde_json::to_vec_pretty(values)
+        .ok()
         .map(|bytes| std::fs::write(category_overrides_path(), bytes).is_ok())
         .unwrap_or(false)
 }
 fn category_properties(index: usize) -> (String, bool, String) {
-    if let Some(value) = load_category_overrides().into_iter().find(|value| value.index == index) {
+    if let Some(value) = load_category_overrides()
+        .into_iter()
+        .find(|value| value.index == index)
+    {
         (value.extensions, value.auto_sites, value.sites)
     } else {
-        (DEFAULT_CATEGORY_EXTENSIONS.get(index).copied().unwrap_or("").to_string(), false, String::new())
+        (
+            DEFAULT_CATEGORY_EXTENSIONS
+                .get(index)
+                .copied()
+                .unwrap_or("")
+                .to_string(),
+            false,
+            String::new(),
+        )
     }
 }
 const MAIN_FOOTER_HEIGHT: i32 = 24;
@@ -250,8 +262,11 @@ fn main_header_sort_glyph(
     current: Option<MainHeaderSort>,
     descending: bool,
 ) -> Option<&'static str> {
-    (main_header_sort_for_column(column) == current && current.is_some())
-        .then_some(if descending { "▼" } else { "▲" })
+    (main_header_sort_for_column(column) == current && current.is_some()).then_some(if descending {
+        "▼"
+    } else {
+        "▲"
+    })
 }
 
 fn columns_visible_first(order: &[usize], visible: &[bool; 12]) -> Vec<usize> {
@@ -334,11 +349,18 @@ fn compare_header_downloads(
             (Some(_), None) => Ordering::Less,
             (Some(a), Some(b)) => {
                 let order = a.cmp(&b);
-                if descending { order.reverse() } else { order }
+                if descending {
+                    order.reverse()
+                } else {
+                    order
+                }
             }
         },
     };
-    if matches!(sort, MainHeaderSort::LastAttempt | MainHeaderSort::Remaining) {
+    if matches!(
+        sort,
+        MainHeaderSort::LastAttempt | MainHeaderSort::Remaining
+    ) {
         ordering
     } else if descending {
         ordering.reverse()
@@ -1357,7 +1379,15 @@ unsafe fn window(title: &str, w: i32, h: i32, owner: Hwnd, main: bool) -> Hwnd {
 }
 // Independent resizable window using the native Windows title bar.
 const PROGRESS_STYLE: u32 = DIALOG_STYLE | 0x00070000; // WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
-unsafe fn window_with_style(title: &str, w: i32, h: i32, owner: Hwnd, main: bool, style: u32, ex_style: u32) -> Hwnd {
+unsafe fn window_with_style(
+    title: &str,
+    w: i32,
+    h: i32,
+    owner: Hwnd,
+    main: bool,
+    style: u32,
+    ex_style: u32,
+) -> Hwnd {
     let handle = CreateWindowExW(
         ex_style,
         wide("FluxoDM.Native").as_ptr(),
@@ -1414,14 +1444,32 @@ unsafe fn theme() {
         }
         let dark = (*APP).dark as i32;
         DwmSetWindowAttribute(h, 20, &dark as *const _ as *const c_void, 4);
-        if h == (*APP).progress { sync_progress_tray_caption(h); }
+        if h == (*APP).progress {
+            sync_progress_tray_caption(h);
+        }
         InvalidateRect(h, null(), 1);
     }
-    for l in [(*APP).list, (*APP).connections, (*APP).columns_list, item((*APP).options, 5404), item((*APP).options, 5604), item((*APP).options, 5804), item((*APP).scheduler, 626), item((*APP).torrent_window, 721), item((*APP).torrent_window, 724), item((*APP).torrent_window, 725), item((*APP).torrent_window, 726)] {
+    for l in [
+        (*APP).list,
+        (*APP).connections,
+        (*APP).columns_list,
+        item((*APP).options, 5404),
+        item((*APP).options, 5604),
+        item((*APP).options, 5804),
+        item((*APP).scheduler, 626),
+        item((*APP).torrent_window, 721),
+        item((*APP).torrent_window, 724),
+        item((*APP).torrent_window, 725),
+        item((*APP).torrent_window, 726),
+    ] {
         if l.is_null() {
             continue;
         }
-        let list_bg = if l == item((*APP).options, 5804) || l == item((*APP).scheduler, 626) { tree } else { bg };
+        let list_bg = if l == item((*APP).options, 5804) || l == item((*APP).scheduler, 626) {
+            tree
+        } else {
+            bg
+        };
         SendMessageW(l, 0x1001, 0, list_bg as isize);
         SendMessageW(l, 0x1026, 0, list_bg as isize);
         SendMessageW(l, 0x1024, 0, fg as isize);
@@ -1528,9 +1576,17 @@ unsafe fn tray_data() -> NotifyIconDataW {
 }
 unsafe fn notify_volume_quota() {
     let (title, message, status) = if active_language() == 28 {
-        ("Cota de volume atingida", "Downloads HTTP/HTTPS pausados. Serão retomados quando houver saldo na janela.", "Cota de volume atingida; downloads pausados até a liberação da janela.")
+        (
+            "Cota de volume atingida",
+            "Downloads HTTP/HTTPS pausados. Serão retomados quando houver saldo na janela.",
+            "Cota de volume atingida; downloads pausados até a liberação da janela.",
+        )
     } else {
-        ("Volume quota reached", "HTTP/HTTPS downloads are paused and will resume when the window has room.", "Volume quota reached; downloads are paused until the window frees capacity.")
+        (
+            "Volume quota reached",
+            "HTTP/HTTPS downloads are paused and will resume when the window has room.",
+            "Volume quota reached; downloads are paused until the window frees capacity.",
+        )
     };
     let title = wide(title);
     let message = wide(message);
@@ -1541,7 +1597,9 @@ unsafe fn notify_volume_quota() {
     data.info_title[..title_len].copy_from_slice(&title[..title_len]);
     let message_len = message.len().min(data.info.len().saturating_sub(1));
     data.info[..message_len].copy_from_slice(&message[..message_len]);
-    if !(*APP).tray_icon.is_null() { Shell_NotifyIconW(1, &mut data); }
+    if !(*APP).tray_icon.is_null() {
+        Shell_NotifyIconW(1, &mut data);
+    }
     set_text(item((*APP).main, 13), status);
     FlashWindow((*APP).main, 1);
 }
@@ -1601,7 +1659,9 @@ fn startup_command_is_enabled(command: &str, exe: &std::path::Path) -> bool {
 }
 
 fn startup_is_enabled() -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false; };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
     crate::browser_registration::query_string(STARTUP_RUN_KEY, Some(STARTUP_VALUE_NAME))
         .ok()
         .flatten()
@@ -1615,10 +1675,8 @@ fn stale_startup_entry_error() -> std::io::Error {
 }
 
 fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
-    let existing = crate::browser_registration::query_string(
-        STARTUP_RUN_KEY,
-        Some(STARTUP_VALUE_NAME),
-    )?;
+    let existing =
+        crate::browser_registration::query_string(STARTUP_RUN_KEY, Some(STARTUP_VALUE_NAME))?;
     let exe = std::env::current_exe()?;
     if existing
         .as_deref()
@@ -1631,7 +1689,11 @@ fn set_startup_enabled(enabled: bool) -> std::io::Result<()> {
 
     if enabled {
         let value = startup_command_for(&exe);
-        crate::browser_registration::write_user_string(STARTUP_RUN_KEY, STARTUP_VALUE_NAME, Some(&value))
+        crate::browser_registration::write_user_string(
+            STARTUP_RUN_KEY,
+            STARTUP_VALUE_NAME,
+            Some(&value),
+        )
     } else if existing.is_none() {
         Ok(())
     } else {
@@ -1703,14 +1765,22 @@ unsafe fn download_tray_remove(uid: u32) {
     (*APP).download_tray.remove(&uid);
 }
 unsafe fn download_tray_remove_id(id: u64) {
-    if let Some(uid) = (*APP).download_tray.iter().find_map(|(&uid, &value)| (value == id).then_some(uid)) {
+    if let Some(uid) = (*APP)
+        .download_tray
+        .iter()
+        .find_map(|(&uid, &value)| (value == id).then_some(uid))
+    {
         download_tray_remove(uid);
     }
 }
 // Windows does not expose an extra native caption button. Keep the normal
 // caption controls and use a small, non-activating owned window for our icon.
 unsafe fn progress_tray_caption_color() -> u32 {
-    if (*APP).dark { 0x202020 } else { 0xf0f0f0 }
+    if (*APP).dark {
+        0x202020
+    } else {
+        0xf0f0f0
+    }
 }
 unsafe extern "system" fn progress_tray_caption_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     match m {
@@ -1722,24 +1792,45 @@ unsafe extern "system" fn progress_tray_caption_proc(h: Hwnd, m: u32, w: usize, 
             let mut r = Rect::default();
             GetClientRect(h, &mut r);
             let color = if (*APP).progress_tray_hovered {
-                if (*APP).dark { rgb(39, 100, 174) } else { rgb(69, 131, 211) }
+                if (*APP).dark {
+                    rgb(39, 100, 174)
+                } else {
+                    rgb(69, 131, 211)
+                }
             } else {
                 progress_tray_caption_color()
             };
             fill(dc, r, color);
-            let extent = (dpi((*APP).progress) as i32 * 16 / 96).min(r.bottom - 4).min(r.right - 4).max(1);
+            let extent = (dpi((*APP).progress) as i32 * 16 / 96)
+                .min(r.bottom - 4)
+                .min(r.right - 4)
+                .max(1);
             let icon = LoadIconW(GetModuleHandleW(null()), 3usize as *const u16);
             if !icon.is_null() {
-                DrawIconEx(dc, (r.right - extent) / 2, (r.bottom - extent) / 2,
-                    icon, extent, extent, 0, null_mut(), 3);
+                DrawIconEx(
+                    dc,
+                    (r.right - extent) / 2,
+                    (r.bottom - extent) / 2,
+                    icon,
+                    extent,
+                    extent,
+                    0,
+                    null_mut(),
+                    3,
+                );
             }
             EndPaint(h, &mut ps);
             0
         }
-        0x200 => { // WM_MOUSEMOVE
+        0x200 => {
+            // WM_MOUSEMOVE
             if !(*APP).progress_tray_hovered {
-                let mut tracking = TrackMouse { size: size_of::<TrackMouse>() as u32,
-                    flags: 2, hwnd: h, time: 0 }; // TME_LEAVE
+                let mut tracking = TrackMouse {
+                    size: size_of::<TrackMouse>() as u32,
+                    flags: 2,
+                    hwnd: h,
+                    time: 0,
+                }; // TME_LEAVE
                 if TrackMouseEvent(&mut tracking) != 0 {
                     (*APP).progress_tray_hovered = true;
                     InvalidateRect(h, null(), 0);
@@ -1747,16 +1838,23 @@ unsafe extern "system" fn progress_tray_caption_proc(h: Hwnd, m: u32, w: usize, 
             }
             0
         }
-        0x2a3 => { // WM_MOUSELEAVE
+        0x2a3 => {
+            // WM_MOUSELEAVE
             (*APP).progress_tray_hovered = false;
             InvalidateRect(h, null(), 0);
             0
         }
-        0x18 => { // WM_SHOWWINDOW
-            if w == 0 { (*APP).progress_tray_hovered = false; }
+        0x18 => {
+            // WM_SHOWWINDOW
+            if w == 0 {
+                (*APP).progress_tray_hovered = false;
+            }
             DefWindowProcW(h, m, w, l)
         }
-        0x201 => { SetCapture(h); 0 }
+        0x201 => {
+            SetCapture(h);
+            0
+        }
         0x202 => {
             ReleaseCapture();
             let mut r = Rect::default();
@@ -1789,15 +1887,27 @@ unsafe fn create_progress_tray_caption(h: Hwnd) {
     RegisterClassW(&wc);
     (*APP).progress_tray_caption = CreateWindowExW(
         0x08000080, // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-        class.as_ptr(), wide(ui_text("Minimizar para a bandeja")).as_ptr(),
+        class.as_ptr(),
+        wide(ui_text("Minimizar para a bandeja")).as_ptr(),
         0x80000000, // WS_POPUP; owned by the progress window
-        0, 0, 1, 1, h, null_mut(), GetModuleHandleW(null()), null_mut(),
+        0,
+        0,
+        1,
+        1,
+        h,
+        null_mut(),
+        GetModuleHandleW(null()),
+        null_mut(),
     );
 }
 unsafe fn sync_progress_tray_caption(h: Hwnd) {
-    if h.is_null() || h != (*APP).progress { return; }
+    if h.is_null() || h != (*APP).progress {
+        return;
+    }
     let caption = (*APP).progress_tray_caption;
-    if caption.is_null() { return; }
+    if caption.is_null() {
+        return;
+    }
     if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
         ShowWindow(caption, 0);
         return;
@@ -1807,9 +1917,15 @@ unsafe fn sync_progress_tray_caption(h: Hwnd) {
     let color = progress_tray_caption_color();
     // The explicit caption color keeps the small window consistent with DWM.
     // Older Windows builds can use the existing in-window button instead.
-    let valid = DwmGetWindowAttribute(h, 5, (&mut bounds as *mut Rect).cast(), size_of::<Rect>() as u32) == 0
+    let valid = DwmGetWindowAttribute(
+        h,
+        5,
+        (&mut bounds as *mut Rect).cast(),
+        size_of::<Rect>() as u32,
+    ) == 0
         && GetWindowRect(h, &mut window) != 0
-        && bounds.right > bounds.left && bounds.bottom > bounds.top
+        && bounds.right > bounds.left
+        && bounds.bottom > bounds.top
         && bounds.left > (bounds.right - bounds.left) / 3
         && DwmSetWindowAttribute(h, 35, (&color as *const u32).cast(), 4) == 0;
     if !valid {
@@ -1831,8 +1947,14 @@ unsafe fn sync_progress_tray_caption(h: Hwnd) {
     }
 }
 unsafe fn download_tray_hide(h: Hwnd) {
-    let Some(download) = progress_selected() else { return };
-    if let Some(uid) = (*APP).download_tray.iter().find_map(|(&uid, &id)| (id == download.id).then_some(uid)) {
+    let Some(download) = progress_selected() else {
+        return;
+    };
+    if let Some(uid) = (*APP)
+        .download_tray
+        .iter()
+        .find_map(|(&uid, &id)| (id == download.id).then_some(uid))
+    {
         let mut data = download_tray_data(uid, &download);
         if Shell_NotifyIconW(1, &mut data) != 0 {
             ShowWindow(h, 0);
@@ -1840,7 +1962,9 @@ unsafe fn download_tray_hide(h: Hwnd) {
         }
         download_tray_remove(uid);
     }
-    let Some(uid) = (2..u32::MAX).find(|uid| !(*APP).download_tray.contains_key(uid)) else { return };
+    let Some(uid) = (2..u32::MAX).find(|uid| !(*APP).download_tray.contains_key(uid)) else {
+        return;
+    };
     let mut data = download_tray_data(uid, &download);
     if !data.icon.is_null() && Shell_NotifyIconW(0, &mut data) != 0 {
         (*APP).download_tray.insert(uid, download.id);
@@ -1848,7 +1972,9 @@ unsafe fn download_tray_hide(h: Hwnd) {
     }
 }
 unsafe fn download_tray_restore(uid: u32) {
-    let Some(&id) = (*APP).download_tray.get(&uid) else { return };
+    let Some(&id) = (*APP).download_tray.get(&uid) else {
+        return;
+    };
     download_tray_remove(uid);
     if let Some(index) = (*APP).downloads.iter().position(|d| d.id == id) {
         (*APP).selection = index;
@@ -1859,7 +1985,11 @@ unsafe fn download_tray_restore(uid: u32) {
     }
 }
 unsafe fn download_tray_refresh() {
-    let entries: Vec<_> = (*APP).download_tray.iter().map(|(&uid, &id)| (uid, id)).collect();
+    let entries: Vec<_> = (*APP)
+        .download_tray
+        .iter()
+        .map(|(&uid, &id)| (uid, id))
+        .collect();
     for (uid, id) in entries {
         let download = (*APP).downloads.iter().find(|d| d.id == id).cloned();
         match download {
@@ -1886,12 +2016,16 @@ unsafe fn tray_apply_style() {
     tray_ensure_icon();
 }
 unsafe fn tray_ensure_icon() -> bool {
-    if (*APP).closing || (*APP).exit_requested || (*APP).tray_style == 0 || (*APP).tray_icon.is_null() {
+    if (*APP).closing
+        || (*APP).exit_requested
+        || (*APP).tray_style == 0
+        || (*APP).tray_icon.is_null()
+    {
         return false;
     }
     let mut data = tray_data();
-    (*APP).tray_added = Shell_NotifyIconW(1, &mut data) != 0
-        || Shell_NotifyIconW(0, &mut data) != 0;
+    (*APP).tray_added =
+        Shell_NotifyIconW(1, &mut data) != 0 || Shell_NotifyIconW(0, &mut data) != 0;
     (*APP).tray_added
 }
 unsafe fn tray_show_main() {
@@ -2235,9 +2369,14 @@ unsafe fn apply_language_ui() {
         (*APP).main,
         wide(&format!(
             "{} v{}",
-            help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"),
+            help_text(
+                (*APP).language,
+                "FlowDM — gerenciador de downloads",
+                "FlowDM — download manager"
+            ),
             env!("CARGO_PKG_VERSION")
-        )).as_ptr(),
+        ))
+        .as_ptr(),
     );
     for (id, key) in [
         (100, "add"),
@@ -2308,13 +2447,23 @@ unsafe fn apply_toolbar_size() {
     let width = (if fit_large { 80 } else { 64 }).min((available / 14).max(44));
     let gap = ((available - 14 * width) / 13).clamp(0, 2);
     let mut x = 8;
-    for id in [100, 150, 101, 102, 103, 104, 105, 106, 107, 108, 113, 109, 114, 110, 111, 112] {
+    for id in [
+        100, 150, 101, 102, 103, 104, 105, 106, 107, 108, 113, 109, 114, 110, 111, 112,
+    ] {
         let arrow = matches!(id, 113 | 114);
         let button_width = if arrow { arrow_width } else { width };
         let b = item(h, id);
         if !b.is_null() {
             set_toolbar_multiline(b, !fit_large && !arrow);
-            SetWindowPos(b, null_mut(), sc(h, x), sc(h, 4), sc(h, button_width), sc(h, 66), 0x4);
+            SetWindowPos(
+                b,
+                null_mut(),
+                sc(h, x),
+                sc(h, 4),
+                sc(h, button_width),
+                sc(h, 66),
+                0x4,
+            );
             InvalidateRect(b, null(), 0);
         }
         x += button_width;
@@ -2349,13 +2498,17 @@ unsafe fn list_create(h: Hwnd, id: i32, r: [i32; 4], heads: &[&str], widths: &[i
     l
 }
 fn columns_list_column(order: &[usize], row: i32) -> Option<usize> {
-    usize::try_from(row).ok().and_then(|row| order.get(row).copied())
+    usize::try_from(row)
+        .ok()
+        .and_then(|row| order.get(row).copied())
 }
 
 fn columns_list_visibility(old_state: u32, new_state: u32, changed: u32) -> Option<bool> {
     const LVIF_STATE: u32 = 0x0008;
     const LVIS_STATEIMAGEMASK: u32 = 0xf000;
-    if changed & LVIF_STATE == 0 || old_state & LVIS_STATEIMAGEMASK == new_state & LVIS_STATEIMAGEMASK {
+    if changed & LVIF_STATE == 0
+        || old_state & LVIS_STATEIMAGEMASK == new_state & LVIS_STATEIMAGEMASK
+    {
         return None;
     }
     Some(new_state & LVIS_STATEIMAGEMASK == 0x2000)
@@ -2376,7 +2529,10 @@ fn columns_show_last(order: &mut Vec<usize>, visible: &mut [bool; 12], column: u
 }
 
 fn columns_hide(visible: &mut [bool; 12], column: usize) -> bool {
-    if column >= visible.len() || !visible[column] || visible.iter().filter(|shown| **shown).count() <= 1 {
+    if column >= visible.len()
+        || !visible[column]
+        || visible.iter().filter(|shown| **shown).count() <= 1
+    {
         return false;
     }
     visible[column] = false;
@@ -2438,7 +2594,10 @@ mod columns_dialog_tests {
         for id in [4, 2, 1] {
             visible[id] = true;
         }
-        assert_eq!(columns_visible_first(&order, &visible), vec![4, 2, 1, 0, 5, 3]);
+        assert_eq!(
+            columns_visible_first(&order, &visible),
+            vec![4, 2, 1, 0, 5, 3]
+        );
         assert_eq!(order, [4, 0, 5, 2, 3, 1]);
     }
 
@@ -2467,16 +2626,24 @@ mod columns_dialog_tests {
             main_header_sort_glyph(0, Some(MainHeaderSort::Name), true),
             Some("▼")
         );
-        assert_eq!(main_header_sort_glyph(2, Some(MainHeaderSort::Name), false), None);
-        assert_eq!(main_header_sort_glyph(1, Some(MainHeaderSort::Name), false), None);
-        assert_eq!(main_header_sort_glyph(7, Some(MainHeaderSort::Name), false), None);
+        assert_eq!(
+            main_header_sort_glyph(2, Some(MainHeaderSort::Name), false),
+            None
+        );
+        assert_eq!(
+            main_header_sort_glyph(1, Some(MainHeaderSort::Name), false),
+            None
+        );
+        assert_eq!(
+            main_header_sort_glyph(7, Some(MainHeaderSort::Name), false),
+            None
+        );
     }
 
     #[test]
     fn last_attempt_sort_uses_chronological_local_timestamp_order() {
         assert!(
-            local_timestamp_key("02/01/2026 00:01:00")
-                > local_timestamp_key("31/12/2025 23:59:59")
+            local_timestamp_key("02/01/2026 00:01:00") > local_timestamp_key("31/12/2025 23:59:59")
         );
         assert_eq!(local_timestamp_key("not a date"), None);
     }
@@ -2520,21 +2687,11 @@ mod columns_dialog_tests {
             );
         }
         assert_eq!(
-            compare_header_downloads(
-                &smaller,
-                &larger,
-                MainHeaderSort::Remaining,
-                false
-            ),
+            compare_header_downloads(&smaller, &larger, MainHeaderSort::Remaining, false),
             std::cmp::Ordering::Greater
         );
         assert_eq!(
-            compare_header_downloads(
-                &smaller,
-                &larger,
-                MainHeaderSort::Remaining,
-                true
-            ),
+            compare_header_downloads(&smaller, &larger, MainHeaderSort::Remaining, true),
             std::cmp::Ordering::Less
         );
     }
@@ -2644,7 +2801,9 @@ unsafe fn columns_commit_width(h: Hwnd) {
 }
 unsafe fn columns_list_rebuild() {
     let list = (*APP).columns_list;
-    if list.is_null() { return; }
+    if list.is_null() {
+        return;
+    }
     (*APP).columns_refreshing = true;
     SendMessageW(list, 0x1009, 0, 0); // LVM_DELETEALLITEMS
     for (row, id) in (*APP).columns_order.iter().copied().enumerate() {
@@ -2652,15 +2811,26 @@ unsafe fn columns_list_rebuild() {
         let mut entry: LvItem = zeroed();
         entry.mask = 1 | 8; // LVIF_TEXT | LVIF_STATE
         entry.item = row as i32;
-        entry.state = (if (*APP).columns_visible[id] { 0x2000 } else { 0x1000 })
-            | if id == (*APP).columns_selected { 0x0002 } else { 0 };
+        entry.state = (if (*APP).columns_visible[id] {
+            0x2000
+        } else {
+            0x1000
+        }) | if id == (*APP).columns_selected {
+            0x0002
+        } else {
+            0
+        };
         entry.state_mask = 0xf000 | 0x0002;
         entry.text = text.as_mut_ptr();
         entry.text_max = text.len() as i32;
         SendMessageW(list, 0x104d, 0, &entry as *const _ as isize); // LVM_INSERTITEMW
     }
     (*APP).columns_refreshing = false;
-    if let Some(row) = (*APP).columns_order.iter().position(|id| *id == (*APP).columns_selected) {
+    if let Some(row) = (*APP)
+        .columns_order
+        .iter()
+        .position(|id| *id == (*APP).columns_selected)
+    {
         SendMessageW(list, 0x1013, row, 0); // LVM_ENSUREVISIBLE
     }
     InvalidateRect(list, null(), 1);
@@ -2673,12 +2843,20 @@ unsafe fn columns_dialog_refresh(h: Hwnd) {
             let mut entry: LvItem = zeroed();
             entry.mask = 1 | 8; // LVIF_TEXT | LVIF_STATE
             entry.item = row as i32;
-            entry.state = (if (*APP).columns_visible[id] { 0x2000 } else { 0x1000 })
-                | if id == (*APP).columns_selected { 0x0002 } else { 0 };
+            entry.state = (if (*APP).columns_visible[id] {
+                0x2000
+            } else {
+                0x1000
+            }) | if id == (*APP).columns_selected {
+                0x0002
+            } else {
+                0
+            };
             entry.state_mask = 0xf000 | 0x0002;
             entry.text = text.as_mut_ptr();
             entry.text_max = text.len() as i32;
-            SendMessageW((*APP).columns_list, 0x104c, 0, &entry as *const _ as isize); // LVM_SETITEMW
+            SendMessageW((*APP).columns_list, 0x104c, 0, &entry as *const _ as isize);
+            // LVM_SETITEMW
         }
         (*APP).columns_refreshing = false;
     }
@@ -2729,7 +2907,14 @@ unsafe fn open_columns_dialog() {
     (*APP).columns_window = h;
     (*APP).columns_selected = 0;
     label(h, ui_text("Selecione as colunas que você gostaria de deixar visíveis. Utilize os botões mover para cima e mover para baixo para organizar as colunas."), 921, [22, 18, 690, 92]);
-    let list = ctrl(h, "SysListView32", "", 942, 0x00800000 | TABSTOP | 1 | 4 | 8 | 0x4000, [24, 132, 450, 210]);
+    let list = ctrl(
+        h,
+        "SysListView32",
+        "",
+        942,
+        0x00800000 | TABSTOP | 1 | 4 | 8 | 0x4000,
+        [24, 132, 450, 210],
+    );
     (*APP).columns_list = list;
     SendMessageW(list, 0x1036, 0, 0x10024); // Double buffer, checkboxes and full-row selection.
     let mut title = wide(ui_text("filename"));
@@ -2904,8 +3089,15 @@ unsafe fn update_main_sort_indicator() {
             continue;
         }
         entry.format &= !(0x0200 | 0x0400); // Clear HDF_SORTDOWN and HDF_SORTUP.
-        if (*APP).header_sort.is_some_and(|sort| main_header_sort_for_column(column as i32) == Some(sort)) {
-            entry.format |= if (*APP).header_sort_descending { 0x0200 } else { 0x0400 };
+        if (*APP)
+            .header_sort
+            .is_some_and(|sort| main_header_sort_for_column(column as i32) == Some(sort))
+        {
+            entry.format |= if (*APP).header_sort_descending {
+                0x0200
+            } else {
+                0x0400
+            };
         }
         entry.mask = 0x0004;
         SendMessageW(header, 0x120c, column, &entry as *const _ as isize); // HDM_SETITEMW
@@ -2979,11 +3171,16 @@ unsafe fn rebuild_list() {
     update_list();
     update_main_sort_indicator();
     let preserve_multiple = (*APP).selected_ids.len() > 1
-        && (&(*APP).downloads).get((*APP).selection)
+        && (&(*APP).downloads)
+            .get((*APP).selection)
             .is_some_and(|d| (*APP).selected_ids.contains(&d.id));
     for (row, &idx) in (*APP).visible.iter().enumerate() {
         let id = (&(*APP).downloads)[idx].id;
-        if if preserve_multiple { (*APP).selected_ids.contains(&id) } else { idx == (*APP).selection } {
+        if if preserve_multiple {
+            (*APP).selected_ids.contains(&id)
+        } else {
+            idx == (*APP).selection
+        } {
             let mut it: LvItem = zeroed();
             it.state = if idx == (*APP).selection { 3 } else { 2 };
             it.state_mask = 3;
@@ -2998,7 +3195,10 @@ unsafe fn rebuild_list() {
 fn transfer_local_timestamp() -> String {
     let mut now: WinSystemTime = unsafe { zeroed() };
     unsafe { GetLocalTime(&mut now) };
-    format!("{:02}/{:02}/{:04} {:02}:{:02}:{:02}", now.day, now.month, now.year, now.hour, now.minute, now.second)
+    format!(
+        "{:02}/{:02}/{:04} {:02}:{:02}:{:02}",
+        now.day, now.month, now.year, now.hour, now.minute, now.second
+    )
 }
 fn record_transfer_start(d: &mut Download) {
     let now = transfer_local_timestamp();
@@ -3010,7 +3210,11 @@ fn record_transfer_start(d: &mut Download) {
 
 fn cancelled_row_cells(d: &Download, language: u8) -> (String, String, String) {
     debug_assert_eq!(d.status, Status::Cancelled);
-    (tr(language, "cancelled").into(), String::new(), String::new())
+    (
+        tr(language, "cancelled").into(),
+        String::new(),
+        String::new(),
+    )
 }
 
 pub(crate) fn list_progress_value(d: &Download, language: u8) -> Option<String> {
@@ -3046,8 +3250,8 @@ fn completed_status_label(d: &Download, language: u8) -> &'static str {
 unsafe fn update_list() {
     for (row, idx) in (*APP).visible.clone().iter().enumerate() {
         let d = (&(*APP).downloads)[*idx].clone();
-        let cancelled_cells = (d.status == Status::Cancelled)
-            .then(|| cancelled_row_cells(&d, (*APP).language));
+        let cancelled_cells =
+            (d.status == Status::Cancelled).then(|| cancelled_row_cells(&d, (*APP).language));
         let display_rate = d.list_rate();
         let rate = if let Some((_, _, rate)) = &cancelled_cells {
             rate.clone()
@@ -3058,12 +3262,18 @@ unsafe fn update_list() {
         };
         let remaining = if let Some((_, remaining, _)) = &cancelled_cells {
             remaining.clone()
-        } else { match d.list_remaining() {
-            Some(seconds) if seconds >= 3600 => format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60),
-            Some(seconds) if seconds >= 60 => format!("{} min {} s", seconds / 60, seconds % 60),
-            Some(seconds) => format!("{} s", seconds),
-            None => String::new(),
-        }};
+        } else {
+            match d.list_remaining() {
+                Some(seconds) if seconds >= 3600 => {
+                    format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60)
+                }
+                Some(seconds) if seconds >= 60 => {
+                    format!("{} min {} s", seconds / 60, seconds % 60)
+                }
+                Some(seconds) => format!("{} s", seconds),
+                None => String::new(),
+            }
+        };
         let queue_name = (*APP).queue_plan.queue_name(d.id);
         let queue_name = localized_queue_name((*APP).language, queue_name);
         let vals = [
@@ -3127,16 +3337,14 @@ unsafe fn rebuild_category_tree() {
 unsafe fn create_main() {
     let main_title = format!(
         "{} v{}",
-        help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"),
+        help_text(
+            (*APP).language,
+            "FlowDM — gerenciador de downloads",
+            "FlowDM — download manager"
+        ),
         env!("CARGO_PKG_VERSION")
     );
-    let h = window(
-        &main_title,
-        1160,
-        720,
-        null_mut(),
-        true,
-    );
+    let h = window(&main_title, 1160, 720, null_mut(), true);
     (*APP).main = h;
     make_menu();
     for (i, s) in TOOLS.iter().enumerate() {
@@ -3240,7 +3448,12 @@ impl SavedMainWindow {
             show_cmd: if self.maximized { 3 } else { 1 },
             min_position: Point::default(),
             max_position: Point::default(),
-            normal_position: Rect { left, top, right, bottom },
+            normal_position: Rect {
+                left,
+                top,
+                right,
+                bottom,
+            },
         }
     }
 }
@@ -3251,7 +3464,10 @@ mod main_window_placement_tests {
     #[test]
     fn window_placement_roundtrips_normal_and_maximized() {
         for maximized in [false, true] {
-            let saved = SavedMainWindow { normal: [-900, 70, 300, 790], maximized };
+            let saved = SavedMainWindow {
+                normal: [-900, 70, 300, 790],
+                maximized,
+            };
             let native = saved.placement();
             assert_eq!(native.show_cmd, if maximized { 3 } else { 1 });
             let encoded = serde_json::to_vec(&saved).unwrap();
@@ -3262,7 +3478,11 @@ mod main_window_placement_tests {
 
     #[test]
     fn minimized_from_maximized_keeps_restore_rectangle() {
-        let mut native = SavedMainWindow { normal: [100, 50, 1300, 800], maximized: true }.placement();
+        let mut native = SavedMainWindow {
+            normal: [100, 50, 1300, 800],
+            maximized: true,
+        }
+        .placement();
         native.show_cmd = 2;
         native.flags = 2;
         let saved = SavedMainWindow::from_placement(&native).unwrap();
@@ -3276,10 +3496,14 @@ mod main_window_placement_tests {
 }
 unsafe fn save_main_window() {
     let h = (*APP).main;
-    if !(*APP).main_presented || IsWindowVisible(h) == 0 { return; }
+    if !(*APP).main_presented || IsWindowVisible(h) == 0 {
+        return;
+    }
     let mut placement: MainWindowPlacement = zeroed();
     placement.length = size_of::<MainWindowPlacement>() as u32;
-    if GetWindowPlacement(h, &mut placement) == 0 { return; }
+    if GetWindowPlacement(h, &mut placement) == 0 {
+        return;
+    }
     if let Some(saved) = SavedMainWindow::from_placement(&placement) {
         let path = (*APP).persistence_dir.join("main-window.json");
         if let Ok(bytes) = serde_json::to_vec(&saved) {
@@ -3298,9 +3522,12 @@ unsafe fn show_main_initial() {
     SetWindowLongPtrW(h, -20, style | 0x80000); // WS_EX_LAYERED
     let transparent = SetLayeredWindowAttributes(h, 0, 0, 2) != 0;
     let saved = std::fs::read((*APP).persistence_dir.join("main-window.json"))
-        .ok().and_then(|bytes| serde_json::from_slice::<SavedMainWindow>(&bytes).ok())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<SavedMainWindow>(&bytes).ok())
         .filter(|saved| SavedMainWindow::from_placement(&saved.placement()).is_some());
-    let restored = saved.as_ref().is_some_and(|saved| SetWindowPlacement(h, &saved.placement()) != 0);
+    let restored = saved
+        .as_ref()
+        .is_some_and(|saved| SetWindowPlacement(h, &saved.placement()) != 0);
     if !restored {
         ShowWindow(h, 5);
     }
@@ -3352,11 +3579,15 @@ unsafe fn layout_main() {
 unsafe fn selected_downloads() -> Vec<Download> {
     let mut result = Vec::new();
     let list = (*APP).list;
-    if list.is_null() { return result; }
+    if list.is_null() {
+        return result;
+    }
     let mut row = SendMessageW(list, 0x100c, usize::MAX, 2);
     while row >= 0 {
-        if let Some(d) = (&(*APP).visible).get(row as usize)
-            .and_then(|&idx| (&(*APP).downloads).get(idx)) {
+        if let Some(d) = (&(*APP).visible)
+            .get(row as usize)
+            .and_then(|&idx| (&(*APP).downloads).get(idx))
+        {
             result.push(d.clone());
         }
         row = SendMessageW(list, 0x100c, row as usize, 2);
@@ -3367,19 +3598,32 @@ unsafe fn selected_downloads() -> Vec<Download> {
 unsafe fn sync_main_selection() {
     let selected = selected_downloads();
     (*APP).selected_ids = selected.iter().map(|d| d.id).collect();
-    (*APP).selection = selected.first()
+    (*APP).selection = selected
+        .first()
         .and_then(|d| (*APP).downloads.iter().position(|item| item.id == d.id))
         .unwrap_or(usize::MAX);
 }
 
 fn can_resume_download(d: &Download) -> bool {
-    matches!(d.status, Status::Paused | Status::Queued | Status::Cancelled | Status::Error)
+    matches!(
+        d.status,
+        Status::Paused | Status::Queued | Status::Cancelled | Status::Error
+    )
 }
 
 fn batch_action_ids(selected: &[Download], resume: bool) -> Vec<u64> {
-    selected.iter().filter(|d| {
-        selected.len() == 1 || if resume { can_resume_download(d) } else { can_stop_download(d) }
-    }).map(|d| d.id).collect()
+    selected
+        .iter()
+        .filter(|d| {
+            selected.len() == 1
+                || if resume {
+                    can_resume_download(d)
+                } else {
+                    can_stop_download(d)
+                }
+        })
+        .map(|d| d.id)
+        .collect()
 }
 
 #[cfg(test)]
@@ -3435,7 +3679,13 @@ struct PropertyFileInfo {
 }
 #[link(name = "shell32")]
 extern "system" {
-    fn SHGetFileInfoW(path: *const u16, attributes: u32, info: *mut PropertyFileInfo, size: u32, flags: u32) -> usize;
+    fn SHGetFileInfoW(
+        path: *const u16,
+        attributes: u32,
+        info: *mut PropertyFileInfo,
+        size: u32,
+        flags: u32,
+    ) -> usize;
 }
 #[link(name = "user32")]
 extern "system" {
@@ -3443,7 +3693,13 @@ extern "system" {
 }
 unsafe fn properties_file_icon(h: Hwnd, name: &str) -> Handle {
     let mut info: PropertyFileInfo = zeroed();
-    SHGetFileInfoW(wide(name).as_ptr(), 0x80, &mut info, size_of::<PropertyFileInfo>() as u32, 0x100 | 0x10);
+    SHGetFileInfoW(
+        wide(name).as_ptr(),
+        0x80,
+        &mut info,
+        size_of::<PropertyFileInfo>() as u32,
+        0x100 | 0x10,
+    );
     if !info.icon.is_null() {
         let control = ctrl(h, "STATIC", "", 1982, 3, [24, 15, 44, 44]);
         SendMessageW(control, 0x170, info.icon as usize, 0);
@@ -3451,21 +3707,37 @@ unsafe fn properties_file_icon(h: Hwnd, name: &str) -> Handle {
     info.icon
 }
 unsafe fn properties_can_change_source(d: &Download) -> bool {
-    d.real && !torrent_source(&d.url)
-        && !matches!(d.status, Status::Running | Status::Stopping | Status::Complete)
-        && !(*APP).jobs.get(&d.id).is_some_and(|job| job.worker.is_some() || job.state.is_some())
+    d.real
+        && !torrent_source(&d.url)
+        && !matches!(
+            d.status,
+            Status::Running | Status::Stopping | Status::Complete
+        )
+        && !(*APP)
+            .jobs
+            .get(&d.id)
+            .is_some_and(|job| job.worker.is_some() || job.state.is_some())
         && !crate::transport::part_path_public(Path::new(&d.destination)).exists()
         && !crate::transport::resume_path(Path::new(&d.destination)).exists()
         && !(*APP).replacement_targets.contains_key(&d.id)
 }
 unsafe fn can_refresh_download_link(d: &Download) -> bool {
-    d.real && !torrent_source(&d.url) && matches!(d.status, Status::Paused | Status::Queued | Status::Error)
-        && (*APP).jobs.get(&d.id).is_some_and(|job| job.worker.is_none()
-            && job.state.as_ref().is_some_and(|state| state.can_replace_link(&d.url, &d.url)))
+    d.real
+        && !torrent_source(&d.url)
+        && matches!(d.status, Status::Paused | Status::Queued | Status::Error)
+        && (*APP).jobs.get(&d.id).is_some_and(|job| {
+            job.worker.is_none()
+                && job
+                    .state
+                    .as_ref()
+                    .is_some_and(|state| state.can_replace_link(&d.url, &d.url))
+        })
 }
 
 unsafe fn arm_link_refresh(h: Hwnd, d: &Download) {
-    if !can_refresh_download_link(d) { return; }
+    if !can_refresh_download_link(d) {
+        return;
+    }
     (*APP).waiting_for_slot.remove(&d.id);
     (*APP).requeue_after_stop.remove(&d.id);
     if let Some(task) = (*APP).downloads.iter_mut().find(|task| task.id == d.id) {
@@ -3477,46 +3749,82 @@ unsafe fn arm_link_refresh(h: Hwnd, d: &Download) {
     SendMessageW(item(h, 1961), 0xcf, 0, 0);
     enable(h, 1983, true);
     enable(h, 1984, true);
-    set_text(item(h, 1967), "Aguardando novo link. Clique no download original no navegador ou cole o endereço acima.");
+    set_text(
+        item(h, 1967),
+        "Aguardando novo link. Clique no download original no navegador ou cole o endereço acima.",
+    );
     present_window(h);
 }
 
 unsafe fn capture_refreshed_download_link(url: &str, headers: Option<&str>) -> bool {
-    let Some(h) = (*APP).link_refresh_capture else { return false; };
+    let Some(h) = (*APP).link_refresh_capture else {
+        return false;
+    };
     let Some(&(id, _)) = (*APP).property_windows.get(&h) else {
         (*APP).link_refresh_capture = None;
         return false;
     };
-    let Some(d) = (*APP).downloads.iter().find(|d| d.id == id) else { return false; };
-    if !can_refresh_download_link(d) || d.url == url
-        || !(*APP).jobs.get(&id).and_then(|job| job.state.as_ref()).is_some_and(|state| state.can_replace_link(&d.url, url)) {
+    let Some(d) = (*APP).downloads.iter().find(|d| d.id == id) else {
+        return false;
+    };
+    if !can_refresh_download_link(d)
+        || d.url == url
+        || !(*APP)
+            .jobs
+            .get(&id)
+            .and_then(|job| job.state.as_ref())
+            .is_some_and(|state| state.can_replace_link(&d.url, url))
+    {
         return false;
     }
     (*APP).link_refresh_capture = None;
-    (*APP).pending_browser_headers.insert(h, (url.to_owned(), headers.unwrap_or_default().to_owned()));
+    (*APP)
+        .pending_browser_headers
+        .insert(h, (url.to_owned(), headers.unwrap_or_default().to_owned()));
     set_text(item(h, 1961), url);
-    set_text(item(h, 1967), "Novo endereço capturado. Clique em Retomar novo endereço para verificar o parcial.");
+    set_text(
+        item(h, 1967),
+        "Novo endereço capturado. Clique em Retomar novo endereço para verificar o parcial.",
+    );
     present_window(h);
     true
 }
 
 unsafe fn resume_with_new_address(h: Hwnd, idx: usize, old: Download) {
     let candidate = get_text(item(h, 1961)).trim().to_owned();
-    if !can_refresh_download_link(&old) || !crate::browser_bridge::valid_url(&candidate) || candidate == old.url {
-        set_text(item(h, 1967), "Informe um novo endereço HTTP/HTTPS válido para o parcial.");
+    if !can_refresh_download_link(&old)
+        || !crate::browser_bridge::valid_url(&candidate)
+        || candidate == old.url
+    {
+        set_text(
+            item(h, 1967),
+            "Informe um novo endereço HTTP/HTTPS válido para o parcial.",
+        );
         return;
     }
-    let headers = (*APP).pending_browser_headers.get(&h).filter(|(url, _)| url == &candidate)
-        .map(|(_, headers)| headers.clone()).unwrap_or_default();
+    let headers = (*APP)
+        .pending_browser_headers
+        .get(&h)
+        .filter(|(url, _)| url == &candidate)
+        .map(|(_, headers)| headers.clone())
+        .unwrap_or_default();
     let options = crate::transport::HttpRequestOptions {
-        reference: old.reference.clone(), username: old.http_username.clone(), password: old.http_password.clone(),
-        browser_headers: headers.clone(), proxy: Default::default(), site_credentials: Vec::new(),
+        reference: old.reference.clone(),
+        username: old.http_username.clone(),
+        password: old.http_password.clone(),
+        browser_headers: headers.clone(),
+        proxy: Default::default(),
+        site_credentials: Vec::new(),
     };
     if let Err(error) = options.validate(&candidate) {
         set_text(item(h, 1967), &error.to_string());
         return;
     }
-    let state = (*APP).jobs.get_mut(&old.id).and_then(|job| job.state.as_mut()).unwrap();
+    let state = (*APP)
+        .jobs
+        .get_mut(&old.id)
+        .and_then(|job| job.state.as_mut())
+        .unwrap();
     if let Err(error) = state.prepare_link_replacement(&old.url, &candidate) {
         set_text(item(h, 1967), &error.to_string());
         return;
@@ -3535,24 +3843,42 @@ unsafe fn resume_with_new_address(h: Hwnd, idx: usize, old: Download) {
     // new bytes can arrive. A restart repeats the same validation.
     if let Err(error) = save_persisted_downloads() {
         (&mut (*APP).downloads)[idx] = old;
-        set_text(item(h, 1967), &format!("Não foi possível salvar o novo endereço: {error}"));
+        set_text(
+            item(h, 1967),
+            &format!("Não foi possível salvar o novo endereço: {error}"),
+        );
         return;
     }
     (*APP).link_refresh_capture = None;
     close_window(h);
-    set_text(item((*APP).main, 13), "Verificando novo endereço e os bytes do parcial antes de retomar…");
+    set_text(
+        item((*APP).main, 13),
+        "Verificando novo endereço e os bytes do parcial antes de retomar…",
+    );
     start_real(idx);
     rebuild_list();
     update_controls();
 }
 unsafe fn properties_can_change_http_options(d: &Download) -> bool {
-    d.real && !torrent_source(&d.url)
-        && !matches!(d.status, Status::Running | Status::Stopping | Status::Complete)
-        && !(*APP).jobs.get(&d.id).is_some_and(|job| job.worker.is_some())
+    d.real
+        && !torrent_source(&d.url)
+        && !matches!(
+            d.status,
+            Status::Running | Status::Stopping | Status::Complete
+        )
+        && !(*APP)
+            .jobs
+            .get(&d.id)
+            .is_some_and(|job| job.worker.is_some())
 }
 unsafe fn properties_command(h: Hwnd, id: i32) {
-    let Some(&(download_id, _)) = (*APP).property_windows.get(&h) else { return; };
-    let Some(idx) = (*APP).downloads.iter().position(|d| d.id == download_id) else { close_window(h); return; };
+    let Some(&(download_id, _)) = (*APP).property_windows.get(&h) else {
+        return;
+    };
+    let Some(idx) = (*APP).downloads.iter().position(|d| d.id == download_id) else {
+        close_window(h);
+        return;
+    };
     let old = (&(*APP).downloads)[idx].clone();
     match id {
         1983 => arm_link_refresh(h, &old),
@@ -3561,11 +3887,23 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
             let current = PathBuf::from(get_text(item(h, 1959)));
             if let (Some(parent), Some(name)) = (current.parent(), current.file_name()) {
                 if let Some(folder) = browse_for_folder(h, 1959, parent.to_path_buf()) {
-                    set_text(item(h, 1959), &Path::new(&folder).join(name).to_string_lossy());
+                    set_text(
+                        item(h, 1959),
+                        &Path::new(&folder).join(name).to_string_lossy(),
+                    );
                 }
             }
         }
-        1980 => { if !file_action(&old, 140, h) { MessageBoxW(h, wide(ui_text("Arquivo não encontrado ou excluído")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); } }
+        1980 => {
+            if !file_action(&old, 140, h) {
+                MessageBoxW(
+                    h,
+                    wide(ui_text("Arquivo não encontrado ou excluído")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+            }
+        }
         1968 => {
             let destination = get_text(item(h, 1959));
             let url = get_text(item(h, 1961));
@@ -3583,30 +3921,55 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
                 options.reference = get_text(item(h, 1974)).trim().to_owned();
                 options.username = get_text(item(h, 1976));
                 let password = get_text(item(h, 1978));
-                options.password = if password.is_empty() { None } else { Some(password) };
+                options.password = if password.is_empty() {
+                    None
+                } else {
+                    Some(password)
+                };
                 let origin_changed = url::Url::parse(&url).ok().map(|u| u.origin())
                     != url::Url::parse(&old.url).ok().map(|u| u.origin());
                 if origin_changed && !old.http_username.is_empty() && !options.username.is_empty() {
                     MessageBoxW(h, wide(ui_text("Limpe o usuário e a senha antes de alterar o servidor. Depois configure as credenciais do novo endereço.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                     return;
                 }
-                if old.downloaded() > 0 && (options.username != old.http_username || options.reference != old.reference) {
+                if old.downloaded() > 0
+                    && (options.username != old.http_username || options.reference != old.reference)
+                {
                     MessageBoxW(h, wide(ui_text("Para alterar usuário ou referência com progresso parcial, cancele o download primeiro. Você pode corrigir a senha do mesmo usuário.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                     return;
                 }
                 if let Err(e) = options.validate(&url) {
-                    MessageBoxW(h, wide(&e.to_string()).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                    MessageBoxW(
+                        h,
+                        wide(&e.to_string()).as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
                     return;
                 }
             }
             let changed = destination != old.destination || url != old.url;
             if changed {
-                if !properties_can_change_source(&old) || !crate::browser_bridge::valid_url(&url)
-                    || (*APP).downloads.iter().any(|d| d.id != download_id && d.destination.eq_ignore_ascii_case(&destination)) {
-                    MessageBoxW(h, wide(ui_text("Endereço ou destino inválido, ocupado ou protegido pelo download.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                if !properties_can_change_source(&old)
+                    || !crate::browser_bridge::valid_url(&url)
+                    || (*APP).downloads.iter().any(|d| {
+                        d.id != download_id && d.destination.eq_ignore_ascii_case(&destination)
+                    })
+                {
+                    MessageBoxW(
+                        h,
+                        wide(ui_text(
+                            "Endereço ou destino inválido, ocupado ou protegido pelo download.",
+                        ))
+                        .as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
                     return;
                 }
-                if !valid_new_download(h, &url, &destination) { return; }
+                if !valid_new_download(h, &url, &destination) {
+                    return;
+                }
             }
             if old.real && !torrent_source(&old.url) {
                 let d = &mut (&mut (*APP).downloads)[idx];
@@ -3619,7 +3982,11 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
                 if changed {
                     d.destination = destination;
                     d.url = url;
-                    d.name = Path::new(&d.destination).file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    d.name = Path::new(&d.destination)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
                     d.total = 0;
                     d.total_known = false;
                     d.cancelled_bytes = 0;
@@ -3641,7 +4008,11 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
     }
 }
 unsafe fn open_download_properties(d: Download) {
-    if let Some((&h, _)) = (*APP).property_windows.iter().find(|(_, (id, _))| *id == d.id) {
+    if let Some((&h, _)) = (*APP)
+        .property_windows
+        .iter()
+        .find(|(_, (id, _))| *id == d.id)
+    {
         present_window(h);
         return;
     }
@@ -3677,9 +4048,12 @@ unsafe fn open_download_properties(d: Download) {
     label(h, ui_text("Tipo:"), 1952, [24, 68, 145, 24]);
     label(h, &extension, 1953, [170, 68, 490, 24]);
     label(h, ui_text("Estado:"), 1954, [24, 98, 145, 24]);
-    let progress = if matches!(d.status, Status::Paused | Status::Cancelled) && d.total_known && d.total > 0 {
-        format!("{}%", decimal(d.list_fraction() * 100.0, 2))
-    } else { status(&d) };
+    let progress =
+        if matches!(d.status, Status::Paused | Status::Cancelled) && d.total_known && d.total > 0 {
+            format!("{}%", decimal(d.list_fraction() * 100.0, 2))
+        } else {
+            status(&d)
+        };
     label(h, &progress, 1955, [170, 98, 490, 24]);
     label(h, ui_text("Tamanho:"), 1956, [24, 128, 145, 24]);
     label(h, &size_text, 1957, [170, 128, 490, 24]);
@@ -3694,22 +4068,66 @@ unsafe fn open_download_properties(d: Download) {
     let editable_description = d.real && !torrent_source(&d.url);
     let refreshable = can_refresh_download_link(&d);
     SendMessageW(item(h, 1959), 0xcf, (!editable) as usize, 0);
-    SendMessageW(item(h, 1961), 0xcf, (!(editable || refreshable)) as usize, 0);
+    SendMessageW(
+        item(h, 1961),
+        0xcf,
+        (!(editable || refreshable)) as usize,
+        0,
+    );
     SendMessageW(item(h, 1963), 0xcf, (!editable_description) as usize, 0);
     enable(h, 1969, editable);
     if !editable {
-        label(h, if refreshable { "Destino protegido. O novo endereço será verificado antes de retomar." } else { ui_text("Destino e endereço protegidos enquanto houver arquivo parcial ou concluído.") }, 1970, [24, 272, 646, 30]);
+        label(
+            h,
+            if refreshable {
+                "Destino protegido. O novo endereço será verificado antes de retomar."
+            } else {
+                ui_text(
+                    "Destino e endereço protegidos enquanto houver arquivo parcial ou concluído.",
+                )
+            },
+            1970,
+            [24, 272, 646, 30],
+        );
     }
     label(h, ui_text("Página de origem:"), 1971, [24, 310, 145, 24]);
-    label(h, if d.reference.is_empty() { ui_text("Desconhecido") } else { &d.reference }, 1972, [170, 310, 500, 24]);
-    label(h, tr((*APP).language, "reference"), 1973, [24, 344, 145, 24]);
+    label(
+        h,
+        if d.reference.is_empty() {
+            ui_text("Desconhecido")
+        } else {
+            &d.reference
+        },
+        1972,
+        [170, 310, 500, 24],
+    );
+    label(
+        h,
+        tr((*APP).language, "reference"),
+        1973,
+        [24, 344, 145, 24],
+    );
     edit(h, &d.reference, 1974, [170, 340, 500, 30]);
     label(h, ui_text("Usuário"), 1975, [24, 382, 145, 24]);
     edit(h, &d.http_username, 1976, [170, 378, 215, 30]);
     label(h, ui_text("Senha"), 1977, [400, 382, 80, 24]);
-    ctrl(h, "EDIT", d.http_password.as_deref().unwrap_or(""), 1978, TABSTOP | 0x00800000 | 0x80 | 0x20, [480, 378, 190, 30]);
-    for id in [1974, 1976, 1978] { enable(h, id, properties_can_change_http_options(&d)); }
-    label(h, ui_text("Senha apenas nesta sessão. Autenticação Basic por HTTPS."), 1979, [24, 412, 646, 24]);
+    ctrl(
+        h,
+        "EDIT",
+        d.http_password.as_deref().unwrap_or(""),
+        1978,
+        TABSTOP | 0x00800000 | 0x80 | 0x20,
+        [480, 378, 190, 30],
+    );
+    for id in [1974, 1976, 1978] {
+        enable(h, id, properties_can_change_http_options(&d));
+    }
+    label(
+        h,
+        ui_text("Senha apenas nesta sessão. Autenticação Basic por HTTPS."),
+        1979,
+        [24, 412, 646, 24],
+    );
     label(h, ui_text("Última tentativa:"), 1964, [24, 449, 145, 24]);
     label(h, &d.last_attempt_at, 1965, [170, 449, 490, 24]);
     label(h, ui_text("Resultado:"), 1966, [24, 478, 145, 24]);
@@ -3731,13 +4149,22 @@ unsafe fn open_download_properties(d: Download) {
 /// progress explicitly (double-click, Enter, tray).
 unsafe fn open_progress_if_started() {
     if selected().is_some_and(|d| matches!(d.status, Status::Running | Status::Stopping)) {
-        let preferences = read_download_preferences(&(*APP).persistence_dir)
-            .unwrap_or_default();
+        let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
         match preferences.progress_start {
-            2 => {},
+            2 => {}
             0 => open_progress(),
-            1 => { open_progress(); if !(*APP).progress.is_null() { ShowWindow((*APP).progress, 6); } },
-            _ => { open_progress(); if !(*APP).progress.is_null() { download_tray_hide((*APP).progress); } },
+            1 => {
+                open_progress();
+                if !(*APP).progress.is_null() {
+                    ShowWindow((*APP).progress, 6);
+                }
+            }
+            _ => {
+                open_progress();
+                if !(*APP).progress.is_null() {
+                    download_tray_hide((*APP).progress);
+                }
+            }
         }
     }
 }
@@ -3775,7 +4202,12 @@ unsafe fn open_progress() {
     );
     (*APP).progress = h;
     (*APP).progress_normal_details = (*APP).details;
-    button(h, ui_text("Minimizar para a bandeja"), 203, [596, 12, 204, 26]);
+    button(
+        h,
+        ui_text("Minimizar para a bandeja"),
+        203,
+        [596, 12, 204, 26],
+    );
     for (i, s) in [
         ui_text("Progresso do download"),
         ui_text("Limitar velocidade"),
@@ -3799,12 +4231,7 @@ unsafe fn open_progress() {
     .enumerate()
     {
         label(h, name, 211 + i as i32, [38, *y, 160, 24]);
-        label(
-            h,
-            "",
-            221 + i as i32,
-            [200, *y, 410, 24],
-        );
+        label(h, "", 221 + i as i32, [200, *y, 410, 24]);
     }
     label(h, ui_text("Servidor"), 227, [38, 242, 160, 24]);
     label(h, "", 228, [226, 242, 555, 24]);
@@ -3858,12 +4285,24 @@ unsafe fn open_progress() {
         265,
         [38, 205, 365, 24],
     );
-    let power = ctrl(h, "COMBOBOX", "", 267, TABSTOP | 0x200003, [410, 204, 190, 100]);
+    let power = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        267,
+        TABSTOP | 0x200003,
+        [410, 204, 190, 100],
+    );
     for action in ["Desligar", "Suspender", "Hibernar"] {
         SendMessageW(power, 0x143, 0, wide(ui_text(action)).as_ptr() as isize);
     }
     SendMessageW(power, 0x14e, 0, 0);
-    checkbox(h, ui_text("Forçar o término dos processos"), 268, [62, 235, 520, 24]);
+    checkbox(
+        h,
+        ui_text("Forçar o término dos processos"),
+        268,
+        [62, 235, 520, 24],
+    );
     button(h, ui_text("Ocultar aba"), 266, [620, 239, 160, 30]);
     button(h, ui_text("<< Ocultar detalhes"), 230, [38, 316, 210, 34]);
     button(h, ui_text("Continuar"), 231, [510, 316, 125, 34]);
@@ -3887,8 +4326,13 @@ unsafe fn open_progress() {
     label(h, "", 235, [20, 663, 780, 22]);
     if let Some(d) = selected() {
         set_check(h, 242, d.limit.is_some());
-        if let Some(l) = d.limit { set_text(item(h, 244), &(l / 1024).to_string()); }
-        else if (*APP).remember_limit { if let Some(l) = (*APP).remembered_limit { set_text(item(h,244), &(l/1024).to_string()); } }
+        if let Some(l) = d.limit {
+            set_text(item(h, 244), &(l / 1024).to_string());
+        } else if (*APP).remember_limit {
+            if let Some(l) = (*APP).remembered_limit {
+                set_text(item(h, 244), &(l / 1024).to_string());
+            }
+        }
     }
     set_check(h, 246, (*APP).remember_limit);
     create_progress_tray_caption(h);
@@ -3906,25 +4350,32 @@ unsafe fn completion_options_enable(h: Hwnd) {
     let power = available && check(h, 265);
     enable(h, 267, power);
     enable(h, 268, power);
-    set_text(item(h, 262), if available {
-        ui_text("Ações de sistema em desenvolvimento.")
-    } else {
-        ui_text("Desmarque o aviso de conclusão para configurar as opções abaixo.")
-    });
+    set_text(
+        item(h, 262),
+        if available {
+            ui_text("Ações de sistema em desenvolvimento.")
+        } else {
+            ui_text("Desmarque o aviso de conclusão para configurar as opções abaixo.")
+        },
+    );
 }
 unsafe fn tab_visibility() {
     let h = (*APP).progress;
     if h.is_null() {
         return;
     }
-    let preferences = read_download_preferences(&(*APP).persistence_dir)
-        .unwrap_or_default();
+    let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     if ((*APP).tab == 1 && !preferences.progress_show_speed)
-        || ((*APP).tab == 2 && !preferences.progress_show_completion) {
+        || ((*APP).tab == 2 && !preferences.progress_show_completion)
+    {
         (*APP).tab = 0;
     }
     let tab = (*APP).tab;
-    for (index, visible) in [(0, true), (1, preferences.progress_show_speed), (2, preferences.progress_show_completion)] {
+    for (index, visible) in [
+        (0, true),
+        (1, preferences.progress_show_speed),
+        (2, preferences.progress_show_completion),
+    ] {
         show(h, 200 + index, visible);
     }
     for id in 210..=228 {
@@ -3961,14 +4412,23 @@ unsafe fn tab_visibility() {
 }
 unsafe fn fit_progress_normal(h: Hwnd) {
     (*APP).progress_normal_details = (*APP).details;
-    fit(h, 820, if (*APP).details { 690 } else { 375 }, PROGRESS_STYLE, false);
+    fit(
+        h,
+        820,
+        if (*APP).details { 690 } else { 375 },
+        PROGRESS_STYLE,
+        false,
+    );
 }
 unsafe fn progress_dimensions(h: Hwnd) -> (i32, i32) {
     let mut rect = Rect::default();
     GetClientRect(h, &mut rect);
     let scale = sc(h, 10000).max(1) as i64;
     let logical = |pixels: i32| (pixels as i64 * 10000 / scale) as i32;
-    (logical(rect.right).max(820), logical(rect.bottom).max(if (*APP).details { 690 } else { 375 }))
+    (
+        logical(rect.right).max(820),
+        logical(rect.bottom).max(if (*APP).details { 690 } else { 375 }),
+    )
 }
 unsafe fn layout_progress(h: Hwnd) {
     if IsIconic(h) != 0 || item(h, 234).is_null() {
@@ -4019,13 +4479,19 @@ unsafe fn update_progress() {
         crate::server_location::host(&d.url).map(|host| {
             use crate::server_location::Location;
             let location = match crate::server_location::lookup(&host) {
-                Location::Country(code) => format!("{} ({})", crate::server_location::country_name(code), ui_text("estimado")),
+                Location::Country(code) => format!(
+                    "{} ({})",
+                    crate::server_location::country_name(code),
+                    ui_text("estimado")
+                ),
                 Location::Pending => ui_text("Identificando país...").to_owned(),
                 Location::Unknown => ui_text("Localização indisponível").to_owned(),
             };
             format!("{location} · {host}")
         })
-    } else { None };
+    } else {
+        None
+    };
     let server_text = server.as_deref().unwrap_or("—");
     if get_text(item(h, 228)) != server_text {
         set_text(item(h, 228), server_text);
@@ -4052,7 +4518,9 @@ unsafe fn update_progress() {
         crate::model::rate_text(detail_rate)
     };
     let remain = match d.list_remaining() {
-        Some(seconds) if seconds >= 3600 => format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60),
+        Some(seconds) if seconds >= 3600 => {
+            format!("{} h {} min", seconds / 3600, (seconds % 3600) / 60)
+        }
         Some(seconds) if seconds >= 60 => format!("{} min {} s", seconds / 60, seconds % 60),
         Some(seconds) => ui_format("{} seg.", &[seconds.to_string()]),
         None => String::new(),
@@ -4177,7 +4645,9 @@ unsafe fn close_window(h: Hwnd) {
     if h.is_null() {
         return;
     }
-    if h == (*APP).update_window { (*APP).update_window = null_mut(); }
+    if h == (*APP).update_window {
+        (*APP).update_window = null_mut();
+    }
     if h == (*APP).delete_window {
         EnableWindow((*APP).main, 1);
     }
@@ -4210,10 +4680,18 @@ unsafe fn close_window(h: Hwnd) {
     if h == (*APP).add_save_category_window {
         (*APP).add_save_category_window = null_mut();
     }
-    if h == (*APP).progress_options { (*APP).progress_options = null_mut(); }
-    if h == (*APP).start_download_options { (*APP).start_download_options = null_mut(); }
-    if h == (*APP).antivirus_options { (*APP).antivirus_options = null_mut(); }
-    if h == (*APP).proxy_advanced_window { (*APP).proxy_advanced_window = null_mut(); }
+    if h == (*APP).progress_options {
+        (*APP).progress_options = null_mut();
+    }
+    if h == (*APP).start_download_options {
+        (*APP).start_download_options = null_mut();
+    }
+    if h == (*APP).antivirus_options {
+        (*APP).antivirus_options = null_mut();
+    }
+    if h == (*APP).proxy_advanced_window {
+        (*APP).proxy_advanced_window = null_mut();
+    }
     DestroyWindow(h);
 }
 unsafe fn open_add_url() {
@@ -4391,8 +4869,18 @@ unsafe fn open_confirm(force_new: bool) -> Hwnd {
     // usa o valor padrão sem expor esse ajuste nesta tela.
     button(h, ui_text("Baixar mais tarde"), 311, [115, 250, 170, 34]);
     let queue_only = read_download_preferences(&(*APP).persistence_dir)
-        .unwrap_or_default().start_queue_only;
-    button(h, if queue_only { "Adicionar à fila" } else { ui_text("Iniciar download") }, 312, [300, 250, 170, 34]);
+        .unwrap_or_default()
+        .start_queue_only;
+    button(
+        h,
+        if queue_only {
+            "Adicionar à fila"
+        } else {
+            ui_text("Iniciar download")
+        },
+        312,
+        [300, 250, 170, 34],
+    );
     button(h, ui_text("Cancelar"), 313, [490, 250, 170, 34]);
     if initial_output.is_none() {
         (*APP).suggested_destinations.insert(h, initial_destination);
@@ -4468,7 +4956,9 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
         return;
     }
     let mut d = Download::demo();
-    d.browser_headers = (*APP).pending_browser_headers.remove(&h)
+    d.browser_headers = (*APP)
+        .pending_browser_headers
+        .remove(&h)
         .filter(|(original, _)| original == &url)
         .map(|(_, headers)| headers)
         .unwrap_or_default();
@@ -4476,7 +4966,11 @@ unsafe fn accept_download(h: Hwnd, start: bool) {
     d.total = 0;
     d.total_known = false;
     d.set_resume_capability(None);
-    d.connections = crate::server_connections::new_download_limit(&(*APP).persistence_dir, &url, (*APP).default_connections);
+    d.connections = crate::server_connections::new_download_limit(
+        &(*APP).persistence_dir,
+        &url,
+        (*APP).default_connections,
+    );
     d.id = (*APP).next_id;
     (*APP).next_id += 1;
     d.name = destination
@@ -4644,7 +5138,15 @@ unsafe fn save_special_keys_dialog(h: Hwnd) -> bool {
         force_downloads_only: check(h, 1853),
     };
     if let Err(error) = crate::browser_rules::write_special_key_settings(&settings) {
-        MessageBoxW(h, wide(&format!("Não foi possível salvar as teclas especiais: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(
+            h,
+            wide(&format!(
+                "Não foi possível salvar as teclas especiais: {error}"
+            ))
+            .as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
         return false;
     }
     true
@@ -4685,7 +5187,9 @@ unsafe fn open_special_keys_dialog() {
     set_check(h, 1843, key_settings.shift);
     set_check(h, 1844, key_settings.ctrl);
     set_check(h, 1845, key_settings.delete);
-    for id in 1842..=1845 { enable(h, id, key_settings.enabled); }
+    for id in 1842..=1845 {
+        enable(h, id, key_settings.enabled);
+    }
     label(
         h,
         "________________________________________________________________________________",
@@ -4708,7 +5212,9 @@ unsafe fn open_special_keys_dialog() {
     set_check(h, 1849, key_settings.force_shift);
     set_check(h, 1850, key_settings.force_ctrl);
     set_check(h, 1851, key_settings.force_insert);
-    for id in 1848..=1851 { enable(h, id, key_settings.force_enabled); }
+    for id in 1848..=1851 {
+        enable(h, id, key_settings.force_enabled);
+    }
 
     label(
         h,
@@ -4768,7 +5274,12 @@ unsafe fn open_context_menu_dialog() {
         false,
     );
     (*APP).context_menu_window = h;
-    label(h, "Chrome • Edge • Brave • Opera • Firefox", 1860, [24, 10, 470, 30]);
+    label(
+        h,
+        "Chrome • Edge • Brave • Opera • Firefox",
+        1860,
+        [24, 10, 470, 30],
+    );
     label(
         h,
         ui_text("Selecione os itens que serão exibidos no menu de contexto do navegador:"),
@@ -4781,7 +5292,11 @@ unsafe fn open_context_menu_dialog() {
         1863,
         [24, 93, 470, 28],
     );
-    set_check(h, 1863, crate::browser_rules::read_browser_ui_preferences().context_download_link);
+    set_check(
+        h,
+        1863,
+        crate::browser_rules::read_browser_ui_preferences().context_download_link,
+    );
     checkbox(
         h,
         ui_text("Fazer o download de todos os links usando o FlowDM"),
@@ -4837,25 +5352,75 @@ unsafe fn open_panel_custom_dialog() {
         present_window((*APP).panel_custom_window);
         return;
     }
-    let h = window(ui_text("Personalizar painéis de download do FlowDM"), 590, 510, (*APP).options, false);
+    let h = window(
+        ui_text("Personalizar painéis de download do FlowDM"),
+        590,
+        510,
+        (*APP).options,
+        false,
+    );
     (*APP).panel_custom_window = h;
     let prefs = crate::browser_rules::read_browser_ui_preferences().panels;
-    checkbox(h, "Mostrar painel sobre players de vídeo e áudio", 1876, [22, 20, 530, 28]);
+    checkbox(
+        h,
+        "Mostrar painel sobre players de vídeo e áudio",
+        1876,
+        [22, 20, 530, 28],
+    );
     set_check(h, 1876, prefs.media_enabled);
     checkbox(h, "Modo compacto para players", 1877, [42, 52, 510, 28]);
     set_check(h, 1877, prefs.media_compact);
-    label(h, "Formatos de mídia direta (separados por espaços)", 1881, [22, 90, 530, 24]);
+    label(
+        h,
+        "Formatos de mídia direta (separados por espaços)",
+        1881,
+        [22, 90, 530, 24],
+    );
     ctrl(h, "EDIT", &prefs.formats, 1883, 0x80, [22, 116, 530, 29]);
-    label(h, "Não mostrar painel nestes domínios (separados por espaços)", 1908, [22, 157, 530, 26]);
-    ctrl(h, "EDIT", &prefs.excluded_sites, 1909, 0x80, [22, 185, 530, 29]);
-    checkbox(h, "Mostrar painel para links selecionados", 1899, [22, 229, 530, 28]);
+    label(
+        h,
+        "Não mostrar painel nestes domínios (separados por espaços)",
+        1908,
+        [22, 157, 530, 26],
+    );
+    ctrl(
+        h,
+        "EDIT",
+        &prefs.excluded_sites,
+        1909,
+        0x80,
+        [22, 185, 530, 29],
+    );
+    checkbox(
+        h,
+        "Mostrar painel para links selecionados",
+        1899,
+        [22, 229, 530, 28],
+    );
     set_check(h, 1899, prefs.links_enabled);
     checkbox(h, "Modo compacto para links", 1895, [42, 261, 510, 28]);
     set_check(h, 1895, prefs.links_compact);
-    label(h, "Links somente nestes domínios (vazio = todos)", 1901, [22, 300, 530, 25]);
+    label(
+        h,
+        "Links somente nestes domínios (vazio = todos)",
+        1901,
+        [22, 300, 530, 25],
+    );
     ctrl(h, "EDIT", &prefs.link_sites, 1902, 0x80, [22, 327, 530, 29]);
-    label(h, "Tamanho mínimo da mídia em KB (0 = sem limite)", 1888, [22, 365, 420, 26]);
-    ctrl(h, "EDIT", &prefs.minimum_kb.to_string(), 1889, 0x80, [450, 365, 102, 28]);
+    label(
+        h,
+        "Tamanho mínimo da mídia em KB (0 = sem limite)",
+        1888,
+        [22, 365, 420, 26],
+    );
+    ctrl(
+        h,
+        "EDIT",
+        &prefs.minimum_kb.to_string(),
+        1889,
+        0x80,
+        [450, 365, 102, 28],
+    );
     label(h, "Com limite, mídias de tamanho desconhecido ficam ocultas. HLS, DASH, DRM e ao vivo indisponíveis.", 1913, [22, 399, 530, 44]);
     button(h, ui_text("OK"), 1914, [382, 460, 82, 30]);
     button(h, ui_text("Cancelar"), 1915, [474, 460, 92, 30]);
@@ -4931,7 +5496,9 @@ unsafe fn commit_added_format(h: Hwnd) {
 unsafe fn save_address_exceptions(h: Hwnd) -> bool {
     let list = item(h, 1936);
     let count = SendMessageW(list, 0x18b, 0, 0).max(0) as usize; // LB_GETCOUNT
-    let Some(original) = (*APP).address_exceptions_baseline.clone() else { return false; };
+    let Some(original) = (*APP).address_exceptions_baseline.clone() else {
+        return false;
+    };
     let mut edited = original.clone();
     edited.excluded_url_patterns.clear();
     edited.suppress_cancel_warning = !check(h, 1935);
@@ -4939,7 +5506,9 @@ unsafe fn save_address_exceptions(h: Hwnd) -> bool {
         let len = SendMessageW(list, 0x18a, row, 0).max(0) as usize; // LB_GETTEXTLEN
         let mut buffer = vec![0u16; len.saturating_add(1)];
         SendMessageW(list, 0x189, row, buffer.as_mut_ptr() as isize); // LB_GETTEXT
-        edited.excluded_url_patterns.push(String::from_utf16_lossy(&buffer[..len]));
+        edited
+            .excluded_url_patterns
+            .push(String::from_utf16_lossy(&buffer[..len]));
     }
     crate::browser_rules::write_warning_rules(&original, &edited).is_ok()
 }
@@ -4950,7 +5519,12 @@ unsafe fn open_address_exceptions_dialog() {
         return;
     }
     let Ok((rules, _)) = crate::browser_rules::read_for_host() else {
-        MessageBoxW((*APP).options, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(
+            (*APP).options,
+            wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
         return;
     };
     (*APP).address_exceptions_baseline = Some(rules.clone());
@@ -4980,7 +5554,12 @@ unsafe fn open_address_exceptions_dialog() {
     for entry in entries {
         SendMessageW(list, 0x180, 0, wide(&entry).as_ptr() as isize); // LB_ADDSTRING
     }
-    label(h, ui_text("Você pode usar o asterisco para o endereço padrão."), 1944, [16, 370, 580, 22]);
+    label(
+        h,
+        ui_text("Você pode usar o asterisco para o endereço padrão."),
+        1944,
+        [16, 370, 580, 22],
+    );
     button(h, ui_text("Adicionar"), 1937, [18, 400, 110, 32]);
     button(h, ui_text("Apagar"), 1938, [135, 400, 110, 32]);
     button(h, ui_text("OK"), 1939, [390, 400, 96, 32]);
@@ -5057,12 +5636,19 @@ unsafe fn commit_address_exception(h: Hwnd) {
             return;
         }
     }
-    if count >= 128 { MessageBoxW(h, wide(ui_text("Limite de 128 padrões atingido.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+    if count >= 128 {
+        MessageBoxW(
+            h,
+            wide(ui_text("Limite de 128 padrões atingido.")).as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
+        return;
+    }
     let row = SendMessageW(list, 0x180, 0, wide(&entry).as_ptr() as isize);
     if row >= 0 {
         SendMessageW(list, 0x186, row as usize, 0);
         enable(parent, 1938, true);
-
     }
     close_window(h);
 }
@@ -5074,12 +5660,15 @@ unsafe fn delete_selected_address_exception(h: Hwnd) {
         SendMessageW(list, 0x182, selected as usize, 0); // LB_DELETESTRING
     }
     let count = SendMessageW(list, 0x18b, 0, 0);
-    let next = if count <= 0 { -1 } else { selected.min(count - 1) };
+    let next = if count <= 0 {
+        -1
+    } else {
+        selected.min(count - 1)
+    };
     if next >= 0 {
         SendMessageW(list, 0x186, next as usize, 0);
     }
     enable(h, 1938, next >= 0);
-
 }
 
 unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
@@ -5127,8 +5716,7 @@ unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
 const BROWSER_REGISTRATION_DONE: u32 = 0x8006;
 static BROWSER_REGISTRATION_PENDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-static BROWSER_REGISTRATION_RESULT: std::sync::Mutex<Option<String>> =
-    std::sync::Mutex::new(None);
+static BROWSER_REGISTRATION_RESULT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 unsafe fn refresh_browser_registration_status(h: Hwnd) {
     use std::sync::atomic::Ordering;
@@ -5136,7 +5724,10 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
     let mut failed = false;
     let mut any_registered = false;
     for (ids, key) in [
-        (&[5020, 5021, 5024][..], crate::browser_registration::BRAVE_CHROME_KEY),
+        (
+            &[5020, 5021, 5024][..],
+            crate::browser_registration::BRAVE_CHROME_KEY,
+        ),
         (&[5022][..], crate::browser_registration::EDGE_KEY),
         (&[5023][..], crate::browser_registration::FIREFOX_KEY),
     ] {
@@ -5148,14 +5739,17 @@ unsafe fn refresh_browser_registration_status(h: Hwnd) {
             enable(h, id, !pending && value.is_ok());
         }
     }
-    set_text(item(h, 5026), if failed {
-        ui_text("Não foi possível consultar o Registro.")
-    } else if any_registered {
-        // Item 08: already installed guidance.
-        ui_text("Extensão já registrada: confira a versão na página de extensões do navegador.")
-    } else {
-        ui_text("Marque um navegador para registrar a extensão do FlowDM.")
-    });
+    set_text(
+        item(h, 5026),
+        if failed {
+            ui_text("Não foi possível consultar o Registro.")
+        } else if any_registered {
+            // Item 08: already installed guidance.
+            ui_text("Extensão já registrada: confira a versão na página de extensões do navegador.")
+        } else {
+            ui_text("Marque um navegador para registrar a extensão do FlowDM.")
+        },
+    );
     enable(h, 5003, !pending && any_registered && !failed);
 }
 
@@ -5170,12 +5764,17 @@ unsafe fn refresh_browser_registration(h: Hwnd) {
     // refreshed. Brave and Chrome share one registration.
     let mut targets = Vec::new();
     if check(h, 5020) || check(h, 5021) || check(h, 5024) {
-        targets.push(("--BraveChrome", "Brave, Chrome e Opera (integração compartilhada)"));
+        targets.push((
+            "--BraveChrome",
+            "Brave, Chrome e Opera (integração compartilhada)",
+        ));
     }
     if check(h, 5022) {
         targets.push(("--Edge", "Microsoft Edge"));
     }
-    if check(h, 5023) { targets.push(("--Firefox", "Mozilla Firefox")); }
+    if check(h, 5023) {
+        targets.push(("--Firefox", "Mozilla Firefox"));
+    }
     if targets.is_empty() {
         BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
         refresh_browser_registration_status(h);
@@ -5189,12 +5788,15 @@ unsafe fn refresh_browser_registration(h: Hwnd) {
         use std::process::Command;
         let mut report = Vec::new();
         for (argument, browser) in targets {
-            let result = executable.as_ref().map_err(|error| error.to_string()).and_then(|helper| {
-                Command::new(helper)
-                    .args(["--refresh-registration", argument])
-                    .output()
-                    .map_err(|error| error.to_string())
-            });
+            let result = executable
+                .as_ref()
+                .map_err(|error| error.to_string())
+                .and_then(|helper| {
+                    Command::new(helper)
+                        .args(["--refresh-registration", argument])
+                        .output()
+                        .map_err(|error| error.to_string())
+                });
             match result {
                 Ok(output) if output.status.success() => {
                     report.push(format!("{browser}: registro atualizado."));
@@ -5216,13 +5818,17 @@ unsafe fn refresh_browser_registration(h: Hwnd) {
             *result = Some(message);
         }
         BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
-        unsafe { PostMessageW(main as Hwnd, BROWSER_REGISTRATION_DONE, 1, 0); }
+        unsafe {
+            PostMessageW(main as Hwnd, BROWSER_REGISTRATION_DONE, 1, 0);
+        }
     });
 }
 
 unsafe fn change_browser_registration(h: Hwnd, id: i32) {
     use std::sync::atomic::Ordering;
-    let Some(target) = crate::browser_registration::checkbox_target(id) else { return; };
+    let Some(target) = crate::browser_registration::checkbox_target(id) else {
+        return;
+    };
     let desired = check(h, id);
     if BROWSER_REGISTRATION_PENDING.swap(true, Ordering::AcqRel) {
         refresh_browser_registration_status(h);
@@ -5232,7 +5838,8 @@ unsafe fn change_browser_registration(h: Hwnd, id: i32) {
     let action = if desired { "--enable" } else { "--disable" };
     let result = std::env::current_exe().and_then(|exe| {
         std::process::Command::new(exe.with_file_name("FluxoDM-Browser.exe"))
-            .args(["--set-registration", action, target]).spawn()
+            .args(["--set-registration", action, target])
+            .spawn()
     });
     match result {
         Ok(mut child) => {
@@ -5246,7 +5853,12 @@ unsafe fn change_browser_registration(h: Hwnd, id: i32) {
         Err(error) => {
             BROWSER_REGISTRATION_PENDING.store(false, Ordering::Release);
             refresh_browser_registration_status(h);
-            MessageBoxW(h, wide(&error.to_string()).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            MessageBoxW(
+                h,
+                wide(&error.to_string()).as_ptr(),
+                wide("FlowDM").as_ptr(),
+                0x30,
+            );
         }
     }
 }
@@ -5366,12 +5978,24 @@ unsafe fn import_system_proxy_settings(h: Hwnd) {
     enable_manual_proxy(h, false);
 }
 unsafe fn enable_manual_proxy(h: Hwnd, manual: bool) {
-    for id in [5523, 5528, 5529, 5530, 5532, 5533, 5540] { enable(h, id, manual); }
+    for id in [5523, 5528, 5529, 5530, 5532, 5533, 5540] {
+        enable(h, id, manual);
+    }
 }
 unsafe fn load_proxy_controls(h: Hwnd) {
     let proxy = read_download_proxy(&(*APP).persistence_dir).unwrap_or_default();
-    for id in 5510..=5513 { set_check(h, id, id == [5510,5511,5513][proxy.mode as usize]); }
-    for (id, value) in [(5523, &proxy.host), (5528, &proxy.port), (5529, &proxy.username), (5530, &proxy.password), (5540, &proxy.bypass)] { set_text(item(h, id), value); }
+    for id in 5510..=5513 {
+        set_check(h, id, id == [5510, 5511, 5513][proxy.mode as usize]);
+    }
+    for (id, value) in [
+        (5523, &proxy.host),
+        (5528, &proxy.port),
+        (5529, &proxy.username),
+        (5530, &proxy.password),
+        (5540, &proxy.bypass),
+    ] {
+        set_text(item(h, id), value);
+    }
     set_check(h, 5532, proxy.http);
     set_check(h, 5533, proxy.https);
     enable_manual_proxy(h, proxy.mode == 2);
@@ -5380,11 +6004,20 @@ unsafe fn save_proxy_controls(h: Hwnd) -> std::io::Result<()> {
     // Refuse to overwrite an unreadable credential file.
     read_download_proxy(&(*APP).persistence_dir)?;
     let proxy = crate::transport::DownloadProxy {
-        mode: if check(h, 5513) { 2 } else if check(h, 5511) { 1 } else { 0 },
+        mode: if check(h, 5513) {
+            2
+        } else if check(h, 5511) {
+            1
+        } else {
+            0
+        },
         host: get_text(item(h, 5523)).trim().to_owned(),
         port: get_text(item(h, 5528)).trim().to_owned(),
-        username: get_text(item(h, 5529)), password: get_text(item(h, 5530)),
-        http: check(h, 5532), https: check(h, 5533), bypass: get_text(item(h, 5540)),
+        username: get_text(item(h, 5529)),
+        password: get_text(item(h, 5530)),
+        http: check(h, 5532),
+        https: check(h, 5533),
+        bypass: get_text(item(h, 5540)),
     };
     save_download_proxy(&(*APP).persistence_dir, &proxy)
 }
@@ -5441,7 +6074,12 @@ unsafe fn open_proxy_advanced_dialog() {
     radio(h, "Socks 5", 5580, [20, 363, 100, 24], true);
     radio(h, "Socks 4", 5581, [20, 390, 100, 24], false);
     checkbox(h, "Proxy DNS", 5582, [132, 363, 140, 24]);
-    label(h, "Nota: O FlowDM usará SOCKS somente nos protocolos desmarcados acima.", 5602, [20, 416, 405, 34]);
+    label(
+        h,
+        "Nota: O FlowDM usará SOCKS somente nos protocolos desmarcados acima.",
+        5602,
+        [20, 416, 405, 34],
+    );
     set_check(h, 5580, true);
     button(h, "Obter do sistema", 5583, [20, 462, 125, 28]);
     button(h, ui_text("OK"), 5584, [145, 510, 82, 28]);
@@ -5485,12 +6123,19 @@ unsafe fn browse_for_folder(owner: Hwnd, target_id: i32, initial: PathBuf) -> Op
     }
     let mut selected = vec![0u16; 32768];
     let result = if SHGetPathFromIDListW(pidl, selected.as_mut_ptr()) != 0 {
-        let len = selected.iter().position(|ch| *ch == 0).unwrap_or(selected.len());
+        let len = selected
+            .iter()
+            .position(|ch| *ch == 0)
+            .unwrap_or(selected.len());
         let mut text = String::from_utf16_lossy(&selected[..len]);
-        if !text.ends_with('\\') { text.push('\\'); }
+        if !text.ends_with('\\') {
+            text.push('\\');
+        }
         set_text(item(owner, target_id), &text);
         Some(text)
-    } else { None };
+    } else {
+        None
+    };
     CoTaskMemFree(pidl);
     result
 }
@@ -5511,15 +6156,29 @@ unsafe fn refresh_save_category_view(h: Hwnd) {
     let index = selected as usize;
     if index < CATS.len() {
         let name = CATS[index];
-        set_text(item(h, 5205), &format!("Pasta de download padrão para categoria \"{}\" ", name).trim_end());
-        let folder = (*APP).queue_plan.category_dirs.get(index).cloned()
+        set_text(
+            item(h, 5205),
+            &format!("Pasta de download padrão para categoria \"{}\" ", name).trim_end(),
+        );
+        let folder = (*APP)
+            .queue_plan
+            .category_dirs
+            .get(index)
+            .cloned()
             .unwrap_or_else(|| default_downloads_folder());
-        let shown = if index < FOLDERS.len() && PathBuf::from(&folder) == queues::category_default_folder(&default_folder(), index) {
+        let shown = if index < FOLDERS.len()
+            && PathBuf::from(&folder) == queues::category_default_folder(&default_folder(), index)
+        {
             format!("{}\\", FOLDERS[index])
-        } else { folder };
+        } else {
+            folder
+        };
         set_text(item(h, 5206), &shown);
         if index == 0 {
-            set_text(item(h, 5214), "Tipos de arquivos que não estão listados em qualquer outra categoria");
+            set_text(
+                item(h, 5214),
+                "Tipos de arquivos que não estão listados em qualquer outra categoria",
+            );
         } else {
             let (extensions, _, _) = category_properties(index);
             set_text(item(h, 5214), &extensions);
@@ -5532,7 +6191,14 @@ unsafe fn refresh_save_category_view(h: Hwnd) {
     let Some(category) = categories.get(index - CATS.len()) else {
         return;
     };
-    set_text(item(h, 5205), &format!("Pasta de download padrão para categoria \"{}\" ", category.name).trim_end());
+    set_text(
+        item(h, 5205),
+        &format!(
+            "Pasta de download padrão para categoria \"{}\" ",
+            category.name
+        )
+        .trim_end(),
+    );
     set_text(item(h, 5206), &category.folder);
     set_text(item(h, 5214), &category.extensions);
     set_check(h, 534, category.remember_last_path);
@@ -5554,30 +6220,88 @@ unsafe fn open_new_save_category_dialog() {
     );
     (*APP).add_save_category_window = h;
     label(h, ui_text("Nome de categoria"), 5220, [14, 18, 390, 22]);
-    ctrl(h, "EDIT", "", 5221, TABSTOP | 0x00800000 | 0x0080, [14, 42, 390, 30]);
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5221,
+        TABSTOP | 0x00800000 | 0x0080,
+        [14, 42, 390, 30],
+    );
     button(h, ui_text("OK"), 5232, [420, 42, 88, 32]);
     button(h, ui_text("Cancelar"), 5233, [420, 84, 88, 32]);
-    label(h, ui_text("Colocar nesta categoria os seguintes tipos de arquivos:"), 5222, [14, 82, 390, 22]);
-    ctrl(h, "EDIT", "", 5223, TABSTOP | 0x00800000 | 0x0004 | 0x0040, [14, 106, 390, 36]);
-    label(h, ui_text("Nota: separe as extensões de arquivo com espaços (ex.: avi mpg mpeg)"), 5224, [14, 145, 390, 24]);
-    label(h, "────────────────────────────────────────", 5234, [14, 171, 494, 12]);
+    label(
+        h,
+        ui_text("Colocar nesta categoria os seguintes tipos de arquivos:"),
+        5222,
+        [14, 82, 390, 22],
+    );
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5223,
+        TABSTOP | 0x00800000 | 0x0004 | 0x0040,
+        [14, 106, 390, 36],
+    );
+    label(
+        h,
+        ui_text("Nota: separe as extensões de arquivo com espaços (ex.: avi mpg mpeg)"),
+        5224,
+        [14, 145, 390, 24],
+    );
+    label(
+        h,
+        "────────────────────────────────────────",
+        5234,
+        [14, 171, 494, 12],
+    );
     checkbox_multiline(
         h,
         ui_text("Automaticamente coloque nesta categoria os arquivos dos seguintes sites:"),
         5225,
         [14, 187, 494, 28],
     );
-    ctrl(h, "EDIT", "", 5226, TABSTOP | 0x00800000 | 0x0004 | 0x0040, [14, 218, 494, 36]);
-    label(h, ui_text("Separe os nomes por espaços. Você pode usar asterisco como curinga."), 5227, [14, 257, 494, 24]);
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5226,
+        TABSTOP | 0x00800000 | 0x0004 | 0x0040,
+        [14, 218, 494, 36],
+    );
+    label(
+        h,
+        ui_text("Separe os nomes por espaços. Você pode usar asterisco como curinga."),
+        5227,
+        [14, 257, 494, 24],
+    );
     enable(h, 5226, false);
     enable(h, 5227, false);
-    label(h, "────────────────────────────────────────", 5235, [14, 285, 494, 12]);
-    label(h, ui_text("Salvar futuros downloads desta categoria na seguinte pasta:"), 5228, [14, 302, 494, 22]);
+    label(
+        h,
+        "────────────────────────────────────────",
+        5235,
+        [14, 285, 494, 12],
+    );
+    label(
+        h,
+        ui_text("Salvar futuros downloads desta categoria na seguinte pasta:"),
+        5228,
+        [14, 302, 494, 22],
+    );
     edit(h, &default_downloads_folder(), 5229, [14, 327, 390, 32]);
     button(h, ui_text("Procurar..."), 5231, [415, 327, 93, 32]);
-    checkbox(h, ui_text("Lembrar o último caminho usado"), 5230, [14, 366, 390, 26]);
+    checkbox(
+        h,
+        ui_text("Lembrar o último caminho usado"),
+        5230,
+        [14, 366, 390, 26],
+    );
     set_check(h, 5230, false);
-    for id in [5220, 5221, 5222, 5223, 5224, 5225, 5226, 5227, 5228, 5229, 5230, 5231, 5232, 5233] {
+    for id in [
+        5220, 5221, 5222, 5223, 5224, 5225, 5226, 5227, 5228, 5229, 5230, 5231, 5232, 5233,
+    ] {
         set_small_control_font(h, id, if id == 5224 || id == 5227 { 9 } else { 10 });
     }
     theme();
@@ -5593,7 +6317,9 @@ unsafe fn open_edit_standard_category(index: usize) {
     (*APP).editing_standard_category = index as isize;
     open_new_save_category_dialog();
     let h = (*APP).add_save_category_window;
-    if h.is_null() { return; }
+    if h.is_null() {
+        return;
+    }
     SetWindowTextW(h, wide("Editando as propriedades da categoria.").as_ptr());
     let (extensions, auto_sites, sites) = category_properties(index);
     set_text(item(h, 5221), CATS[index]);
@@ -5612,9 +6338,15 @@ unsafe fn commit_standard_category_edit(h: Hwnd, index: usize) {
     let mut values = load_category_overrides();
     let updated = StandardCategoryOverride {
         index,
-        extensions: get_text(item(h, 5223)).split_whitespace().collect::<Vec<_>>().join(" "),
+        extensions: get_text(item(h, 5223))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
         auto_sites: check(h, 5225),
-        sites: get_text(item(h, 5226)).split_whitespace().collect::<Vec<_>>().join(" "),
+        sites: get_text(item(h, 5226))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
     };
     if let Some(existing) = values.iter_mut().find(|value| value.index == index) {
         *existing = updated;
@@ -5622,8 +6354,12 @@ unsafe fn commit_standard_category_edit(h: Hwnd, index: usize) {
         values.push(updated);
     }
     if !save_category_overrides(&values) {
-        MessageBoxW(h, wide("Não foi possível salvar as propriedades da categoria.").as_ptr(),
-            wide("FlowDM").as_ptr(), 0x10);
+        MessageBoxW(
+            h,
+            wide("Não foi possível salvar as propriedades da categoria.").as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x10,
+        );
         return;
     }
     let folder = get_text(item(h, 5229)).trim().to_owned();
@@ -5641,20 +6377,43 @@ unsafe fn commit_standard_category_edit(h: Hwnd, index: usize) {
 unsafe fn commit_new_save_category(h: Hwnd) {
     let name = get_text(item(h, 5221)).trim().to_owned();
     if name.is_empty() {
-        MessageBoxW(h, wide(ui_text("Digite o nome da categoria.")).as_ptr(), wide(ui_text("Categoria")).as_ptr(), 0x30);
+        MessageBoxW(
+            h,
+            wide(ui_text("Digite o nome da categoria.")).as_ptr(),
+            wide(ui_text("Categoria")).as_ptr(),
+            0x30,
+        );
         SetFocus(item(h, 5221));
         return;
     }
-    if name.chars().any(|ch| ch == '\r' || ch == '\n' || ch == '\t') {
-        MessageBoxW(h, wide(ui_text("O nome da categoria não pode conter quebras de linha.")).as_ptr(), wide(ui_text("Categoria")).as_ptr(), 0x30);
+    if name
+        .chars()
+        .any(|ch| ch == '\r' || ch == '\n' || ch == '\t')
+    {
+        MessageBoxW(
+            h,
+            wide(ui_text(
+                "O nome da categoria não pode conter quebras de linha.",
+            ))
+            .as_ptr(),
+            wide(ui_text("Categoria")).as_ptr(),
+            0x30,
+        );
         SetFocus(item(h, 5221));
         return;
     }
     let mut categories = load_custom_save_categories();
     if CATS.iter().any(|item| item.eq_ignore_ascii_case(&name))
-        || categories.iter().any(|item| item.name.eq_ignore_ascii_case(&name))
+        || categories
+            .iter()
+            .any(|item| item.name.eq_ignore_ascii_case(&name))
     {
-        MessageBoxW(h, wide(ui_text("Já existe uma categoria com esse nome.")).as_ptr(), wide(ui_text("Categoria")).as_ptr(), 0x30);
+        MessageBoxW(
+            h,
+            wide(ui_text("Já existe uma categoria com esse nome.")).as_ptr(),
+            wide(ui_text("Categoria")).as_ptr(),
+            0x30,
+        );
         SetFocus(item(h, 5221));
         return;
     }
@@ -5664,15 +6423,26 @@ unsafe fn commit_new_save_category(h: Hwnd) {
     }
     let category = CustomSaveCategory {
         name: name.clone(),
-        extensions: get_text(item(h, 5223)).split_whitespace().collect::<Vec<_>>().join(" "),
+        extensions: get_text(item(h, 5223))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
         auto_sites: check(h, 5225),
-        sites: get_text(item(h, 5226)).split_whitespace().collect::<Vec<_>>().join(" "),
+        sites: get_text(item(h, 5226))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
         folder,
         remember_last_path: check(h, 5230),
     };
     categories.push(category.clone());
     if !save_custom_save_categories(&categories) {
-        MessageBoxW(h, wide(ui_text("Não foi possível salvar a categoria.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
+        MessageBoxW(
+            h,
+            wide(ui_text("Não foi possível salvar a categoria.")).as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x10,
+        );
         return;
     }
     let parent = (*APP).options;
@@ -5688,50 +6458,181 @@ unsafe fn commit_new_save_category(h: Hwnd) {
 }
 
 unsafe fn open_progress_options() {
-    if !(*APP).progress_options.is_null() { present_window((*APP).progress_options); return; }
+    if !(*APP).progress_options.is_null() {
+        present_window((*APP).progress_options);
+        return;
+    }
     let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
-    let h = window("Personalizar diálogo de progresso de download", 440, 350, (*APP).options, false);
+    let h = window(
+        "Personalizar diálogo de progresso de download",
+        440,
+        350,
+        (*APP).options,
+        false,
+    );
     (*APP).progress_options = h;
     label(h, "Iniciar visualização:", 5340, [12, 12, 390, 24]);
-    let combo = ctrl(h, "COMBOBOX", "", 5341, TABSTOP | 0x200003, [12, 40, 210, 24]);
-    for text in ["Tamanho normal", "Minimizado", "Não mostrar", "Minimizar para a barra"] { SendMessageW(combo, 0x143, 0, wide(text).as_ptr() as isize); }
+    let combo = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5341,
+        TABSTOP | 0x200003,
+        [12, 40, 210, 24],
+    );
+    for text in [
+        "Tamanho normal",
+        "Minimizado",
+        "Não mostrar",
+        "Minimizar para a barra",
+    ] {
+        SendMessageW(combo, 0x143, 0, wide(text).as_ptr() as isize);
+    }
     SendMessageW(combo, 0x14e, preferences.progress_start as usize, 0);
     label(h, "Nota: A opção \"Iniciar visualização\" não se relaciona ao processamento de filas. Quando o FlowDM está processando filas, o diálogo \"Progresso do download\" sempre inicia minimizado na Área de Notificação do sistema.", 5342, [12, 74, 400, 92]);
-    checkbox(h, "Mostrar aba \"Limitar velocidade\"", 5343, [12, 176, 390, 25]); set_check(h, 5343, preferences.progress_show_speed);
-    checkbox(h, "Mostrar aba \"Opções ao concluir\"", 5344, [12, 208, 390, 25]); set_check(h, 5344, preferences.progress_show_completion);
-    checkbox(h, "Mostrar botões \"Ocultar aba\"", 5345, [12, 240, 390, 25]); set_check(h, 5345, preferences.progress_show_hide_buttons);
-    button(h, "OK", 5346, [130, 290, 82, 28]); button(h, "Cancelar", 5347, [230, 290, 90, 28]);
-    theme(); ShowWindow(h, 5); present_window(h);
+    checkbox(
+        h,
+        "Mostrar aba \"Limitar velocidade\"",
+        5343,
+        [12, 176, 390, 25],
+    );
+    set_check(h, 5343, preferences.progress_show_speed);
+    checkbox(
+        h,
+        "Mostrar aba \"Opções ao concluir\"",
+        5344,
+        [12, 208, 390, 25],
+    );
+    set_check(h, 5344, preferences.progress_show_completion);
+    checkbox(
+        h,
+        "Mostrar botões \"Ocultar aba\"",
+        5345,
+        [12, 240, 390, 25],
+    );
+    set_check(h, 5345, preferences.progress_show_hide_buttons);
+    button(h, "OK", 5346, [130, 290, 82, 28]);
+    button(h, "Cancelar", 5347, [230, 290, 90, 28]);
+    theme();
+    ShowWindow(h, 5);
+    present_window(h);
 }
 unsafe fn open_start_download_options() {
-    if !(*APP).start_download_options.is_null() { present_window((*APP).start_download_options); return; }
+    if !(*APP).start_download_options.is_null() {
+        present_window((*APP).start_download_options);
+        return;
+    }
     let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
-    let h = window("Personalizar diálogo \"Iniciar download\"", 500, 330, (*APP).options, false);
+    let h = window(
+        "Personalizar diálogo \"Iniciar download\"",
+        500,
+        330,
+        (*APP).options,
+        false,
+    );
     (*APP).start_download_options = h;
-    checkbox(h, "Ver mensagem de início de download", 5350, [18, 22, 450, 27]); set_check(h, 5350, preferences.start_show_confirmation);
-    checkbox(h, "Não começar a baixar, somente adicionar arquivos à fila", 5351, [48, 51, 430, 28]); set_check(h, 5351, preferences.start_queue_only); enable(h, 5351, preferences.start_show_confirmation);
-    label(h, "────────────────────────────────────────────────────────────────", 5357, [18, 80, 455, 1]);
+    checkbox(
+        h,
+        "Ver mensagem de início de download",
+        5350,
+        [18, 22, 450, 27],
+    );
+    set_check(h, 5350, preferences.start_show_confirmation);
+    checkbox(
+        h,
+        "Não começar a baixar, somente adicionar arquivos à fila",
+        5351,
+        [48, 51, 430, 28],
+    );
+    set_check(h, 5351, preferences.start_queue_only);
+    enable(h, 5351, preferences.start_show_confirmation);
+    label(
+        h,
+        "────────────────────────────────────────────────────────────────",
+        5357,
+        [18, 80, 455, 1],
+    );
     label(h, "As opções de painel final por grupo e visualização Detalhes não se aplicam: o FlowDM ainda não tem inclusão em lote nem diálogo Salvar como separado.", 5358, [18, 100, 455, 76]);
-    button(h, "OK", 5355, [170, 230, 82, 28]); button(h, "Cancelar", 5356, [265, 230, 90, 28]);
-    theme(); ShowWindow(h, 5); present_window(h);
+    button(h, "OK", 5355, [170, 230, 82, 28]);
+    button(h, "Cancelar", 5356, [265, 230, 90, 28]);
+    theme();
+    ShowWindow(h, 5);
+    present_window(h);
 }
 unsafe fn open_antivirus_options() {
-    if !(*APP).antivirus_options.is_null() { present_window((*APP).antivirus_options); return; }
+    if !(*APP).antivirus_options.is_null() {
+        present_window((*APP).antivirus_options);
+        return;
+    }
     let preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
     let h = window("Procurar vírus", 650, 510, (*APP).options, false);
     (*APP).antivirus_options = h;
-    label(h, "Executável do programa antivírus", 5360, [12, 12, 500, 24]);
-    edit(h, &preferences.antivirus_executable, 5361, [12, 40, 470, 28]); button(h, "Procurar", 5362, [495, 40, 120, 28]);
-    label(h, "Parâmetros da linha de comando (use [File] para o arquivo)", 5363, [12, 76, 590, 24]); edit(h, &preferences.antivirus_arguments, 5364, [12, 104, 603, 28]);
+    label(
+        h,
+        "Executável do programa antivírus",
+        5360,
+        [12, 12, 500, 24],
+    );
+    edit(
+        h,
+        &preferences.antivirus_executable,
+        5361,
+        [12, 40, 470, 28],
+    );
+    button(h, "Procurar", 5362, [495, 40, 120, 28]);
+    label(
+        h,
+        "Parâmetros da linha de comando (use [File] para o arquivo)",
+        5363,
+        [12, 76, 590, 24],
+    );
+    edit(
+        h,
+        &preferences.antivirus_arguments,
+        5364,
+        [12, 104, 603, 28],
+    );
     label(h, "Se você quiser executar um programa antivírus ao concluir o download, digite ou defina o caminho completo do executável. Se o FlowDM conhecer os parâmetros necessários do antivírus, eles serão definidos automaticamente. Caso contrário, defina-os em \"Parâmetros da linha de comando\" conforme a documentação do antivírus.\nO arquivo verificado entre parâmetros deve ser escrito como\n[File]\n(você também deve digitar colchetes). Se nenhum parâmetro for definido, o FlowDM executará o programa antivírus anexando o caminho completo do arquivo baixado.\n\nOs antivírus modernos possuem proteção em tempo real, que verifica operações com arquivos e inclui os downloads do FlowDM. Configure uma verificação adicional apenas quando necessário. Em alguns casos, a proteção em tempo real pode deixar a montagem dos arquivos mais lenta. Siga a documentação do antivírus ao adicionar exceções e configurar esta janela.", 5365, [12, 144, 603, 365]);
-    button(h, "OK", 5366, [190, 445, 82, 30]); button(h, "Cancelar", 5367, [290, 445, 90, 30]);
-    theme(); ShowWindow(h, 5); present_window(h);
+    button(h, "OK", 5366, [190, 445, 82, 30]);
+    button(h, "Cancelar", 5367, [290, 445, 90, 30]);
+    theme();
+    ShowWindow(h, 5);
+    present_window(h);
 }
 unsafe fn browse_antivirus(owner: Hwnd) {
     let filter = wide("Executáveis (*.exe)\0*.exe\0Todos os arquivos (*.*)\0*.*\0");
-    let mut file = vec![0u16; 32768]; let initial = wide("C:\\Program Files (x86)"); let title = wide("Selecionar antivírus");
-    let mut data = OpenFileNameW { size: size_of::<OpenFileNameW>() as u32, owner, instance: null_mut(), filter: filter.as_ptr(), custom_filter: null_mut(), max_custom_filter: 0, filter_index: 1, file: file.as_mut_ptr(), max_file: file.len() as u32, file_title: null_mut(), max_file_title: 0, initial_dir: initial.as_ptr(), title: title.as_ptr(), flags: 0x1000 | 0x800 | 0x80000, file_offset: 0, file_extension: 0, default_extension: null(), custom_data: 0, hook: null_mut(), template_name: null(), reserved: null_mut(), reserved_dword: 0, flags_ex: 0 };
-    if get_open_file_name_native(&mut data) != 0 { let len = file.iter().position(|c| *c == 0).unwrap_or(file.len()); set_text(item(owner, 5361), &String::from_utf16_lossy(&file[..len])); }
+    let mut file = vec![0u16; 32768];
+    let initial = wide("C:\\Program Files (x86)");
+    let title = wide("Selecionar antivírus");
+    let mut data = OpenFileNameW {
+        size: size_of::<OpenFileNameW>() as u32,
+        owner,
+        instance: null_mut(),
+        filter: filter.as_ptr(),
+        custom_filter: null_mut(),
+        max_custom_filter: 0,
+        filter_index: 1,
+        file: file.as_mut_ptr(),
+        max_file: file.len() as u32,
+        file_title: null_mut(),
+        max_file_title: 0,
+        initial_dir: initial.as_ptr(),
+        title: title.as_ptr(),
+        flags: 0x1000 | 0x800 | 0x80000,
+        file_offset: 0,
+        file_extension: 0,
+        default_extension: null(),
+        custom_data: 0,
+        hook: null_mut(),
+        template_name: null(),
+        reserved: null_mut(),
+        reserved_dword: 0,
+        flags_ex: 0,
+    };
+    if get_open_file_name_native(&mut data) != 0 {
+        let len = file.iter().position(|c| *c == 0).unwrap_or(file.len());
+        set_text(item(owner, 5361), &String::from_utf16_lossy(&file[..len]));
+    }
 }
 
 fn split_antivirus_arguments(template: &str, file: &Path) -> Vec<String> {
@@ -5741,31 +6642,54 @@ fn split_antivirus_arguments(template: &str, file: &Path) -> Vec<String> {
     let mut started = false;
     for character in template.chars() {
         match character {
-            '"' => { quoted = !quoted; started = true; }
-            value if value.is_whitespace() && !quoted => {
-                if started { arguments.push(std::mem::take(&mut current)); started = false; }
+            '"' => {
+                quoted = !quoted;
+                started = true;
             }
-            value => { current.push(value); started = true; }
+            value if value.is_whitespace() && !quoted => {
+                if started {
+                    arguments.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            value => {
+                current.push(value);
+                started = true;
+            }
         }
     }
-    if started { arguments.push(current); }
+    if started {
+        arguments.push(current);
+    }
     let path = file.to_string_lossy();
     let has_file = arguments.iter().any(|argument| argument.contains("[File]"));
-    for argument in &mut arguments { *argument = argument.replace("[File]", &path); }
-    if !has_file { arguments.push(path.into_owned()); }
+    for argument in &mut arguments {
+        *argument = argument.replace("[File]", &path);
+    }
+    if !has_file {
+        arguments.push(path.into_owned());
+    }
     arguments
 }
 
 fn launch_configured_antivirus(directory: &Path, file: &Path) -> std::io::Result<bool> {
     use std::os::windows::process::CommandExt;
     let preferences = read_download_preferences(directory)?;
-    if preferences.antivirus_executable.trim().is_empty() { return Ok(false); }
+    if preferences.antivirus_executable.trim().is_empty() {
+        return Ok(false);
+    }
     let executable = PathBuf::from(preferences.antivirus_executable.trim());
     if !executable.is_absolute() || !executable.is_file() {
-        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "O executável antivírus configurado não foi encontrado."));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "O executável antivírus configurado não foi encontrado.",
+        ));
     }
     std::process::Command::new(executable)
-        .args(split_antivirus_arguments(&preferences.antivirus_arguments, file))
+        .args(split_antivirus_arguments(
+            &preferences.antivirus_arguments,
+            file,
+        ))
         .creation_flags(0x08000000)
         .spawn()?;
     Ok(true)
@@ -5778,9 +6702,18 @@ mod antivirus_argument_tests {
     #[test]
     fn substitutes_file_as_one_argument_and_appends_when_omitted() {
         let file = Path::new("C:\\Downloads\\two words.zip");
-        assert_eq!(split_antivirus_arguments("--quiet [File]", file), vec!["--quiet", "C:\\Downloads\\two words.zip"]);
-        assert_eq!(split_antivirus_arguments("--scan=\"[File]\"", file), vec!["--scan=C:\\Downloads\\two words.zip"]);
-        assert_eq!(split_antivirus_arguments("--quiet", file), vec!["--quiet", "C:\\Downloads\\two words.zip"]);
+        assert_eq!(
+            split_antivirus_arguments("--quiet [File]", file),
+            vec!["--quiet", "C:\\Downloads\\two words.zip"]
+        );
+        assert_eq!(
+            split_antivirus_arguments("--scan=\"[File]\"", file),
+            vec!["--scan=C:\\Downloads\\two words.zip"]
+        );
+        assert_eq!(
+            split_antivirus_arguments("--quiet", file),
+            vec!["--quiet", "C:\\Downloads\\two words.zip"]
+        );
     }
 }
 const SERVER_CONNECTION_CHOICES: [u8; 6] = crate::transport::HTTP_CONNECTION_CHOICES;
@@ -5797,7 +6730,10 @@ unsafe fn update_dialup_controls(h: Hwnd) {
 }
 
 const SOUND_EVENTS: [&str; 4] = [
-    "Download concluído", "Falha no download", "Fila iniciada", "Fila encerrada",
+    "Download concluído",
+    "Falha no download",
+    "Fila iniciada",
+    "Fila encerrada",
 ];
 
 fn decoded_sound_event(data: &[u8], row: usize) -> Option<(bool, String)> {
@@ -5817,7 +6753,10 @@ mod sound_event_tests {
     #[test]
     fn sound_event_requires_enabled_and_nonempty_path() {
         let data = br#"[[true,"C:\\sounds\\done.wav"],[false,"C:\\sounds\\fail.wav"]]"#;
-        assert_eq!(configured_sound_event(data, 0).as_deref(), Some("C:\\sounds\\done.wav"));
+        assert_eq!(
+            configured_sound_event(data, 0).as_deref(),
+            Some("C:\\sounds\\done.wav")
+        );
         assert_eq!(configured_sound_event(data, 1), None);
         assert_eq!(configured_sound_event(data, 2), None);
     }
@@ -5920,16 +6859,23 @@ unsafe fn browse_sound_for_row(h: Hwnd, row: usize) {
 unsafe fn preview_sound(h: Hwnd) {
     let path = sound_file(item(h, 5804), selected_sound_row(h));
     if !path.is_empty() && PlaySoundW(wide(&path).as_ptr(), null_mut(), 0x20000 | 1 | 2) == 0 {
-        MessageBoxW(h, wide("Não foi possível reproduzir o arquivo de som.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(
+            h,
+            wide("Não foi possível reproduzir o arquivo de som.").as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
     }
 }
 
 unsafe fn save_sound_options(h: Hwnd) -> std::io::Result<()> {
     let list = item(h, 5804);
-    let values: Vec<(bool, String)> = (0..SOUND_EVENTS.len()).map(|row| {
-        let checked = SendMessageW(list, 0x102c, row, 0xf000) == 0x2000;
-        (checked, sound_file(list, row))
-    }).collect();
+    let values: Vec<(bool, String)> = (0..SOUND_EVENTS.len())
+        .map(|row| {
+            let checked = SendMessageW(list, 0x102c, row, 0xf000) == 0x2000;
+            (checked, sound_file(list, row))
+        })
+        .collect();
     let bytes = serde_json::to_vec(&values).map_err(std::io::Error::other)?;
     std::fs::write((*APP).persistence_dir.join("sound-events.json"), bytes)
 }
@@ -5941,7 +6887,9 @@ unsafe fn load_download_limits(h: Hwnd) {
     set_text(item(h, 5416), &config.period_hours.to_string());
     set_check(h, 5412, config.warn);
     if let Some(error) = (*APP).volume_quota.error() {
-        if !(*APP).main.is_null() { set_text(item((*APP).main, 13), &error); }
+        if !(*APP).main.is_null() {
+            set_text(item((*APP).main, 13), &error);
+        }
     }
 }
 unsafe fn save_download_limits(h: Hwnd) -> bool {
@@ -5952,7 +6900,13 @@ unsafe fn save_download_limits(h: Hwnd) -> bool {
         (Ok(size), Ok(hours)) if size > 0 && hours > 0 => (size, hours),
         _ if !limits_active => (200, 5),
         _ => {
-            MessageBoxW(h, wide("Informe valores positivos para o tamanho máximo e a quantidade de horas.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            MessageBoxW(
+                h,
+                wide("Informe valores positivos para o tamanho máximo e a quantidade de horas.")
+                    .as_ptr(),
+                wide("FlowDM").as_ptr(),
+                0x30,
+            );
             return false;
         }
     };
@@ -5962,8 +6916,16 @@ unsafe fn save_download_limits(h: Hwnd) -> bool {
         period_hours,
         warn: check(h, 5412),
     };
-    if let Err(error) = limits.validate().and_then(|_| (*APP).volume_quota.configure(limits)) {
-        MessageBoxW(h, wide(&format!("Não foi possível salvar os limites: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+    if let Err(error) = limits
+        .validate()
+        .and_then(|_| (*APP).volume_quota.configure(limits))
+    {
+        MessageBoxW(
+            h,
+            wide(&format!("Não foi possível salvar os limites: {error}")).as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
         return false;
     }
     true
@@ -5983,7 +6945,16 @@ unsafe fn selected_server_exception(h: Hwnd) -> Option<usize> {
 unsafe fn save_server_exceptions(h: Hwnd, values: crate::server_connections::Rules) -> bool {
     let result = crate::server_connections::save(&(*APP).persistence_dir, &values);
     if let Err(error) = result {
-        MessageBoxW(h, wide(&ui_format("Não foi possível salvar: {e}", &[error.to_string()])).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(
+            h,
+            wide(&ui_format(
+                "Não foi possível salvar: {e}",
+                &[error.to_string()],
+            ))
+            .as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
         return false;
     }
     (*APP).server_exceptions = values;
@@ -5996,7 +6967,9 @@ unsafe fn refresh_server_exceptions(h: Hwnd) {
     SendMessageW(list, 0x1009, 0, 0);
     for (row, (server, count)) in (*APP).server_exceptions.iter().enumerate() {
         cell(list, row, 0, server, true);
-        let displayed = crate::server_connections::normalize_count(*count).map(u64::from).unwrap_or(*count);
+        let displayed = crate::server_connections::normalize_count(*count)
+            .map(u64::from)
+            .unwrap_or(*count);
         cell(list, row, 1, &displayed.to_string(), false);
     }
     enable(h, 5406, false);
@@ -6013,18 +6986,45 @@ unsafe fn open_server_exception(index: Option<usize>) {
     (*APP).server_exception_window = h;
     (*APP).server_exception_edit = index;
     label(h, "Servidor", 5420, [94, 12, 280, 24]);
-    let protocol = ctrl(h, "COMBOBOX", "", 5421, TABSTOP | 0x200003, [14, 40, 76, 28]);
-    for name in SERVER_PROTOCOLS { SendMessageW(protocol, 0x143, 0, wide(name).as_ptr() as isize); }
+    let protocol = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5421,
+        TABSTOP | 0x200003,
+        [14, 40, 76, 28],
+    );
+    for name in SERVER_PROTOCOLS {
+        SendMessageW(protocol, 0x143, 0, wide(name).as_ptr() as isize);
+    }
     edit(h, "", 5422, [98, 40, 292, 28]);
-    label(h, "Você pode usar o asterisco como padrão.", 5423, [98, 72, 293, 25]);
+    label(
+        h,
+        "Você pode usar o asterisco como padrão.",
+        5423,
+        [98, 72, 293, 25],
+    );
     label(h, "Número máximo de conexões", 5424, [20, 111, 260, 24]);
-    let count = ctrl(h, "COMBOBOX", "", 5425, TABSTOP | 0x200003, [299, 106, 91, 28]);
-    for value in SERVER_CONNECTION_CHOICES { SendMessageW(count, 0x143, 0, wide(&value.to_string()).as_ptr() as isize); }
+    let count = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5425,
+        TABSTOP | 0x200003,
+        [299, 106, 91, 28],
+    );
+    for value in SERVER_CONNECTION_CHOICES {
+        SendMessageW(count, 0x143, 0, wide(&value.to_string()).as_ptr() as isize);
+    }
     SendMessageW(protocol, 0x14e, 0, 0);
     SendMessageW(count, 0x14e, 0, 0);
-    if let Some((server, number)) = index.and_then(|i| (&(*APP).server_exceptions).get(i).cloned()) {
+    if let Some((server, number)) = index.and_then(|i| (&(*APP).server_exceptions).get(i).cloned())
+    {
         for (i, prefix) in SERVER_PROTOCOLS.iter().enumerate() {
-            if server.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
+            if server
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+            {
                 let host = &server[prefix.len()..];
                 SendMessageW(protocol, 0x14e, i, 0);
                 set_text(item(h, 5422), host);
@@ -6032,7 +7032,8 @@ unsafe fn open_server_exception(index: Option<usize>) {
             }
         }
         let selection = crate::server_connections::normalize_count(number)
-            .and_then(|n| SERVER_CONNECTION_CHOICES.iter().position(|v| *v == n)).unwrap_or(usize::MAX);
+            .and_then(|n| SERVER_CONNECTION_CHOICES.iter().position(|v| *v == n))
+            .unwrap_or(usize::MAX);
         SendMessageW(count, 0x14e, selection, 0);
     }
     button(h, "OK", 5426, [108, 153, 82, 28]);
@@ -6053,7 +7054,13 @@ unsafe fn refresh_site_users(h: Hwnd) {
     for (row, (site, user, password)) in (*APP).site_users.iter().enumerate() {
         cell(list, row, 0, site, true);
         cell(list, row, 1, user, false);
-        cell(list, row, 2, if password.is_empty() { "" } else { "*****" }, false);
+        cell(
+            list,
+            row,
+            2,
+            if password.is_empty() { "" } else { "*****" },
+            false,
+        );
     }
     enable(h, 5606, false);
     enable(h, 5607, false);
@@ -6069,7 +7076,14 @@ unsafe fn open_site_user(index: Option<usize>) {
     (*APP).site_user_window = h;
     (*APP).site_user_edit = index;
     label(h, "Servidor/Caminho", 5650, [98, 10, 390, 22]);
-    let protocol = ctrl(h, "COMBOBOX", "", 5651, TABSTOP | 0x200003, [14, 36, 78, 28]);
+    let protocol = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5651,
+        TABSTOP | 0x200003,
+        [14, 36, 78, 28],
+    );
     for name in ["https://", "http://"] {
         SendMessageW(protocol, 0x143, 0, wide(name).as_ptr() as isize);
     }
@@ -6079,7 +7093,14 @@ unsafe fn open_site_user(index: Option<usize>) {
     label(h, "Usuário", 5654, [105, 115, 70, 24]);
     edit(h, "", 5655, [181, 112, 170, 26]);
     label(h, "Senha", 5656, [105, 150, 70, 24]);
-    ctrl(h, "EDIT", "", 5657, TABSTOP | 0x00800000 | 0x80 | 0x20, [181, 147, 170, 26]);
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5657,
+        TABSTOP | 0x00800000 | 0x80 | 0x20,
+        [181, 147, 170, 26],
+    );
     button(h, "OK", 5658, [400, 112, 90, 26]);
     button(h, "Cancelar", 5659, [400, 147, 90, 26]);
     if let Some((site, user, password)) = index.and_then(|i| (&(*APP).site_users).get(i).cloned()) {
@@ -6137,7 +7158,8 @@ unsafe fn open_options() {
     // Convert the real client width using the same compact scale as the controls.
     let mut client_rect = Rect::default();
     GetClientRect(h, &mut client_rect);
-    let available_width = ((client_rect.right as i64 * 1000) / i64::from(sc(h, 1000).max(1))) as i32;
+    let available_width =
+        ((client_rect.right as i64 * 1000) / i64::from(sc(h, 1000).max(1))) as i32;
     let mut x = (available_width - upper_total).max(0) / 2;
     for i in 0..4 {
         let name = names[i + 5];
@@ -6172,12 +7194,7 @@ unsafe fn open_options() {
         5002,
         [54, 122, 282, 22],
     );
-    button(
-        h,
-        ui_text("Reiniciar"),
-        5003,
-        [354, 119, 134, 26],
-    );
+    button(h, ui_text("Reiniciar"), 5003, [354, 119, 134, 26]);
     checkbox(
         h,
         ui_text("Iniciar o FlowDM — gerenciador de downloads automaticamente"),
@@ -6201,8 +7218,15 @@ unsafe fn open_options() {
         [32, 224, 456, 20],
     );
     for (index, name) in [
-        "Brave Browser", "Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Opera",
-    ].iter().enumerate() {
+        "Brave Browser",
+        "Google Chrome",
+        "Microsoft Edge",
+        "Mozilla Firefox",
+        "Opera",
+    ]
+    .iter()
+    .enumerate()
+    {
         let id = 5020 + index as i32;
         checkbox(h, name, id, [44, 250 + index as i32 * 23, 420, 20]);
         enable(h, id, false);
@@ -6301,12 +7325,24 @@ unsafe fn open_options() {
     );
     label(h, ui_text("Salvar como..."), 5201, [28, 140, 460, 25]);
     label(h, ui_text("Categoria"), 5202, [42, 185, 140, 25]);
-    let save_category = ctrl(h, "COMBOBOX", "", 5203, TABSTOP | 0x200003, [195, 180, 195, 30]);
+    let save_category = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5203,
+        TABSTOP | 0x200003,
+        [195, 180, 195, 30],
+    );
     for category in CATS {
         SendMessageW(save_category, 0x143, 0, wide(category).as_ptr() as isize);
     }
     for category in load_custom_save_categories() {
-        SendMessageW(save_category, 0x143, 0, wide(&category.name).as_ptr() as isize);
+        SendMessageW(
+            save_category,
+            0x143,
+            0,
+            wide(&category.name).as_ptr() as isize,
+        );
     }
     SendMessageW(save_category, 0x14e, 0, 0);
     button(h, ui_text("Novo"), 5212, [405, 135, 88, 34]);
@@ -6356,7 +7392,14 @@ unsafe fn open_options() {
     edit(h, &temp_display, 5210, [42, 467, 345, 32]);
     SendMessageW(item(h, 5210), 0x00cf, 1, 0); // EM_SETREADONLY
     button(h, ui_text("Procurar"), 5211, [395, 467, 98, 32]);
-    label(h, ui_text("A pasta temporária é necessária para salvar as partes do arquivo durante o download."), 5215, [42, 506, 450, 44]);
+    label(
+        h,
+        ui_text(
+            "A pasta temporária é necessária para salvar as partes do arquivo durante o download.",
+        ),
+        5215,
+        [42, 506, 450, 44],
+    );
     enable(h, 5211, true);
     for id in [5203, 5206, 5207, 5210, 5212] {
         enable(h, id, true);
@@ -6376,22 +7419,77 @@ unsafe fn open_options() {
     set_small_control_font(h, 5216, 9);
     refresh_save_category_view(h);
 
-    ctrl(h, "STATIC", ui_text("Configuração padrão para downloads"), 5300, 1, [25, 78, 475, 26]);
-    let download_preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
-    label(h, ui_text("Personalizar diálogo de progresso de download"), 5301, [28, 121, 358, 24]);
+    ctrl(
+        h,
+        "STATIC",
+        ui_text("Configuração padrão para downloads"),
+        5300,
+        1,
+        [25, 78, 475, 26],
+    );
+    let download_preferences =
+        read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+    label(
+        h,
+        ui_text("Personalizar diálogo de progresso de download"),
+        5301,
+        [28, 121, 358, 24],
+    );
     button(h, ui_text("Editar..."), 5302, [395, 116, 99, 28]);
-    label(h, ui_text("Personalizar diálogo Iniciar download"), 5303, [28, 160, 358, 24]);
+    label(
+        h,
+        ui_text("Personalizar diálogo Iniciar download"),
+        5303,
+        [28, 160, 358, 24],
+    );
     button(h, ui_text("Editar..."), 5304, [395, 155, 99, 28]);
-    checkbox(h, ui_text("Ver mensagem de download completo"), 532, [28, 198, 466, 26]);
+    checkbox(
+        h,
+        ui_text("Ver mensagem de download completo"),
+        532,
+        [28, 198, 466, 26],
+    );
     set_check(h, 532, (*APP).show_complete);
-    label(h, ui_text("Nota: esta configuração não está relacionada ao processo de filas"), 5313, [28, 235, 466, 36]);
-    checkbox(h, ui_text("Mostrar painel final ao adicionar um grupo de downloads"), 5305, [28, 285, 466, 26]);
+    label(
+        h,
+        ui_text("Nota: esta configuração não está relacionada ao processo de filas"),
+        5313,
+        [28, 235, 466, 36],
+    );
+    checkbox(
+        h,
+        ui_text("Mostrar painel final ao adicionar um grupo de downloads"),
+        5305,
+        [28, 285, 466, 26],
+    );
     set_check(h, 5305, false);
-    checkbox_multiline(h, ui_text("Ignorar mudanças de horário do arquivo ao continuar download"), 5306, [28, 317, 466, 32]);
+    checkbox_multiline(
+        h,
+        ui_text("Ignorar mudanças de horário do arquivo ao continuar download"),
+        5306,
+        [28, 317, 466, 32],
+    );
     set_check(h, 5306, download_preferences.ignore_partial_mtime);
-    label(h, "Painel por grupo indisponível: inclusão em lote ainda não implementada.", 5314, [28, 350, 466, 23]);
-    label(h, ui_text("Se um link duplicado for adicionado:"), 5307, [28, 367, 466, 24]);
-    let duplicate_combo = ctrl(h, "COMBOBOX", "", 541, TABSTOP | 0x200003, [28, 395, 466, 28]);
+    label(
+        h,
+        "Painel por grupo indisponível: inclusão em lote ainda não implementada.",
+        5314,
+        [28, 350, 466, 23],
+    );
+    label(
+        h,
+        ui_text("Se um link duplicado for adicionado:"),
+        5307,
+        [28, 367, 466, 24],
+    );
+    let duplicate_combo = ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        541,
+        TABSTOP | 0x200003,
+        [28, 395, 466, 28],
+    );
     for text in [
         "Mostrar uma caixa de diálogo e perguntar o que fazer",
         "Adicionar o arquivo duplicado e numerá-lo. Ex. arquivo_2.xxx",
@@ -6401,17 +7499,40 @@ unsafe fn open_options() {
         SendMessageW(duplicate_combo, 0x143, 0, wide(text).as_ptr() as isize);
     }
     SendMessageW(duplicate_combo, 0x14e, read_duplicate_policy() as usize, 0);
-    label(h, ui_text("User-Agent para downloads adicionados manualmente:"), 5316, [28, 447, 466, 24]);
-    let user_agent_path = (*APP).persistence_dir.join("manual-download-user-agent.txt");
+    label(
+        h,
+        ui_text("User-Agent para downloads adicionados manualmente:"),
+        5316,
+        [28, 447, 466, 24],
+    );
+    let user_agent_path = (*APP)
+        .persistence_dir
+        .join("manual-download-user-agent.txt");
     let user_agent = std::fs::read_to_string(&user_agent_path)
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko".to_owned());
+        .unwrap_or_else(|| {
+            "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko".to_owned()
+        });
     edit(h, &user_agent, 5317, [28, 475, 466, 28]);
-    label(h, ui_text("Configurar verificação contra vírus"), 5319, [28, 532, 358, 24]);
+    label(
+        h,
+        ui_text("Configurar verificação contra vírus"),
+        5319,
+        [28, 532, 358, 24],
+    );
     button(h, ui_text("Editar..."), 5320, [395, 527, 99, 28]);
-    label(h, "Ignorar data ainda valida o conteúdo por fingerprint; alterações nos bytes são recusadas.", 5318, [28, 565, 466, 30]);
-    enable(h, 5302, true); enable(h, 5304, true); enable(h, 5305, false); enable(h, 5306, true); enable(h, 5320, true);
+    label(
+        h,
+        "Ignorar data ainda valida o conteúdo por fingerprint; alterações nos bytes são recusadas.",
+        5318,
+        [28, 565, 466, 30],
+    );
+    enable(h, 5302, true);
+    enable(h, 5304, true);
+    enable(h, 5305, false);
+    enable(h, 5306, true);
+    enable(h, 5320, true);
 
     label(h, ui_text("Tipo de conexão"), 5400, [300, 76, 195, 28]);
     set_control_font_weight(h, 5400, 12, 700);
@@ -6432,24 +7553,32 @@ unsafe fn open_options() {
     );
     let connection_choices = crate::transport::HTTP_CONNECTION_CHOICES;
     for count in connection_choices {
-        let text = if count == 1 { ui_text("1 conexão").to_string() }
-            else { ui_format("{count} conexões", &[format!("{}", count)]) };
+        let text = if count == 1 {
+            ui_text("1 conexão").to_string()
+        } else {
+            ui_format("{count} conexões", &[format!("{}", count)])
+        };
         SendMessageW(connection_combo, 0x143, 0, wide(&text).as_ptr() as isize);
     }
     SendMessageW(
         connection_combo,
         0x14e,
-        connection_choices.iter().position(|&value| value == (*APP).default_connections).unwrap_or(3),
+        connection_choices
+            .iter()
+            .position(|&value| value == (*APP).default_connections)
+            .unwrap_or(3),
         0,
     );
-    label(
+    label(h, ui_text("Exceções:"), 5403, [28, 171, 450, 24]);
+    list_create(
         h,
-        ui_text("Exceções:"),
-        5403,
-        [28, 171, 450, 24],
+        5404,
+        [28, 198, 350, 172],
+        &["Servidor", "Número"],
+        &[250, 96],
     );
-    list_create(h, 5404, [28, 198, 350, 172], &["Servidor", "Número"], &[250, 96]);
-    (*APP).server_exceptions = crate::server_connections::load(&(*APP).persistence_dir).unwrap_or_default();
+    (*APP).server_exceptions =
+        crate::server_connections::load(&(*APP).persistence_dir).unwrap_or_default();
     refresh_server_exceptions(h);
     button(h, ui_text("Novo"), 5405, [395, 205, 100, 30]);
     button(h, ui_text("Apagar"), 5406, [395, 245, 100, 30]);
@@ -6461,7 +7590,12 @@ unsafe fn open_options() {
     label(h, "a cada", 5413, [312, 441, 48, 25]);
     edit(h, "5", 5416, [364, 436, 48, 28]);
     label(h, "horas", 5417, [418, 441, 50, 25]);
-    checkbox(h, ui_text("Avisar antes de parar os downloads"), 5412, [48, 478, 420, 25]);
+    checkbox(
+        h,
+        ui_text("Avisar antes de parar os downloads"),
+        5412,
+        [48, 478, 420, 25],
+    );
     load_download_limits(h);
     enable(h, 5404, true);
     enable(h, 5405, true);
@@ -6469,7 +7603,12 @@ unsafe fn open_options() {
     enable(h, 5407, false);
     update_download_limit_controls(h);
 
-    label(h, ui_text("Configuração proxy / socks"), 5500, [155, 94, 205, 28]);
+    label(
+        h,
+        ui_text("Configuração proxy / socks"),
+        5500,
+        [155, 94, 205, 28],
+    );
     set_control_font_weight(h, 5500, 12, 700);
     button(h, ui_text("Obter do sistema"), 5501, [365, 94, 110, 26]);
     checkbox_multiline(
@@ -6480,11 +7619,29 @@ unsafe fn open_options() {
     );
     set_check(h, 5502, true);
     radio(h, "Sem proxy/socks", 5510, [28, 177, 450, 25], true);
-    radio(h, "Usar configurações do sistema", 5511, [28, 210, 450, 25], false);
-    radio(h, "Usar script de configuração automática", 5512, [28, 243, 450, 25], false);
+    radio(
+        h,
+        "Usar configurações do sistema",
+        5511,
+        [28, 210, 450, 25],
+        false,
+    );
+    radio(
+        h,
+        "Usar script de configuração automática",
+        5512,
+        [28, 243, 450, 25],
+        false,
+    );
     label(h, ui_text("URL"), 5520, [38, 274, 60, 23]);
     edit(h, "", 5521, [100, 270, 375, 27]);
-    radio(h, "Configuração manual de proxy/socks", 5513, [28, 307, 450, 25], false);
+    radio(
+        h,
+        "Configuração manual de proxy/socks",
+        5513,
+        [28, 307, 450, 25],
+        false,
+    );
     label(h, ui_text("Proxy"), 5522, [38, 337, 95, 22]);
     label(h, ui_text("Porta"), 5525, [140, 337, 48, 22]);
     label(h, ui_text("Usuário"), 5526, [195, 337, 83, 22]);
@@ -6492,16 +7649,55 @@ unsafe fn open_options() {
     edit(h, "", 5523, [38, 359, 96, 27]);
     edit(h, "", 5528, [140, 359, 49, 27]);
     edit(h, "", 5529, [195, 359, 83, 27]);
-    ctrl(h, "EDIT", "", 5530, TABSTOP | 0x00800000 | 0x80 | 0x20, [286, 359, 85, 27]);
-    label(h, ui_text("Usar este proxy para os seguintes protocolos:"), 5531, [38, 391, 350, 22]);
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5530,
+        TABSTOP | 0x00800000 | 0x80 | 0x20,
+        [286, 359, 85, 27],
+    );
+    label(
+        h,
+        ui_text("Usar este proxy para os seguintes protocolos:"),
+        5531,
+        [38, 391, 350, 22],
+    );
     checkbox(h, "http", 5532, [38, 416, 72, 24]);
     checkbox(h, "https", 5533, [118, 416, 78, 24]);
     checkbox(h, "ftp", 5534, [204, 416, 72, 24]);
-    button(h, ui_text("Avançado... / Socks..."), 5535, [280, 416, 195, 28]);
-    label(h, ui_text("Não usar servidor proxy para os endereços que começam com:"), 5536, [38, 448, 437, 22]);
-    ctrl(h, "EDIT", "", 5540, TABSTOP | 0x4 | 0x40 | 0x00200000 | 0x80, [38, 470, 437, 32]);
-    label(h, ui_text("Separar nome por espaços"), 5537, [42, 503, 420, 20]);
-    checkbox(h, ui_text("Usar FTP em modo PASV"), 5524, [28, 532, 300, 25]);
+    button(
+        h,
+        ui_text("Avançado... / Socks..."),
+        5535,
+        [280, 416, 195, 28],
+    );
+    label(
+        h,
+        ui_text("Não usar servidor proxy para os endereços que começam com:"),
+        5536,
+        [38, 448, 437, 22],
+    );
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5540,
+        TABSTOP | 0x4 | 0x40 | 0x00200000 | 0x80,
+        [38, 470, 437, 32],
+    );
+    label(
+        h,
+        ui_text("Separar nome por espaços"),
+        5537,
+        [42, 503, 420, 20],
+    );
+    checkbox(
+        h,
+        ui_text("Usar FTP em modo PASV"),
+        5524,
+        [28, 532, 300, 25],
+    );
     set_check(h, 5510, true);
     for id in [5532, 5533, 5534] {
         set_check(h, id, true);
@@ -6524,15 +7720,35 @@ unsafe fn open_options() {
         [240, 79, 260, 28],
     );
     set_control_font_weight(h, 5600, 12, 700);
-    list_create(h, 5604, [28, 118, 466, 330], &["Site/Caminho", "Usuário", "Senha"], &[280, 96, 84]);
+    list_create(
+        h,
+        5604,
+        [28, 118, 466, 330],
+        &["Site/Caminho", "Usuário", "Senha"],
+        &[280, 96, 84],
+    );
     button(h, ui_text("Novo"), 5605, [40, 460, 95, 28]);
     button(h, ui_text("Editar"), 5606, [155, 460, 95, 28]);
     button(h, ui_text("Apagar"), 5607, [270, 460, 95, 28]);
     let loaded = read_site_credentials(&(*APP).persistence_dir);
-    if let Ok(values) = &loaded { (*APP).site_users = values.clone(); }
+    if let Ok(values) = &loaded {
+        (*APP).site_users = values.clone();
+    }
     refresh_site_users(h);
-    label(h, if loaded.is_ok() { "Credenciais protegidas pelo Windows. HTTPS ou HTTP local (IP de loopback)." } else { "Não foi possível ler o cadastro protegido. Arquivo preservado." }, 5608, [28, 500, 466, 34]);
-    if loaded.is_err() { enable(h, 5604, false); enable(h, 5605, false); }
+    label(
+        h,
+        if loaded.is_ok() {
+            "Credenciais protegidas pelo Windows. HTTPS ou HTTP local (IP de loopback)."
+        } else {
+            "Não foi possível ler o cadastro protegido. Arquivo preservado."
+        },
+        5608,
+        [28, 500, 466, 34],
+    );
+    if loaded.is_err() {
+        enable(h, 5604, false);
+        enable(h, 5605, false);
+    }
 
     label(
         h,
@@ -6549,15 +7765,34 @@ unsafe fn open_options() {
     );
     label(h, ui_text("Opções de conexão:"), 5702, [36, 153, 200, 24]);
     label(h, ui_text("Conexão:"), 5703, [100, 187, 66, 24]);
-    ctrl(h, "COMBOBOX", "", 5704, TABSTOP | 0x200003, [172, 182, 298, 28]);
+    ctrl(
+        h,
+        "COMBOBOX",
+        "",
+        5704,
+        TABSTOP | 0x200003,
+        [172, 182, 298, 28],
+    );
     label(h, ui_text("Usuário"), 5705, [108, 229, 58, 24]);
     edit(h, "", 5706, [172, 224, 232, 28]);
     label(h, ui_text("Senha"), 5707, [108, 270, 58, 24]);
-    ctrl(h, "EDIT", "", 5708, TABSTOP | 0x00800000 | 0x80 | 0x20, [172, 265, 232, 28]);
+    ctrl(
+        h,
+        "EDIT",
+        "",
+        5708,
+        TABSTOP | 0x00800000 | 0x80 | 0x20,
+        [172, 265, 232, 28],
+    );
     checkbox(h, ui_text("Salvar senha"), 5709, [172, 304, 200, 25]);
     button(h, ui_text("Aplicar"), 5712, [371, 337, 98, 28]);
     label(h, ui_text("Opções de tentativa:"), 5710, [36, 393, 210, 24]);
-    label(h, "Tentativas (use \"0\" para infinitas):", 5711, [56, 429, 242, 24]);
+    label(
+        h,
+        "Tentativas (use \"0\" para infinitas):",
+        5711,
+        [56, 429, 242, 24],
+    );
     edit(h, "0", 5713, [306, 423, 56, 28]);
     label(h, "vezes", 5714, [372, 429, 70, 24]);
     label(h, "Tempo entre novas tentativas:", 5715, [56, 469, 242, 24]);
@@ -6565,7 +7800,9 @@ unsafe fn open_options() {
     label(h, "segundos", 5717, [372, 469, 92, 24]);
     update_dialup_controls(h);
     label(h, "Discagem Dial Up é legada e não está integrada. O FlowDM não inicia nem gerencia VPN do Windows. Esta aba permanece desativada.", 5718, [28, 520, 466, 48]);
-    for id in 5701..=5717 { enable(h, id, false); }
+    for id in 5701..=5717 {
+        enable(h, id, false);
+    }
 
     label(
         h,
@@ -6580,16 +7817,29 @@ unsafe fn open_options() {
         5801,
         [28, 122, 466, 25],
     );
-    let sounds = list_create(h, 5804, [28, 151, 466, 302], &["Evento", "Arquivo de som"], &[235, 224]);
+    let sounds = list_create(
+        h,
+        5804,
+        [28, 151, 466, 302],
+        &["Evento", "Arquivo de som"],
+        &[235, 224],
+    );
     (*APP).sound_programmatic_update = true;
     SendMessageW(sounds, 0x1036, 4, 4);
     let saved = std::fs::read((*APP).persistence_dir.join("sound-events.json")).ok();
     for (row, event) in SOUND_EVENTS.iter().enumerate() {
         cell(sounds, row, 0, event, true);
-        if let Some((checked, path)) = saved.as_deref().and_then(|data| decoded_sound_event(data, row)) {
+        if let Some((checked, path)) = saved
+            .as_deref()
+            .and_then(|data| decoded_sound_event(data, row))
+        {
             cell(sounds, row, 1, &path, false);
             let mut state: LvItem = zeroed();
-            state.state = if checked && !path.is_empty() { 0x2000 } else { 0x1000 };
+            state.state = if checked && !path.is_empty() {
+                0x2000
+            } else {
+                0x1000
+            };
             state.state_mask = 0xf000;
             SendMessageW(sounds, 0x102b, row, &state as *const _ as isize);
         }
@@ -6660,7 +7910,9 @@ unsafe fn draw_queue_item(d: &DrawItem) {
     let mut chars = vec![0u16; len + 1];
     SendMessageW(h, 0x189, d.item_id as usize, chars.as_mut_ptr() as isize);
     let text = String::from_utf16_lossy(&chars[..len]);
-    let queue_id = (&(*APP).queue_plan.queues).get(d.item_id as usize).map(|q| q.id);
+    let queue_id = (&(*APP).queue_plan.queues)
+        .get(d.item_id as usize)
+        .map(|q| q.id);
     let x = d.rect.left + sc(h, 3);
     let y = d.rect.top + (d.rect.bottom - d.rect.top - sc(h, 16)).max(0) / 2;
     draw_queue_folder(d.dc, h, x, y, queue_id == Some(2));
@@ -6669,12 +7921,26 @@ unsafe fn draw_queue_item(d: &DrawItem) {
         let top = y + sc(h, 7);
         let pen = CreatePen(0, sc(h, 2), 0x002020d8);
         let old = SelectObject(d.dc, pen);
-        MoveToEx(d.dc, left, top, null_mut()); LineTo(d.dc, left + sc(h, 9), top + sc(h, 9));
-        MoveToEx(d.dc, left + sc(h, 9), top, null_mut()); LineTo(d.dc, left, top + sc(h, 9));
-        SelectObject(d.dc, old); DeleteObject(pen);
+        MoveToEx(d.dc, left, top, null_mut());
+        LineTo(d.dc, left + sc(h, 9), top + sc(h, 9));
+        MoveToEx(d.dc, left + sc(h, 9), top, null_mut());
+        LineTo(d.dc, left, top + sc(h, 9));
+        SelectObject(d.dc, old);
+        DeleteObject(pen);
     }
-    draw_text(d.dc, h, &text, Rect { left: d.rect.left + sc(h, 24), top: d.rect.top,
-        right: d.rect.right - sc(h, 2), bottom: d.rect.bottom }, text_color, 0x20 | 0x4 | 0x8000);
+    draw_text(
+        d.dc,
+        h,
+        &text,
+        Rect {
+            left: d.rect.left + sc(h, 24),
+            top: d.rect.top,
+            right: d.rect.right - sc(h, 2),
+            bottom: d.rect.bottom,
+        },
+        text_color,
+        0x20 | 0x4 | 0x8000,
+    );
 }
 unsafe fn frame(dc: Handle, r: Rect, color: u32) {
     let b = CreateSolidBrush(color);
@@ -6841,7 +8107,11 @@ unsafe fn icon(dc: Handle, h: Hwnd, id: u32, x: i32, y: i32, disabled: bool) {
         rgb(172, 192, 200),
         rgb(141, 130, 208),
         rgb(210, 121, 151),
-        if (*APP).dark { rgb(255, 126, 105) } else { rgb(195, 66, 53) },
+        if (*APP).dark {
+            rgb(255, 126, 105)
+        } else {
+            rgb(195, 66, 53)
+        },
         rgb(191, 128, 198),
         rgb(143, 130, 211),
         rgb(202, 151, 173),
@@ -6970,7 +8240,14 @@ unsafe fn draw_button(d: &DrawItem) {
         let mut text_rect = d.rect;
         text_rect.left += sc(parent, 4);
         text_rect.right = icon_x - sc(parent, 4);
-        draw_text(d.dc, parent, &text, text_rect, if disabled { 0x777777 } else { fg }, 1 | 4 | 0x20 | 0x8000);
+        draw_text(
+            d.dc,
+            parent,
+            &text,
+            text_rect,
+            if disabled { 0x777777 } else { fg },
+            1 | 4 | 0x20 | 0x8000,
+        );
         let icon = LoadIconW(GetModuleHandleW(null()), 3usize as *const u16);
         if !icon.is_null() {
             DrawIconEx(d.dc, icon_x, icon_y, icon, extent, extent, 0, null_mut(), 3);
@@ -6979,7 +8256,20 @@ unsafe fn draw_button(d: &DrawItem) {
         let center = (d.rect.left + d.rect.right) / 2;
         let top = d.rect.top + sc(parent, 30);
         let half = sc(parent, 3).max(2);
-        let points = [Point { x: center - half, y: top }, Point { x: center + half, y: top }, Point { x: center, y: top + sc(parent, 4) }];
+        let points = [
+            Point {
+                x: center - half,
+                y: top,
+            },
+            Point {
+                x: center + half,
+                y: top,
+            },
+            Point {
+                x: center,
+                y: top + sc(parent, 4),
+            },
+        ];
         let brush = CreateSolidBrush(fg);
         let old_brush = SelectObject(d.dc, brush);
         let old_pen = SelectObject(d.dc, GetStockObject(8));
@@ -6989,7 +8279,14 @@ unsafe fn draw_button(d: &DrawItem) {
         DeleteObject(brush);
     } else if is_toolbar {
         let (button_width, _) = client(d.hwnd);
-        icon(d.dc, parent, d.ctl_id, (button_width - 32) / 2 + 2, 6, disabled);
+        icon(
+            d.dc,
+            parent,
+            d.ctl_id,
+            (button_width - 32) / 2 + 2,
+            6,
+            disabled,
+        );
         let mut r = d.rect;
         r.top = sc(parent, 43);
         r.bottom = sc(parent, 64);
@@ -7094,8 +8391,7 @@ unsafe fn open_speed_dialog() {
     (*APP).speed_window = h;
     label(
         h,
-        &ui_text("Limite global de velocidade (KiB/s):")
-            .replace("KiB/s", ui_text("KBytes/seg")),
+        &ui_text("Limite global de velocidade (KiB/s):").replace("KiB/s", ui_text("KBytes/seg")),
         810,
         [18, 18, 385, 24],
     );
@@ -7117,7 +8413,12 @@ unsafe fn open_speed_dialog() {
         816,
         [18, 126, 385, 58],
     );
-    checkbox(h, ui_text("Sempre iniciar o limitador ao iniciar o FlowDM"), 812, [18, 188, 385, 24]);
+    checkbox(
+        h,
+        ui_text("Sempre iniciar o limitador ao iniciar o FlowDM"),
+        812,
+        [18, 188, 385, 24],
+    );
     set_check(h, 812, (*APP).speed_limiter_always_start);
     button(h, "OK", 814, [230, 224, 82, 32]);
     button(h, ui_text("Cancelar"), 815, [320, 224, 82, 32]);
@@ -7125,22 +8426,61 @@ unsafe fn open_speed_dialog() {
     ShowWindow(h, 5);
 }
 unsafe fn draw_server_flag(dc: Handle, h: Hwnd, code: [u8; 2]) {
-    let Some((width, height, pixels)) = crate::server_location::flag(code) else { return };
+    let Some((width, height, pixels)) = crate::server_location::flag(code) else {
+        return;
+    };
     let shown_width = (width * 14 / height).min(24) as i32;
     let rect = boxr(h, 200, 246, shown_width, 14);
-    let bitmap: Vec<u32> = pixels.chunks_exact(3).map(|p| {
-        u32::from(p[2]) | (u32::from(p[1]) << 8) | (u32::from(p[0]) << 16)
-    }).collect();
+    let bitmap: Vec<u32> = pixels
+        .chunks_exact(3)
+        .map(|p| u32::from(p[2]) | (u32::from(p[1]) << 8) | (u32::from(p[0]) << 16))
+        .collect();
     // BITMAPINFOHEADER: 32-bit top-down pixel array, no palette.
-    let info: [i32; 10] = [40, width as i32, -(height as i32), 0x00200001, 0, 0, 0, 0, 0, 0];
+    let info: [i32; 10] = [
+        40,
+        width as i32,
+        -(height as i32),
+        0x00200001,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
     #[link(name = "gdi32")]
     extern "system" {
-        fn StretchDIBits(dc: Handle, x: i32, y: i32, w: i32, h: i32,
-            sx: i32, sy: i32, sw: i32, sh: i32, bits: *const c_void,
-            info: *const c_void, usage: u32, rop: u32) -> i32;
+        fn StretchDIBits(
+            dc: Handle,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            sx: i32,
+            sy: i32,
+            sw: i32,
+            sh: i32,
+            bits: *const c_void,
+            info: *const c_void,
+            usage: u32,
+            rop: u32,
+        ) -> i32;
     }
-    StretchDIBits(dc, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-        0, 0, width as i32, height as i32, bitmap.as_ptr().cast(), info.as_ptr().cast(), 0, 0x00cc0020);
+    StretchDIBits(
+        dc,
+        rect.left,
+        rect.top,
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        0,
+        0,
+        width as i32,
+        height as i32,
+        bitmap.as_ptr().cast(),
+        info.as_ptr().cast(),
+        0,
+        0x00cc0020,
+    );
 }
 
 unsafe fn paint(h: Hwnd) {
@@ -7233,7 +8573,9 @@ unsafe fn paint(h: Hwnd) {
     }
     if h == (*APP).scheduler {
         fill(dc, boxr(h, 229, 13, 1, 536), border);
-        if (*APP).scheduler_page != 2 { frame(dc, boxr(h, 237, 65, 534, 457), border); }
+        if (*APP).scheduler_page != 2 {
+            frame(dc, boxr(h, 237, 65, 534, 457), border);
+        }
         if (*APP).scheduler_page == 0 {
             for y in [102, 142, 294, 369] {
                 fill(dc, boxr(h, 248, y, 509, 1), border);
@@ -7254,7 +8596,9 @@ unsafe fn paint(h: Hwnd) {
         if let Some(d) = progress_selected() {
             if (*APP).tab == 0 && d.real {
                 if let Some(host) = crate::server_location::host(&d.url) {
-                    if let crate::server_location::Location::Country(code) = crate::server_location::lookup(&host) {
+                    if let crate::server_location::Location::Country(code) =
+                        crate::server_location::lookup(&host)
+                    {
                         draw_server_flag(dc, h, code);
                     }
                 }
@@ -7324,7 +8668,8 @@ unsafe fn paint(h: Hwnd) {
 fn can_stop_download(d: &Download) -> bool {
     d.status == Status::Running
         || (d.real && torrent_source(&d.url) && d.status == Status::Queued)
-        || (d.real && !torrent_source(&d.url)
+        || (d.real
+            && !torrent_source(&d.url)
             && d.pause_reason == PauseReason::Quota
             && matches!(d.status, Status::Paused | Status::Queued))
 }
@@ -7337,11 +8682,7 @@ unsafe fn update_controls() {
     enable(h, 101, can_resume);
     enable(h, 102, can_pause);
     enable(h, 104, d.is_some());
-    enable(
-        h,
-        103,
-        (*APP).downloads.iter().any(can_stop_download),
-    );
+    enable(h, 103, (*APP).downloads.iter().any(can_stop_download));
     if !(*APP).file_menu.is_null() {
         let selected = selected();
         let states = [
@@ -7451,13 +8792,38 @@ unsafe fn context_menu() {
     let batch = selected_downloads();
     let completed_path = completed_local_file(&d);
     let file_exists = completed_path.is_some();
-    let open_with_enabled = completed_path.as_ref().is_some_and(|path| supports_open_with(path));
+    let open_with_enabled = completed_path
+        .as_ref()
+        .is_some_and(|path| supports_open_with(path));
     let groups = [
-        vec![(ui_text("Abrir"), 140, !file_exists), (ui_text("Abrir com..."), 141, !open_with_enabled), (ui_text("Abrir pasta"), 142, !open_folder_available(&d))],
+        vec![
+            (ui_text("Abrir"), 140, !file_exists),
+            (ui_text("Abrir com..."), 141, !open_with_enabled),
+            (ui_text("Abrir pasta"), 142, !open_folder_available(&d)),
+        ],
         vec![(ui_text("Mover/Renomear"), 143, true)],
-        vec![(ui_text("Baixar novamente"), 144, !(d.real && !torrent_source(&d.url) && d.status == Status::Complete))],
-        vec![(ui_text("Continuar download"), 101, !batch.iter().any(can_resume_download)), (ui_text("Parar download"), 102, !batch.iter().any(can_stop_download))],
-        vec![(ui_text("Atualizar endereço de download"), 145, !can_refresh_download_link(&d))],
+        vec![(
+            ui_text("Baixar novamente"),
+            144,
+            !(d.real && !torrent_source(&d.url) && d.status == Status::Complete),
+        )],
+        vec![
+            (
+                ui_text("Continuar download"),
+                101,
+                !batch.iter().any(can_resume_download),
+            ),
+            (
+                ui_text("Parar download"),
+                102,
+                !batch.iter().any(can_stop_download),
+            ),
+        ],
+        vec![(
+            ui_text("Atualizar endereço de download"),
+            145,
+            !can_refresh_download_link(&d),
+        )],
         vec![(ui_text("Remover da lista"), 104, false)],
     ];
     for group in groups {
@@ -7473,21 +8839,69 @@ unsafe fn context_menu() {
     for q in &(*APP).queue_plan.queues {
         if q.id != current {
             let cmd = 19000 + destinations.len();
-            menu_add(queues_menu, localized_queue_name((*APP).language, &q.name), cmd, 0);
+            menu_add(
+                queues_menu,
+                localized_queue_name((*APP).language, &q.name),
+                cmd,
+                0,
+            );
             destinations.push(q.id);
         }
     }
-    menu_add(queues_menu, ui_text("Criar uma nova fila"), 19010, if (*APP).queue_plan.queues.len() >= 8 { 1 } else { 0 });
-    menu_add(m, ui_text("Mover para fila"), queues_menu as usize, 0x10 | if eligible { 0 } else { 1 });
-    menu_add(m, ui_text("Remover da fila de downloads"), 19011, if eligible && current != 0 { 0 } else { 1 });
+    menu_add(
+        queues_menu,
+        ui_text("Criar uma nova fila"),
+        19010,
+        if (*APP).queue_plan.queues.len() >= 8 {
+            1
+        } else {
+            0
+        },
+    );
+    menu_add(
+        m,
+        ui_text("Mover para fila"),
+        queues_menu as usize,
+        0x10 | if eligible { 0 } else { 1 },
+    );
+    menu_add(
+        m,
+        ui_text("Remover da fila de downloads"),
+        19011,
+        if eligible && current != 0 { 0 } else { 1 },
+    );
     AppendMenuW(m, 0x800, 0, null());
     let action_menu = CreatePopupMenu();
     menu_add(action_menu, ui_text("Abrir"), 19012, 0);
     menu_add(action_menu, ui_text("Propriedades"), 19013, 0);
-    CheckMenuRadioItem(action_menu, 19012, 19013, if (*APP).double_click_open { 19012 } else { 19013 }, 0);
-    menu_add(m, ui_text("Ação do clique duplo"), action_menu as usize, 0x10);
+    CheckMenuRadioItem(
+        action_menu,
+        19012,
+        19013,
+        if (*APP).double_click_open {
+            19012
+        } else {
+            19013
+        },
+        0,
+    );
+    menu_add(
+        m,
+        ui_text("Ação do clique duplo"),
+        action_menu as usize,
+        0x10,
+    );
     AppendMenuW(m, 0x800, 0, null());
-    menu_add(m, ui_text(if torrent_source(&d.url) { "Abrir janela Torrent" } else { "Abrir janela de progresso" }), 19014, 0);
+    menu_add(
+        m,
+        ui_text(if torrent_source(&d.url) {
+            "Abrir janela Torrent"
+        } else {
+            "Abrir janela de progresso"
+        }),
+        19014,
+        0,
+    );
     menu_add(m, ui_text("Propriedades"), 120, 0);
     let mut p = Point::default();
     GetCursorPos(&mut p);
@@ -7499,7 +8913,9 @@ unsafe fn context_menu() {
                 (*APP).queue_plan.assign(d.id, queue);
                 (*APP).queue_dirty = true;
                 rebuild_list();
-                if !(*APP).scheduler.is_null() { queue_ui_list((*APP).scheduler_selected, None); }
+                if !(*APP).scheduler.is_null() {
+                    queue_ui_list((*APP).scheduler_selected, None);
+                }
             }
         }
         19010 if context_queue_eligible(d.id) && (*APP).queue_name_window.is_null() => {
@@ -7510,7 +8926,9 @@ unsafe fn context_menu() {
             (*APP).queue_plan.detach(d.id);
             (*APP).queue_dirty = true;
             rebuild_list();
-            if !(*APP).scheduler.is_null() { queue_ui_list((*APP).scheduler_selected, None); }
+            if !(*APP).scheduler.is_null() {
+                queue_ui_list((*APP).scheduler_selected, None);
+            }
         }
         19012 | 19013 => {
             let open = cmd == 19012;
@@ -7518,7 +8936,12 @@ unsafe fn context_menu() {
             let result = std::fs::create_dir_all(&(*APP).persistence_dir)
                 .and_then(|_| std::fs::write(path, if open { "open" } else { "properties" }));
             if let Err(error) = result {
-                MessageBoxW((*APP).main, wide(&error.to_string()).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                MessageBoxW(
+                    (*APP).main,
+                    wide(&error.to_string()).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
             } else {
                 (*APP).double_click_open = open;
             }
@@ -7554,9 +8977,19 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
             let mut button_rect = Rect::default();
             GetWindowRect(item(h, id), &mut button_rect);
-            let selected = TrackPopupMenu(menu, 0x100 | 0x2, button_rect.left, button_rect.bottom, 0, (*APP).main, null());
+            let selected = TrackPopupMenu(
+                menu,
+                0x100 | 0x2,
+                button_rect.left,
+                button_rect.bottom,
+                0,
+                (*APP).main,
+                null(),
+            );
             DestroyMenu(menu);
-            if selected != 0 { command((*APP).main, selected, 0); }
+            if selected != 0 {
+                command((*APP).main, selected, 0);
+            }
             InvalidateRect(item(h, id), null(), 0);
         }
         5820 if h == (*APP).options => browse_sound(h),
@@ -7576,7 +9009,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 if save_site_credentials(&(*APP).persistence_dir, &values).is_ok() {
                     (*APP).site_users = values;
                     refresh_site_users(h);
-                } else { MessageBoxW(h, wide("Não foi possível apagar as credenciais.").as_ptr(), wide("Usuário").as_ptr(), 0x30); }
+                } else {
+                    MessageBoxW(
+                        h,
+                        wide("Não foi possível apagar as credenciais.").as_ptr(),
+                        wide("Usuário").as_ptr(),
+                        0x30,
+                    );
+                }
             }
         }
         5658 if h == (*APP).site_user_window => {
@@ -7584,13 +9024,26 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             let user = get_text(item(h, 5655));
             let password = get_text(item(h, 5657));
             if path.trim().is_empty() || user.trim().is_empty() {
-                MessageBoxW(h, wide("Informe o servidor e o usuário.").as_ptr(), wide("Usuário").as_ptr(), 0x30);
+                MessageBoxW(
+                    h,
+                    wide("Informe o servidor e o usuário.").as_ptr(),
+                    wide("Usuário").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             let protocol = get_text(item(h, 5651));
             let site = if path.contains("://") {
-                if !["https://", "http://", "ftp://", "mms://"].iter().any(|prefix| path.trim().starts_with(prefix)) {
-                    MessageBoxW(h, wide("Use um endereço HTTP, HTTPS ou FTP.").as_ptr(), wide("Usuário").as_ptr(), 0x30);
+                if !["https://", "http://", "ftp://", "mms://"]
+                    .iter()
+                    .any(|prefix| path.trim().starts_with(prefix))
+                {
+                    MessageBoxW(
+                        h,
+                        wide("Use um endereço HTTP, HTTPS ou FTP.").as_ptr(),
+                        wide("Usuário").as_ptr(),
+                        0x30,
+                    );
                     return;
                 }
                 path.trim().to_owned()
@@ -7599,7 +9052,10 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             };
             let site = match crate::transport::site_credential_prefix(&site) {
                 Some(prefix) => prefix.to_string(),
-                None => { MessageBoxW(h, wide("Informe HTTPS ou HTTP local (IP de loopback), sem usuário, senha, consulta ou fragmento.").as_ptr(), wide("Usuário").as_ptr(), 0x30); return; }
+                None => {
+                    MessageBoxW(h, wide("Informe HTTPS ou HTTP local (IP de loopback), sem usuário, senha, consulta ou fragmento.").as_ptr(), wide("Usuário").as_ptr(), 0x30);
+                    return;
+                }
             };
             let value = (site, user.trim().to_owned(), password);
             let mut values = (*APP).site_users.clone();
@@ -7611,7 +9067,16 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 values.push(value);
             }
             if let Err(error) = save_site_credentials(&(*APP).persistence_dir, &values) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar as credenciais do site: {error}")).as_ptr(), wide("Usuário").as_ptr(), 0x30); return;
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar as credenciais do site: {error}"
+                    ))
+                    .as_ptr(),
+                    wide("Usuário").as_ptr(),
+                    0x30,
+                );
+                return;
             }
             (*APP).site_users = values;
             refresh_site_users((*APP).options);
@@ -7621,7 +9086,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5408 if h == (*APP).options => update_download_limit_controls(h),
         5405 if h == (*APP).options => open_server_exception(None),
         5407 if h == (*APP).options => {
-            if let Some(index) = selected_server_exception(h) { open_server_exception(Some(index)); }
+            if let Some(index) = selected_server_exception(h) {
+                open_server_exception(Some(index));
+            }
         }
         5406 if h == (*APP).options => {
             if let Some(index) = selected_server_exception(h) {
@@ -7634,18 +9101,45 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             let host = get_text(item(h, 5422));
             let protocol = SendMessageW(item(h, 5421), 0x147, 0, 0);
             let count = SendMessageW(item(h, 5425), 0x147, 0, 0);
-            if !(0..SERVER_PROTOCOLS.len() as isize).contains(&protocol) || !(0..SERVER_CONNECTION_CHOICES.len() as isize).contains(&count) {
-                MessageBoxW(h, wide(ui_text("Endereço ou destino inválido, ocupado ou protegido pelo download.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            if !(0..SERVER_PROTOCOLS.len() as isize).contains(&protocol)
+                || !(0..SERVER_CONNECTION_CHOICES.len() as isize).contains(&count)
+            {
+                MessageBoxW(
+                    h,
+                    wide(ui_text(
+                        "Endereço ou destino inválido, ocupado ou protegido pelo download.",
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
-            let value = (format!("{}{host}", SERVER_PROTOCOLS[protocol as usize]), u64::from(SERVER_CONNECTION_CHOICES[count as usize]));
+            let value = (
+                format!("{}{host}", SERVER_PROTOCOLS[protocol as usize]),
+                u64::from(SERVER_CONNECTION_CHOICES[count as usize]),
+            );
             if !crate::server_connections::valid_rule(&value.0) {
-                MessageBoxW(h, wide(ui_text("Endereço ou destino inválido, ocupado ou protegido pelo download.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                MessageBoxW(
+                    h,
+                    wide(ui_text(
+                        "Endereço ou destino inválido, ocupado ou protegido pelo download.",
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             let mut values = (*APP).server_exceptions.clone();
-            if let Some(index) = (*APP).server_exception_edit { values[index] = value; } else { values.push(value); }
-            if save_server_exceptions(h, values) { close_window(h); }
+            if let Some(index) = (*APP).server_exception_edit {
+                values[index] = value;
+            } else {
+                values.push(value);
+            }
+            if save_server_exceptions(h, values) {
+                close_window(h);
+            }
         }
         5427 if h == (*APP).server_exception_window => close_window(h),
         5302 if h == (*APP).options => open_progress_options(),
@@ -7653,27 +9147,51 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5320 if h == (*APP).options => open_antivirus_options(),
         5362 if h == (*APP).antivirus_options => browse_antivirus(h),
         5346 if h == (*APP).progress_options => {
-            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            let mut preferences =
+                read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
             let mode = SendMessageW(item(h, 5341), 0x147, 0, 0);
-            if !(0..4).contains(&mode) { MessageBoxW(h, wide("Escolha um modo de abertura válido.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+            if !(0..4).contains(&mode) {
+                MessageBoxW(
+                    h,
+                    wide("Escolha um modo de abertura válido.").as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
             preferences.progress_start = mode as u8;
             preferences.progress_show_speed = check(h, 5343);
             preferences.progress_show_completion = check(h, 5344);
             preferences.progress_show_hide_buttons = check(h, 5345);
             if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+                MessageBoxW(
+                    h,
+                    wide(&format!("Não foi possível salvar: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
             }
-            if !(*APP).progress.is_null() { tab_visibility(); }
+            if !(*APP).progress.is_null() {
+                tab_visibility();
+            }
             close_window(h);
         }
         5347 if h == (*APP).progress_options => close_window(h),
         5350 if h == (*APP).start_download_options => enable(h, 5351, check(h, 5350)),
         5355 if h == (*APP).start_download_options => {
-            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            let mut preferences =
+                read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
             preferences.start_show_confirmation = check(h, 5350);
             preferences.start_queue_only = preferences.start_show_confirmation && check(h, 5351);
             if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+                MessageBoxW(
+                    h,
+                    wide(&format!("Não foi possível salvar: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
             }
             close_window(h);
         }
@@ -7683,15 +9201,37 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             let arguments = get_text(item(h, 5364));
             if !executable.is_empty() {
                 let path = PathBuf::from(&executable);
-                if !path.is_absolute() || !path.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
-                    MessageBoxW(h, wide("Escolha um executável .exe existente usando o caminho completo.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+                if !path.is_absolute()
+                    || !path.is_file()
+                    || !path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                {
+                    MessageBoxW(
+                        h,
+                        wide("Escolha um executável .exe existente usando o caminho completo.")
+                            .as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
+                    return;
                 }
             }
-            let mut preferences = read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
+            let mut preferences =
+                read_download_preferences(&(*APP).persistence_dir).unwrap_or_default();
             preferences.antivirus_executable = executable;
             preferences.antivirus_arguments = arguments;
             if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &preferences) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar a configuração antivírus: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar a configuração antivírus: {error}"
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
             }
             close_window(h);
         }
@@ -7710,7 +9250,17 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             match value {
                 Ok(kib) if (1..=102_400).contains(&kib) => {
                     let always = check(h, 812);
-                    if !save_speed_preferences(h, UserSettings { speed_limiter_enabled: true, speed_limiter_always_start: always, speed_limit_kib: kib, ..active_user_settings() }) { return; }
+                    if !save_speed_preferences(
+                        h,
+                        UserSettings {
+                            speed_limiter_enabled: true,
+                            speed_limiter_always_start: always,
+                            speed_limit_kib: kib,
+                            ..active_user_settings()
+                        },
+                    ) {
+                        return;
+                    }
                     close_window(h);
                     sync_all_real_limits();
                     set_text(
@@ -7890,7 +9440,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 batch_action_ids(&selected, id == 101)
             };
             for task_id in ids {
-                let Some(idx) = (*APP).downloads.iter().position(|d| d.id == task_id) else { continue; };
+                let Some(idx) = (*APP).downloads.iter().position(|d| d.id == task_id) else {
+                    continue;
+                };
                 if let Some(d) = (&(*APP).downloads).get(idx) {
                     if torrent_source(&d.url) {
                         if id == 101 {
@@ -7955,7 +9507,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         172 => open_find_dialog(),
         173 => find_next(),
         180 => {
-            if !save_global_speed(h, true, (*APP).speed_limit_kib) { return; }
+            if !save_global_speed(h, true, (*APP).speed_limit_kib) {
+                return;
+            }
             sync_all_real_limits();
             set_text(
                 item((*APP).main, 13),
@@ -7967,7 +9521,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             );
         }
         181 => {
-            if !save_global_speed(h, false, (*APP).speed_limit_kib) { return; }
+            if !save_global_speed(h, false, (*APP).speed_limit_kib) {
+                return;
+            }
             sync_all_real_limits();
             set_text(
                 item((*APP).main, 13),
@@ -8094,12 +9650,20 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 );
             }
         }
-        120 => { if let Some(d) = selected() { open_download_properties(d); } },
+        120 => {
+            if let Some(d) = selected() {
+                open_download_properties(d);
+            }
+        }
         145 => {
             if let Some(d) = selected().filter(|d| can_refresh_download_link(d)) {
                 let id = d.id;
                 open_download_properties(d.clone());
-                if let Some((&window, _)) = (*APP).property_windows.iter().find(|(_, (task, _))| *task == id) {
+                if let Some((&window, _)) = (*APP)
+                    .property_windows
+                    .iter()
+                    .find(|(_, (task, _))| *task == id)
+                {
                     arm_link_refresh(window, &d);
                 }
             }
@@ -8125,7 +9689,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             update_list();
         }
         232 => {
-            let Some(d) = progress_selected() else { return; };
+            let Some(d) = progress_selected() else {
+                return;
+            };
             if MessageBoxW(h, wide(ui_text("Cancelar este download? O progresso parcial será perdido e será necessário baixar novamente. Para preservar o progresso, use Pausar.")).as_ptr(), wide(ui_text("Confirmar cancelamento")).as_ptr(), 0x34 | 0x100) != 6 {
                 return;
             }
@@ -8137,18 +9703,36 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             update_list();
         }
         242 | 244 if h == (*APP).progress => {
-            if id == 242 || (id == 244 && check(h, 242) && ((code == 0x300 && GetFocus() == item(h, 244)) || code == 0x200)) {
+            if id == 242
+                || (id == 244
+                    && check(h, 242)
+                    && ((code == 0x300 && GetFocus() == item(h, 244)) || code == 0x200))
+            {
                 let on = check(h, 242);
                 let value = if on {
                     let Some(value) = parse_task_speed(&get_text(item(h, 244))) else {
-                        let message = format!("{} 1–10000000 KiB/s", ui_text("Velocidade máxima do download:"));
-                        if id == 242 { set_check(h, 242, progress_selected().is_some_and(|d| d.limit.is_some())); }
-                        if id == 242 || code == 0x200 { MessageBoxW(h, wide(&message).as_ptr(), wide("FlowDM").as_ptr(), 0x30); }
-                        else { set_text(item((*APP).main, 13), &message); }
+                        let message = format!(
+                            "{} 1–10000000 KiB/s",
+                            ui_text("Velocidade máxima do download:")
+                        );
+                        if id == 242 {
+                            set_check(
+                                h,
+                                242,
+                                progress_selected().is_some_and(|d| d.limit.is_some()),
+                            );
+                        }
+                        if id == 242 || code == 0x200 {
+                            MessageBoxW(h, wide(&message).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                        } else {
+                            set_text(item((*APP).main, 13), &message);
+                        }
                         return;
                     };
                     Some(value)
-                } else { None };
+                } else {
+                    None
+                };
                 if let Some(d) = (&mut (*APP).downloads).get_mut((*APP).active) {
                     d.limit = value;
                     (*APP).persistence_dirty = true;
@@ -8165,8 +9749,14 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         246 if h == (*APP).progress => {
             let enabled = check(h, 246);
-            let value = if enabled { progress_selected().and_then(|d| d.limit) } else { (*APP).remembered_limit };
-            if !save_remembered_speed(h, enabled, value) { set_check(h, 246, (*APP).remember_limit); }
+            let value = if enabled {
+                progress_selected().and_then(|d| d.limit)
+            } else {
+                (*APP).remembered_limit
+            };
+            if !save_remembered_speed(h, enabled, value) {
+                set_check(h, 246, (*APP).remember_limit);
+            }
         }
         247 | 266 => {
             (*APP).tab = 0;
@@ -8233,8 +9823,16 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         5584 | 5585 if h == (*APP).proxy_advanced_window => close_window(h),
-        5103 if h == (*APP).options => set_text(item(h, 5102), &crate::browser_rules::default_file_extensions().join(" ").to_ascii_uppercase()),
-        5106 if h == (*APP).options => set_text(item(h, 5105), &crate::browser_rules::default_excluded_hosts().join(" ")),
+        5103 if h == (*APP).options => set_text(
+            item(h, 5102),
+            &crate::browser_rules::default_file_extensions()
+                .join(" ")
+                .to_ascii_uppercase(),
+        ),
+        5106 if h == (*APP).options => set_text(
+            item(h, 5105),
+            &crate::browser_rules::default_excluded_hosts().join(" "),
+        ),
         5107 if h == (*APP).options => open_address_exceptions_dialog(),
         5207 if h == (*APP).options => {
             let selected = SendMessageW(item(h, 5203), 0x147, 0, 0);
@@ -8243,7 +9841,8 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 let current = if index < CATS.len() {
                     (*APP).queue_plan.category_dirs[index].clone()
                 } else {
-                    load_custom_save_categories().get(index - CATS.len())
+                    load_custom_save_categories()
+                        .get(index - CATS.len())
                         .map(|category| category.folder.clone())
                         .unwrap_or_else(default_downloads_folder)
                 };
@@ -8268,8 +9867,15 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             if let Some(folder) = browse_for_folder(h, 5210, current) {
                 let path = PathBuf::from(folder);
                 if let Err(error) = save_temporary_folder(&(*APP).persistence_dir, &path) {
-                    MessageBoxW(h, wide(&format!("Não foi possível salvar a pasta temporária: {error}")).as_ptr(),
-                        wide("FlowDM").as_ptr(), 0x30);
+                    MessageBoxW(
+                        h,
+                        wide(&format!(
+                            "Não foi possível salvar a pasta temporária: {error}"
+                        ))
+                        .as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
                 } else {
                     set_text(item(h, 5210), &format!("{}\\", path.to_string_lossy()));
                 }
@@ -8302,12 +9908,17 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5233 if h == (*APP).add_save_category_window => {
             (*APP).editing_standard_category = -1;
             close_window(h);
-        },
+        }
         1937 if h == (*APP).address_exceptions_window => open_add_address_exception_dialog(),
         1938 if h == (*APP).address_exceptions_window => delete_selected_address_exception(h),
         1939 if h == (*APP).address_exceptions_window => {
             if !save_address_exceptions(h) {
-                MessageBoxW(h, wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
+                MessageBoxW(
+                    h,
+                    wide(ui_text("Não foi possível salvar a lista de exceções.")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x10,
+                );
             } else {
                 close_window(h);
             }
@@ -8338,8 +9949,15 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         5003 if h == (*APP).options => refresh_browser_registration(h),
         5008 if h == (*APP).options => {
-            MessageBoxW(h, wide(ui_text("Adicionar navegador manualmente ainda não está disponível nesta versão.")).as_ptr(),
-                wide("FlowDM").as_ptr(), 0x40);
+            MessageBoxW(
+                h,
+                wide(ui_text(
+                    "Adicionar navegador manualmente ainda não está disponível nesta versão.",
+                ))
+                .as_ptr(),
+                wide("FlowDM").as_ptr(),
+                0x40,
+            );
         }
         5020..=5024 if h == (*APP).options => change_browser_registration(h, id),
         5009 if h == (*APP).options => open_special_keys_dialog(),
@@ -8347,26 +9965,50 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         5011 if h == (*APP).options => open_panel_custom_dialog(),
         1914 if h == (*APP).panel_custom_window => {
             let Ok(minimum_kb) = get_text(item(h, 1889)).trim().parse::<u32>() else {
-                MessageBoxW(h, wide("Informe um tamanho mínimo inteiro a partir de zero.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                MessageBoxW(
+                    h,
+                    wide("Informe um tamanho mínimo inteiro a partir de zero.").as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             };
             let mut prefs = crate::browser_rules::read_browser_ui_preferences();
             prefs.panels = crate::browser_rules::PanelPreferences {
-                media_enabled: check(h, 1876), media_compact: check(h, 1877),
-                links_enabled: check(h, 1899), links_compact: check(h, 1895),
-                formats: get_text(item(h, 1883)), excluded_sites: get_text(item(h, 1909)),
-                link_sites: get_text(item(h, 1902)), minimum_kb,
+                media_enabled: check(h, 1876),
+                media_compact: check(h, 1877),
+                links_enabled: check(h, 1899),
+                links_compact: check(h, 1895),
+                formats: get_text(item(h, 1883)),
+                excluded_sites: get_text(item(h, 1909)),
+                link_sites: get_text(item(h, 1902)),
+                minimum_kb,
             };
             if crate::browser_rules::write_browser_ui_preferences(prefs).is_err() {
-                MessageBoxW(h, wide("Não foi possível salvar os painéis.").as_ptr(), wide("FlowDM").as_ptr(), 0x10);
-            } else { close_window(h); }
+                MessageBoxW(
+                    h,
+                    wide("Não foi possível salvar os painéis.").as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x10,
+                );
+            } else {
+                close_window(h);
+            }
         }
         1915 if h == (*APP).panel_custom_window => close_window(h),
         1865 if h == (*APP).context_menu_window => {
             let mut prefs = crate::browser_rules::read_browser_ui_preferences();
             prefs.context_download_link = check(h, 1863);
             if crate::browser_rules::write_browser_ui_preferences(prefs).is_err() {
-                MessageBoxW(h, wide(ui_text("Não foi possível salvar a preferência do menu do navegador.")).as_ptr(), wide("FlowDM").as_ptr(), 0x10);
+                MessageBoxW(
+                    h,
+                    wide(ui_text(
+                        "Não foi possível salvar a preferência do menu do navegador.",
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x10,
+                );
             } else {
                 close_window(h);
             }
@@ -8378,24 +10020,47 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         1847 if h == (*APP).keyboard_window => {
-            for key_id in 1848..=1851 { enable(h, key_id, check(h, 1847)); }
+            for key_id in 1848..=1851 {
+                enable(h, key_id, check(h, 1847));
+            }
             enable(h, 1858, check(h, 1847));
             enable(h, 1853, check(h, 1847));
         }
         1856 if h == (*APP).keyboard_window => {
-            if save_special_keys_dialog(h) { close_window(h); }
+            if save_special_keys_dialog(h) {
+                close_window(h);
+            }
         }
         1857 if h == (*APP).keyboard_window => close_window(h),
         535 if h == (*APP).options => {
-            if !save_capture_type_controls(h) { return; }
-            if !save_download_limits(h) { return; }
-            let user_agent = get_text(item(h, 5317));
-            if user_agent.trim().is_empty() || user_agent.contains(['\r', '\n']) {
-                MessageBoxW(h, wide("Informe um User-Agent em uma única linha.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            if !save_capture_type_controls(h) {
                 return;
             }
-            if let Err(error) = std::fs::write((*APP).persistence_dir.join("manual-download-user-agent.txt"), user_agent.trim()) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar o User-Agent: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            if !save_download_limits(h) {
+                return;
+            }
+            let user_agent = get_text(item(h, 5317));
+            if user_agent.trim().is_empty() || user_agent.contains(['\r', '\n']) {
+                MessageBoxW(
+                    h,
+                    wide("Informe um User-Agent em uma única linha.").as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
+            }
+            if let Err(error) = std::fs::write(
+                (*APP)
+                    .persistence_dir
+                    .join("manual-download-user-agent.txt"),
+                user_agent.trim(),
+            ) {
+                MessageBoxW(
+                    h,
+                    wide(&format!("Não foi possível salvar o User-Agent: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             let duplicate_policy = SendMessageW(item(h, 541), 0x147, 0, 0);
@@ -8471,36 +10136,81 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
                 );
                 return;
             }
-            let mut download_preferences = match read_download_preferences(&(*APP).persistence_dir) {
+            let mut download_preferences = match read_download_preferences(&(*APP).persistence_dir)
+            {
                 Ok(value) => value,
-                Err(error) => { MessageBoxW(h, wide(&format!("Preferências de Downloads inválidas; arquivo preservado: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+                Err(error) => {
+                    MessageBoxW(
+                        h,
+                        wide(&format!(
+                            "Preferências de Downloads inválidas; arquivo preservado: {error}"
+                        ))
+                        .as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
+                    return;
+                }
             };
             download_preferences.ignore_partial_mtime = check(h, 5306);
-            if let Err(error) = write_download_preferences(&(*APP).persistence_dir, &download_preferences) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar as opções de Downloads: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30); return;
+            if let Err(error) =
+                write_download_preferences(&(*APP).persistence_dir, &download_preferences)
+            {
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar as opções de Downloads: {error}"
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
+                return;
             }
             if let Err(_error) = save_proxy_controls(h) {
                 MessageBoxW(h, wide("Não foi possível salvar o proxy. Confira host, porta, protocolos e credenciais.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                 return;
             }
             if let Err(error) = save_sound_options(h) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar os sons: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                MessageBoxW(
+                    h,
+                    wide(&format!("Não foi possível salvar os sons: {error}")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             if write_update_preference(&(*APP).persistence_dir, check(h, 5027)).is_err() {
-                MessageBoxW(h, wide(ui_text("update_failed")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                MessageBoxW(
+                    h,
+                    wide(ui_text("update_failed")).as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             let clipboard_requested = check(h, 5005);
             let clipboard_previous = (*APP).clipboard_auto_capture;
-            if let Err(error) = write_clipboard_capture_preference(&(*APP).persistence_dir, clipboard_requested) {
-                MessageBoxW(h, wide(&format!("Não foi possível salvar a preferência da área de transferência: {error}")).as_ptr(),
-                    wide("FlowDM").as_ptr(), 0x30);
+            if let Err(error) =
+                write_clipboard_capture_preference(&(*APP).persistence_dir, clipboard_requested)
+            {
+                MessageBoxW(
+                    h,
+                    wide(&format!(
+                        "Não foi possível salvar a preferência da área de transferência: {error}"
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             if clipboard_requested != clipboard_previous {
                 if let Err(error) = set_clipboard_capture_listener(clipboard_requested) {
-                    let _ = write_clipboard_capture_preference(&(*APP).persistence_dir, clipboard_previous);
+                    let _ = write_clipboard_capture_preference(
+                        &(*APP).persistence_dir,
+                        clipboard_previous,
+                    );
                     set_check(h, 5005, clipboard_previous);
                     MessageBoxW(h, wide(&format!("Não foi possível alterar o monitoramento da área de transferência: {error}")).as_ptr(),
                         wide("FlowDM").as_ptr(), 0x30);
@@ -8547,7 +10257,9 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
         }
         313 | 413 | 510 => close_window(h),
         19202 if h == (*APP).update_window => {
-            if let Some(release) = &(*APP).update_release { help_open_url(&release.page()); }
+            if let Some(release) = &(*APP).update_release {
+                help_open_url(&release.page());
+            }
         }
         19203 if h == (*APP).update_window => begin_update(),
         19204 if h == (*APP).update_window => close_window(h),
@@ -8578,27 +10290,39 @@ unsafe fn notify(lp: isize) -> isize {
     if hdr.hwnd == (*APP).list && hdr.code == (-108i32) as u32 {
         let click = &*(lp as *const SoundListChange);
         if let Some(sort) = main_header_sort_for_column(click.subitem) {
-            let (sort, descending) = next_header_sort_state(
-                (*APP).header_sort,
-                (*APP).header_sort_descending,
-                sort,
-            );
+            let (sort, descending) =
+                next_header_sort_state((*APP).header_sort, (*APP).header_sort_descending, sort);
             (*APP).header_sort = Some(sort);
             (*APP).header_sort_descending = descending;
             rebuild_list();
         }
         return 0;
     }
-    if hdr.hwnd == (*APP).columns_list && hdr.code == (-101i32) as u32 && !(*APP).columns_refreshing {
+    if hdr.hwnd == (*APP).columns_list && hdr.code == (-101i32) as u32 && !(*APP).columns_refreshing
+    {
         let change = &*(lp as *const SoundListChange);
         if let Some(column) = columns_list_column(&(*APP).columns_order, change.row) {
             if change.changed & 0x0008 != 0 && change.new_state & 0x0002 != 0 {
                 columns_commit_width((*APP).columns_window);
                 (*APP).columns_selected = column;
             }
-            if let Some(visible) = columns_list_visibility(change.old_state, change.new_state, change.changed) {
-                if !visible && (*APP).columns_visible.iter().filter(|value| **value).count() == 1 {
-                    MessageBoxW((*APP).columns_window, wide(ui_text("Mantenha pelo menos uma coluna visível.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            if let Some(visible) =
+                columns_list_visibility(change.old_state, change.new_state, change.changed)
+            {
+                if !visible
+                    && (*APP)
+                        .columns_visible
+                        .iter()
+                        .filter(|value| **value)
+                        .count()
+                        == 1
+                {
+                    MessageBoxW(
+                        (*APP).columns_window,
+                        wide(ui_text("Mantenha pelo menos uma coluna visível.")).as_ptr(),
+                        wide("FlowDM").as_ptr(),
+                        0x30,
+                    );
                 } else if visible {
                     columns_show_last(
                         &mut (*APP).columns_order,
@@ -8618,34 +10342,56 @@ unsafe fn notify(lp: isize) -> isize {
     if !(*APP).torrent_window.is_null() && torrent_notify(hdr) {
         return 0;
     }
-    if !(*APP).scheduler.is_null() && hdr.hwnd == item((*APP).scheduler, 626) && hdr.code == (-101i32) as u32 {
+    if !(*APP).scheduler.is_null()
+        && hdr.hwnd == item((*APP).scheduler, 626)
+        && hdr.code == (-101i32) as u32
+    {
         let row = SendMessageW(hdr.hwnd, 0x100c, usize::MAX, 2);
         let count = SendMessageW(hdr.hwnd, 0x1004, 0, 0);
         enable((*APP).scheduler, 627, row > 0);
         enable((*APP).scheduler, 628, row >= 0 && row + 1 < count);
     }
-    if !(*APP).options.is_null() && hdr.hwnd == item((*APP).options, 5804) && hdr.code == (-101i32) as u32 {
+    if !(*APP).options.is_null()
+        && hdr.hwnd == item((*APP).options, 5804)
+        && hdr.code == (-101i32) as u32
+    {
         update_sound_buttons((*APP).options);
     }
-    if !(*APP).options.is_null() && hdr.hwnd == item((*APP).options, 5804)
-        && hdr.code == (-100i32) as u32 && !(*APP).sound_programmatic_update {
+    if !(*APP).options.is_null()
+        && hdr.hwnd == item((*APP).options, 5804)
+        && hdr.code == (-100i32) as u32
+        && !(*APP).sound_programmatic_update
+    {
         let change = &*(lp as *const SoundListChange);
-        if change.row >= 0 && (change.row as usize) < SOUND_EVENTS.len()
+        if change.row >= 0
+            && (change.row as usize) < SOUND_EVENTS.len()
             && change.changed & 8 != 0
             && change.old_state & 0xf000 == 0x1000
-            && change.new_state & 0xf000 == 0x2000 {
+            && change.new_state & 0xf000 == 0x2000
+        {
             // Veto the check until the file dialog returns a path. Open the
             // dialog after the native list has finished processing the click.
-            PostMessageW((*APP).options, BROWSE_SOUND_EVENT_MESSAGE, change.row as usize, 0);
+            PostMessageW(
+                (*APP).options,
+                BROWSE_SOUND_EVENT_MESSAGE,
+                change.row as usize,
+                0,
+            );
             return 1;
         }
     }
-    if !(*APP).options.is_null() && hdr.hwnd == item((*APP).options, 5604) && hdr.code == (-101i32) as u32 {
+    if !(*APP).options.is_null()
+        && hdr.hwnd == item((*APP).options, 5604)
+        && hdr.code == (-101i32) as u32
+    {
         let selected = selected_site_user((*APP).options).is_some();
         enable((*APP).options, 5606, selected);
         enable((*APP).options, 5607, selected);
     }
-    if !(*APP).options.is_null() && hdr.hwnd == item((*APP).options, 5404) && hdr.code == (-101i32) as u32 {
+    if !(*APP).options.is_null()
+        && hdr.hwnd == item((*APP).options, 5404)
+        && hdr.code == (-101i32) as u32
+    {
         let selected = selected_server_exception((*APP).options).is_some();
         enable((*APP).options, 5406, selected);
         enable((*APP).options, 5407, selected);
@@ -8665,8 +10411,12 @@ unsafe fn notify(lp: isize) -> isize {
             SendMessageW((*APP).connections, 0x101f, 0, 0) as Hwnd
         };
         if hdr.hwnd == (*APP).list {
-            if draw.stage == 1 { return 0x10; }
-            if draw.stage == 2 { draw_grid_on_dc(hdr.hwnd, draw.dc); }
+            if draw.stage == 1 {
+                return 0x10;
+            }
+            if draw.stage == 2 {
+                draw_grid_on_dc(hdr.hwnd, draw.dc);
+            }
             return 0;
         }
         if hdr.hwnd == main_header || hdr.hwnd == con_header {
@@ -8718,7 +10468,9 @@ unsafe fn notify(lp: isize) -> isize {
             if let Some(download) = selected() {
                 if (*APP).double_click_open && completed_local_file(&download).is_some() {
                     selected_file_action(140, (*APP).main);
-                } else if (*APP).double_click_open && matches!(download.status, Status::Running | Status::Stopping) {
+                } else if (*APP).double_click_open
+                    && matches!(download.status, Status::Running | Status::Stopping)
+                {
                     open_progress();
                 } else {
                     open_download_properties(download);
@@ -8754,14 +10506,28 @@ unsafe fn notify(lp: isize) -> isize {
     0
 }
 unsafe fn receive_browser_link(value: serde_json::Value) -> bool {
-    if (*APP).closing { return false; }
-    let Some((url, filename, request_headers)) = crate::browser_bridge::validate_local_payload(&value) else { return false; };
-    if capture_refreshed_download_link(url, request_headers.as_deref()) { return true; }
+    if (*APP).closing {
+        return false;
+    }
+    let Some((url, filename, request_headers)) =
+        crate::browser_bridge::validate_local_payload(&value)
+    else {
+        return false;
+    };
+    if capture_refreshed_download_link(url, request_headers.as_deref()) {
+        return true;
+    }
     let confirm = open_confirm(true);
-    if confirm.is_null() { return false; }
-    if filename.is_some() { (*APP).auto_capture_windows.insert(confirm); }
+    if confirm.is_null() {
+        return false;
+    }
+    if filename.is_some() {
+        (*APP).auto_capture_windows.insert(confirm);
+    }
     if let Some(headers) = request_headers.filter(|headers| !headers.is_empty()) {
-        (*APP).pending_browser_headers.insert(confirm, (url.to_owned(), headers));
+        (*APP)
+            .pending_browser_headers
+            .insert(confirm, (url.to_owned(), headers));
     }
     set_text(item(confirm, 301), url);
     refresh_confirmation_metadata(confirm, url, filename);
@@ -8782,7 +10548,8 @@ unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rec
             0x14, // SWP_NOZORDER | SWP_NOACTIVATE
         );
     }
-    if h != (*APP).main && h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0) {
+    if h != (*APP).main && h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0)
+    {
         refit_window_at_dpi(h, dpi_value.max(96));
     }
     make_font(h);
@@ -8807,7 +10574,11 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         return DefWindowProcW(h, m, w, l);
     }
     match m {
-        message if h == (*APP).main && TASKBAR_CREATED_MESSAGE != 0 && message == TASKBAR_CREATED_MESSAGE => {
+        message
+            if h == (*APP).main
+                && TASKBAR_CREATED_MESSAGE != 0
+                && message == TASKBAR_CREATED_MESSAGE =>
+        {
             (*APP).tray_added = false;
             tray_ensure_icon();
             0
@@ -8888,10 +10659,16 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                     .lock()
                     .ok()
                     .and_then(|mut result| result.take())
-                    .unwrap_or_else(|| "Não foi possível obter o resultado do registro.".to_string());
+                    .unwrap_or_else(|| {
+                        "Não foi possível obter o resultado do registro.".to_string()
+                    });
                 let failed = report.contains(": falha —");
                 MessageBoxW(
-                    if (*APP).options.is_null() { (*APP).main } else { (*APP).options },
+                    if (*APP).options.is_null() {
+                        (*APP).main
+                    } else {
+                        (*APP).options
+                    },
                     wide(&report).as_ptr(),
                     wide("FlowDM").as_ptr(),
                     if failed { 0x30 } else { 0x40 },
@@ -8956,7 +10733,9 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         0x111 => {
             let id = (w & 0xffff) as i32;
             let code = (w >> 16) as u32;
-            if (*APP).property_windows.contains_key(&h) && matches!(id, 1968 | 1969 | 1980 | 1983 | 1984) {
+            if (*APP).property_windows.contains_key(&h)
+                && matches!(id, 1968 | 1969 | 1980 | 1983 | 1984)
+            {
                 properties_command(h, id);
                 return 0;
             }
@@ -8990,13 +10769,21 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 return GetStockObject(0) as isize; // WHITE_BRUSH
             }
             let (bg, _, _, fg, _) = pal();
-            if (h == (*APP).cancel_warning && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)))
-                || (h == (*APP).update_window && l as Hwnd == item(h, 19202)) {
-                SetTextColor(w as Handle, if (*APP).dark { 0x00ffb366 } else { 0x00cc6600 });
+            if (h == (*APP).cancel_warning
+                && (l as Hwnd == item(h, 1827) || l as Hwnd == item(h, 1828)))
+                || (h == (*APP).update_window && l as Hwnd == item(h, 19202))
+            {
+                SetTextColor(
+                    w as Handle,
+                    if (*APP).dark { 0x00ffb366 } else { 0x00cc6600 },
+                );
                 SetBkColor(w as Handle, bg);
                 return (*APP).bg as isize;
             }
-            if h == (*APP).update_window && l as Hwnd == item(h, 19215) && get_text(l as Hwnd) == "✓" {
+            if h == (*APP).update_window
+                && l as Hwnd == item(h, 19215)
+                && get_text(l as Hwnd) == "✓"
+            {
                 SetTextColor(w as Handle, 0x0038b86b);
                 SetBkColor(w as Handle, bg);
                 return (*APP).bg as isize;
@@ -9044,13 +10831,24 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         0x24 => {
             if h == (*APP).progress {
                 let mm = &mut *(l as *mut MinMax);
-                let mut bounds = Rect { left: 0, top: 0, right: sc(h, 820), bottom: sc(h, if (*APP).details { 690 } else { 375 }) };
+                let mut bounds = Rect {
+                    left: 0,
+                    top: 0,
+                    right: sc(h, 820),
+                    bottom: sc(h, if (*APP).details { 690 } else { 375 }),
+                };
                 AdjustWindowRectExForDpi(&mut bounds, PROGRESS_STYLE, 0, 0x00040000, dpi(h));
-                mm.min_track = Point { x: bounds.right - bounds.left, y: bounds.bottom - bounds.top };
+                mm.min_track = Point {
+                    x: bounds.right - bounds.left,
+                    y: bounds.bottom - bounds.top,
+                };
             }
             if h == (*APP).torrent_window {
                 let mm = &mut *(l as *mut MinMax);
-                mm.min_track = Point { x: sc(h, 1150) + 16, y: sc(h, 750) + 40 };
+                mm.min_track = Point {
+                    x: sc(h, 1150) + 16,
+                    y: sc(h, 750) + 40,
+                };
             }
             if h == (*APP).main {
                 let mm = &mut *(l as *mut MinMax);
@@ -9176,8 +10974,13 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
                 if previous == Some(Status::Running)
                     && progress_selected().map(|d| d.status) == Some(Status::Complete)
                 {
-                    if let Some(download) = progress_selected().filter(|download| download.real && !torrent_source(&download.url)) {
-                        if let Err(error) = launch_configured_antivirus(&(*APP).persistence_dir, Path::new(&download.destination)) {
+                    if let Some(download) = progress_selected()
+                        .filter(|download| download.real && !torrent_source(&download.url))
+                    {
+                        if let Err(error) = launch_configured_antivirus(
+                            &(*APP).persistence_dir,
+                            Path::new(&download.destination),
+                        ) {
                             MessageBoxW(h, wide(&format!("O download terminou, mas a verificação antivírus não pôde iniciar: {error}")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
                         }
                     }
@@ -9199,8 +11002,12 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         }
         2 => {
             if let Some((_, icon)) = (*APP).property_windows.remove(&h) {
-                if !icon.is_null() { DestroyIcon(icon); }
-                if (*APP).link_refresh_capture == Some(h) { (*APP).link_refresh_capture = None; }
+                if !icon.is_null() {
+                    DestroyIcon(icon);
+                }
+                if (*APP).link_refresh_capture == Some(h) {
+                    (*APP).link_refresh_capture = None;
+                }
                 (*APP).pending_browser_headers.remove(&h);
             }
             (*APP).controls.retain(|c| c.parent != h);
@@ -9523,7 +11330,9 @@ pub fn run() {
             persistence_dirty: false,
             persistence_blocked: false,
             persistence_error: None,
-            volume_quota: std::sync::Arc::new(crate::volume_quota::VolumeQuota::open(&default_persistence_dir())),
+            volume_quota: std::sync::Arc::new(crate::volume_quota::VolumeQuota::open(
+                &default_persistence_dir(),
+            )),
             quota_paused: std::collections::HashSet::new(),
             queue_plan: QueuePlan::new(&default_folder()),
             queue_dirty: false,
@@ -9564,7 +11373,8 @@ pub fn run() {
         load_persisted_downloads();
         load_replacement_targets();
         recover_completed_replacements();
-        let ledger_pauses: std::collections::HashSet<_> = (*APP).volume_quota.paused_ids().into_iter().collect();
+        let ledger_pauses: std::collections::HashSet<_> =
+            (*APP).volume_quota.paused_ids().into_iter().collect();
         for d in &mut (*APP).downloads {
             if d.pause_reason == PauseReason::Quota && !ledger_pauses.contains(&d.id) {
                 // The ledger may already have recorded an explicit manual stop.
@@ -9572,9 +11382,12 @@ pub fn run() {
                 (*APP).persistence_dirty = true;
             }
         }
-        (*APP).quota_paused = (*APP).downloads.iter()
+        (*APP).quota_paused = (*APP)
+            .downloads
+            .iter()
             .filter(|d| d.status == Status::Paused && d.pause_reason == PauseReason::Quota)
-            .map(|d| d.id).collect();
+            .map(|d| d.id)
+            .collect();
         if let Err(error) = (*APP).volume_quota.retain_paused_ids(&(*APP).quota_paused) {
             (*APP).settings_error = Some(error.to_string());
         }
@@ -9584,7 +11397,11 @@ pub fn run() {
         queue_load();
         restore_user_settings();
         (*APP).clipboard_auto_capture = read_clipboard_capture_preference(&(*APP).persistence_dir);
-        (*APP).double_click_open = std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt")).ok().as_deref() == Some("open");
+        (*APP).double_click_open =
+            std::fs::read_to_string((*APP).persistence_dir.join("double-click-action.txt"))
+                .ok()
+                .as_deref()
+                == Some("open");
         UI_LANGUAGE.store((*APP).language, std::sync::atomic::Ordering::Relaxed);
         let font_preferences_error = match read_font_preferences(&(*APP).persistence_dir) {
             Ok(Some(preferences)) => {
@@ -9610,7 +11427,10 @@ pub fn run() {
             if let Err(error) = set_clipboard_capture_listener(true) {
                 MessageBoxW(
                     (*APP).main,
-                    wide(&format!("O monitoramento da área de transferência não pôde ser ativado: {error}")).as_ptr(),
+                    wide(&format!(
+                        "O monitoramento da área de transferência não pôde ser ativado: {error}"
+                    ))
+                    .as_ptr(),
                     wide("FlowDM").as_ptr(),
                     0x30,
                 );
@@ -9811,7 +11631,12 @@ unsafe extern "system" fn header_subclass(
     if m == 0x205 && h == SendMessageW((*APP).list, 0x101f, 0, 0) as Hwnd {
         // IDM-style floating "Colunas..." button: a one-item popup menu.
         let menu = CreatePopupMenu();
-        AppendMenuW(menu, 0, 1, wide(&format!("{}...", ui_text("Colunas"))).as_ptr());
+        AppendMenuW(
+            menu,
+            0,
+            1,
+            wide(&format!("{}...", ui_text("Colunas"))).as_ptr(),
+        );
         let mut point = Point::default();
         GetCursorPos(&mut point);
         SetForegroundWindow((*APP).main);
@@ -10089,7 +11914,8 @@ unsafe fn refresh_confirmation_metadata(h: Hwnd, url: &str, provided: Option<&st
     // The pinned metadata probe deliberately bypasses Windows proxies. Never
     // expose the destination to it when the user requested proxy routing.
     if crate::browser_bridge::google_download_url(url)
-        || read_download_proxy(&(*APP).persistence_dir).map_or(true, |p| p.mode != 0) {
+        || read_download_proxy(&(*APP).persistence_dir).map_or(true, |p| p.mode != 0)
+    {
         return;
     }
     let key = (*APP).metadata_next_key;
@@ -10300,8 +12126,8 @@ mod filename_tests {
     fn global_limit_unit_uses_existing_localized_kbytes_label() {
         assert_eq!(tr(28, "KBytes/seg"), "KBytes/seg");
         assert_eq!(tr(0, "KBytes/seg"), "KB/s");
-        let label = tr(28, "Limite global de velocidade (KiB/s):")
-            .replace("KiB/s", tr(28, "KBytes/seg"));
+        let label =
+            tr(28, "Limite global de velocidade (KiB/s):").replace("KiB/s", tr(28, "KBytes/seg"));
         assert!(!label.contains("KiB/s"));
     }
 
@@ -10462,7 +12288,14 @@ unsafe fn start_real(idx: usize) {
     }
     match (*APP).volume_quota.status() {
         Ok(status) if status.full => {
-            set_text(item((*APP).main, 13), if active_language() == 28 { "Cota de volume atingida. A tarefa aguarda a renovação da janela." } else { "Volume quota reached. The task is waiting for the window to renew." });
+            set_text(
+                item((*APP).main, 13),
+                if active_language() == 28 {
+                    "Cota de volume atingida. A tarefa aguarda a renovação da janela."
+                } else {
+                    "Volume quota reached. The task is waiting for the window to renew."
+                },
+            );
             return;
         }
         Ok(_) => {}
@@ -10490,13 +12323,28 @@ unsafe fn start_real(idx: usize) {
     let proxy = match read_download_proxy(&(*APP).persistence_dir) {
         Ok(proxy) => proxy,
         Err(_) => {
-            MessageBoxW((*APP).main, wide("Não foi possível ler a configuração do proxy. Download não iniciado.").as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+            MessageBoxW(
+                (*APP).main,
+                wide("Não foi possível ler a configuração do proxy. Download não iniciado.")
+                    .as_ptr(),
+                wide("FlowDM").as_ptr(),
+                0x30,
+            );
             return;
         }
     };
     let site_credentials = match read_site_credentials(&(*APP).persistence_dir) {
         Ok(values) => values,
-        Err(_) => { MessageBoxW((*APP).main, wide("Não foi possível ler as credenciais protegidas. Download não iniciado.").as_ptr(), wide("FlowDM").as_ptr(), 0x30); return; }
+        Err(_) => {
+            MessageBoxW(
+                (*APP).main,
+                wide("Não foi possível ler as credenciais protegidas. Download não iniciado.")
+                    .as_ptr(),
+                wide("FlowDM").as_ptr(),
+                0x30,
+            );
+            return;
+        }
     };
     let options = crate::transport::HttpRequestOptions {
         reference: d.reference.clone(),
@@ -10511,7 +12359,12 @@ unsafe fn start_real(idx: usize) {
         task.status = Status::Error;
         task.error = error.to_string();
         (*APP).persistence_dirty = true;
-        MessageBoxW((*APP).main, wide(&error.to_string()).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+        MessageBoxW(
+            (*APP).main,
+            wide(&error.to_string()).as_ptr(),
+            wide("FlowDM").as_ptr(),
+            0x30,
+        );
         open_download_properties((&(*APP).downloads)[idx].clone());
         return;
     }
@@ -10540,7 +12393,8 @@ unsafe fn start_real(idx: usize) {
     let saved_state = job.state.take();
     let destination = PathBuf::from(&d.destination);
     let temporary_directory = temporary_folder_path(&(*APP).persistence_dir);
-    let temporary_partial = crate::transport::temporary_part_path_public(&destination, &temporary_directory);
+    let temporary_partial =
+        crate::transport::temporary_part_path_public(&destination, &temporary_directory);
     // Clear the previous pause before starting: a new worker may exhaust the quota immediately.
     let _ = (*APP).volume_quota.clear_paused(d.id);
     (*APP).quota_paused.remove(&d.id);
@@ -10574,16 +12428,27 @@ unsafe fn start_real(idx: usize) {
             d.id,
             d.status != Status::Queued,
         ))
-    } else if crate::transport::part_path_public(&destination).exists() || temporary_partial.exists() {
+    } else if crate::transport::part_path_public(&destination).exists()
+        || temporary_partial.exists()
+    {
         Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             ui_text("Existe parcial sem metadados válidos. Escolha outro destino para não sobrescrevê-lo."),
         ))
     } else {
         sync_all_real_limits_for_count(prospective_count);
-        Worker::start_with_quota_and_save_options(d.url.clone(), &destination, &temporary_directory,
-            (*APP).use_server_creation_date, d.connections, options, initial_rate,
-            (*APP).volume_quota.clone(), d.id, d.status != Status::Queued)
+        Worker::start_with_quota_and_save_options(
+            d.url.clone(),
+            &destination,
+            &temporary_directory,
+            (*APP).use_server_creation_date,
+            d.connections,
+            options,
+            initial_rate,
+            (*APP).volume_quota.clone(),
+            d.id,
+            d.status != Status::Queued,
+        )
     };
     match worker {
         Ok(worker) => {
@@ -10650,7 +12515,8 @@ unsafe fn stop_real_with_reason(idx: usize, cancel: bool, reason: PauseReason) {
         }
         return;
     }
-    let was_quota_paused = d.pause_reason == PauseReason::Quota || (*APP).quota_paused.contains(&d.id);
+    let was_quota_paused =
+        d.pause_reason == PauseReason::Quota || (*APP).quota_paused.contains(&d.id);
     if !matches!(d.status, Status::Complete | Status::Cancelled) {
         d.pause_reason = reason;
     }
@@ -10682,8 +12548,20 @@ unsafe fn stop_real_with_reason(idx: usize, cancel: bool, reason: PauseReason) {
     } else if !matches!(d.status, Status::Complete | Status::Cancelled) {
         if cancel {
             if crate::transport::part_path_public(Path::new(&d.destination)).exists()
-                && !(*APP).jobs.get(&d.id).is_some_and(|job| job.state.is_some()) {
-                MessageBoxW((*APP).main, wide(ui_text("O arquivo parcial não pôde ser validado e foi preservado.")).as_ptr(), wide("FlowDM").as_ptr(), 0x30);
+                && !(*APP)
+                    .jobs
+                    .get(&d.id)
+                    .is_some_and(|job| job.state.is_some())
+            {
+                MessageBoxW(
+                    (*APP).main,
+                    wide(ui_text(
+                        "O arquivo parcial não pôde ser validado e foi preservado.",
+                    ))
+                    .as_ptr(),
+                    wide("FlowDM").as_ptr(),
+                    0x30,
+                );
                 return;
             }
             if let Some(state) = (*APP).jobs.get_mut(&d.id).and_then(|j| j.state.as_mut()) {
@@ -10722,29 +12600,40 @@ unsafe fn stop_real_with_reason(idx: usize, cancel: bool, reason: PauseReason) {
 fn effective_rate_ratio(own: Option<u64>, global: Option<u64>, active: u64) -> (u64, u64) {
     let active = active.max(1);
     match (own.filter(|&n| n > 0), global.filter(|&n| n > 0)) {
-        (Some(own), Some(global)) if u128::from(own) * u128::from(active) <= u128::from(global) => (own, 1),
+        (Some(own), Some(global)) if u128::from(own) * u128::from(active) <= u128::from(global) => {
+            (own, 1)
+        }
         (_, Some(global)) => (global, active),
         (Some(own), None) => (own, 1),
         (None, None) => (0, 1),
     }
 }
 unsafe fn global_rate() -> Option<u64> {
-    (*APP).speed_limiter_enabled.then_some((*APP).speed_limit_kib * 1024)
+    (*APP)
+        .speed_limiter_enabled
+        .then_some((*APP).speed_limit_kib * 1024)
 }
 /// Transfers sharing the global speed limiter: HTTP and torrents alike.
 unsafe fn active_transfer_count() -> u64 {
-    (*APP).downloads.iter().filter(|d| d.real && matches!(d.status, Status::Running | Status::Stopping)).count() as u64
+    (*APP)
+        .downloads
+        .iter()
+        .filter(|d| d.real && matches!(d.status, Status::Running | Status::Stopping))
+        .count() as u64
 }
 unsafe fn sync_real_limit(idx: usize) {
     if let Some(d) = (&(*APP).downloads).get(idx) {
         if let Some(w) = (*APP).jobs.get(&d.id).and_then(|j| j.worker.as_ref()) {
-            let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), active_transfer_count());
+            let (n, denominator) =
+                effective_rate_ratio(d.limit, global_rate(), active_transfer_count());
             w.control.set_rate_limit_ratio(n, denominator);
         }
     }
 }
 unsafe fn sync_all_real_limits_for_count(count: u64) {
-    for d in (*APP).downloads.iter().filter(|d| d.real && !torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)) {
+    for d in (*APP).downloads.iter().filter(|d| {
+        d.real && !torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)
+    }) {
         if let Some(worker) = (*APP).jobs.get(&d.id).and_then(|job| job.worker.as_ref()) {
             let (n, denominator) = effective_rate_ratio(d.limit, global_rate(), count);
             worker.control.set_rate_limit_ratio(n, denominator);
@@ -10753,7 +12642,9 @@ unsafe fn sync_all_real_limits_for_count(count: u64) {
     // Torrents share the same global download cap: each running torrent
     // gets the lower of its own limit and its equal share of the global
     // limiter. Upload keeps only the per-task limit.
-    for d in (*APP).downloads.iter().filter(|d| d.real && torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)) {
+    for d in (*APP).downloads.iter().filter(|d| {
+        d.real && torrent_source(&d.url) && matches!(d.status, Status::Running | Status::Stopping)
+    }) {
         if let Some(job) = (*APP).torrent_jobs.get(&d.id) {
             if let Some(worker) = &job.worker {
                 let down = crate::torrent::effective_down_bps(job.down, global_rate(), count);
@@ -10823,14 +12714,16 @@ unsafe fn poll_real() {
                                 } else {
                                     (d.parts, d.segment_lengths) = state.segment_snapshot();
                                     d.total = state.total.unwrap_or(state.bytes);
-                                    d.total_known = state.total.is_some() || outcome == TransferOutcome::Completed;
+                                    d.total_known = state.total.is_some()
+                                        || outcome == TransferOutcome::Completed;
                                 }
                                 d.set_resume_capability(if outcome == TransferOutcome::Cancelled {
                                     None
                                 } else {
                                     worker.control.resume_capability()
                                 });
-                                let manual_stop = d.status == Status::Stopping && d.pause_reason == PauseReason::Manual;
+                                let manual_stop = d.status == Status::Stopping
+                                    && d.pause_reason == PauseReason::Manual;
                                 d.status = match outcome {
                                     TransferOutcome::Completed => {
                                         play_sound_event(0);
@@ -10844,7 +12737,9 @@ unsafe fn poll_real() {
                                     d.pause_reason = PauseReason::Quota;
                                     (*APP).quota_paused.insert(id);
                                 } else {
-                                    if outcome != TransferOutcome::Paused { d.pause_reason = PauseReason::Manual; }
+                                    if outcome != TransferOutcome::Paused {
+                                        d.pause_reason = PauseReason::Manual;
+                                    }
                                     (*APP).quota_paused.remove(&id);
                                     let _ = (*APP).volume_quota.clear_paused(id);
                                 }
@@ -10971,16 +12866,16 @@ unsafe fn request_shutdown() {
         // like HTTP tasks paused by shutdown.
         if let Some(idx) = torrent_index(*id) {
             let d = &mut (&mut (*APP).downloads)[idx];
-            if matches!(d.status, Status::Running | Status::Queued)
-                && torrent_can_dispatch(d)
-            {
+            if matches!(d.status, Status::Running | Status::Queued) && torrent_can_dispatch(d) {
                 d.pause_reason = PauseReason::Shutdown;
             }
         }
     }
     (*APP).torrent_dirty = true;
     for i in 0..(*APP).downloads.len() {
-        if (&(*APP).downloads)[i].status == Status::Running && !torrent_source(&(&(*APP).downloads)[i].url) {
+        if (&(*APP).downloads)[i].status == Status::Running
+            && !torrent_source(&(&(*APP).downloads)[i].url)
+        {
             stop_real_with_reason(i, false, PauseReason::Shutdown);
         }
     }
@@ -11043,8 +12938,7 @@ mod startup_tests {
         let args = ["fluxodm.exe", "--url", "--tray"].map(OsString::from);
         assert!(!startup_flag_present(args, "--tray"));
 
-        let args = ["fluxodm.exe", "--url", "https://example.test/a", "--tray"]
-            .map(OsString::from);
+        let args = ["fluxodm.exe", "--url", "https://example.test/a", "--tray"].map(OsString::from);
         assert!(startup_flag_present(args, "--tray"));
     }
 }

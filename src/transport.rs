@@ -4,7 +4,10 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     mem::{size_of, zeroed},
-    os::windows::{ffi::OsStrExt, fs::{FileExt, FileTimesExt, OpenOptionsExt}},
+    os::windows::{
+        ffi::OsStrExt,
+        fs::{FileExt, FileTimesExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::{
@@ -249,7 +252,13 @@ fn strong_modified_date(last_modified: Option<String>, date: Option<String>) -> 
 fn google_range_url(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|parsed| {
         parsed.scheme() == "https"
-            && matches!(parsed.host_str(), Some("drive.usercontent.google.com" | "takeout-download-drive.usercontent.google.com"))
+            && matches!(
+                parsed.host_str(),
+                Some(
+                    "drive.usercontent.google.com"
+                        | "takeout-download-drive.usercontent.google.com"
+                )
+            )
     })
 }
 const GOOGLE_ZIP_TAG_PREFIX: &str = "google-zip-tag:";
@@ -258,15 +267,19 @@ fn google_archive_url(url: &str) -> bool {
         parsed.scheme() == "https"
             && parsed.host_str() == Some("takeout-download-drive.usercontent.google.com")
             && parsed.port_or_known_default() == Some(443)
-            && parsed.username().is_empty() && parsed.password().is_none()
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
             && parsed.query().is_some_and(|query| !query.is_empty())
             && parsed.path().starts_with("/download/")
             && parsed.path().to_ascii_lowercase().ends_with(".zip")
     })
 }
 fn google_zip_tag(url: &str, etag: &str) -> Option<String> {
-    if !google_archive_url(url) || etag.is_empty() || etag.len() > 4096
-        || !etag.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+    if !google_archive_url(url)
+        || etag.is_empty()
+        || etag.len() > 4096
+        || !etag.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    {
         return None;
     }
     let digest = ring::digest::digest(&ring::digest::SHA256, etag.as_bytes());
@@ -274,7 +287,8 @@ fn google_zip_tag(url: &str, etag: &str) -> Option<String> {
     Some(format!("{GOOGLE_ZIP_TAG_PREFIX}{hex}"))
 }
 fn is_google_zip_tag(value: &str) -> bool {
-    value.strip_prefix(GOOGLE_ZIP_TAG_PREFIX)
+    value
+        .strip_prefix(GOOGLE_ZIP_TAG_PREFIX)
         .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn append_if_range(headers: &mut String, validator: &str) {
@@ -290,7 +304,8 @@ fn validate_google_zip(mut file: impl Read + Seek) -> io::Result<()> {
         .map_err(|_| invalid("Arquivo ZIP do Google inválido; parcial preservado."))?;
     let mut buffer = [0u8; 65536];
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)
+        let mut entry = archive
+            .by_index(index)
             .map_err(|_| invalid("Entrada ZIP do Google inválida; parcial preservado."))?;
         let expected_size = entry.size();
         let expected_crc = entry.crc32();
@@ -298,18 +313,29 @@ fn validate_google_zip(mut file: impl Read + Seek) -> io::Result<()> {
         let mut size = 0u64;
         loop {
             let count = entry.read(&mut buffer)?;
-            if count == 0 { break; }
-            size = size.checked_add(count as u64).ok_or_else(|| invalid("Tamanho ZIP excedido."))?;
-            if size > expected_size { return Err(invalid("Tamanho ZIP divergente.")); }
+            if count == 0 {
+                break;
+            }
+            size = size
+                .checked_add(count as u64)
+                .ok_or_else(|| invalid("Tamanho ZIP excedido."))?;
+            if size > expected_size {
+                return Err(invalid("Tamanho ZIP divergente."));
+            }
             crc.update(&buffer[..count]);
         }
         if size != expected_size || crc.finalize() != expected_crc {
-            return Err(invalid("CRC ou tamanho ZIP divergente; parcial preservado."));
+            return Err(invalid(
+                "CRC ou tamanho ZIP divergente; parcial preservado.",
+            ));
         }
     }
     Ok(())
 }
-fn verify_google_archive_before_publish(file: &mut File, validator: Option<&str>) -> io::Result<()> {
+fn verify_google_archive_before_publish(
+    file: &mut File,
+    validator: Option<&str>,
+) -> io::Result<()> {
     if validator.is_some_and(is_google_zip_tag) {
         validate_google_zip(file)?;
     }
@@ -319,16 +345,22 @@ fn valid_resume_validator(url: &str, value: Option<&str>) -> bool {
     value.is_some_and(|value| {
         strong_etag(Some(value.to_owned())).is_some()
             || (google_archive_url(url) && is_google_zip_tag(value))
-            || (google_range_url(url) && httpdate::parse_http_date(value)
-                .is_ok_and(|date| httpdate::fmt_http_date(date) == value))
+            || (google_range_url(url)
+                && httpdate::parse_http_date(value)
+                    .is_ok_and(|date| httpdate::fmt_http_date(date) == value))
     })
 }
 
 // Entity tags are scoped to a resource, not globally unique. A refreshed
 // signed URL may change its query, but never silently switch origin or path.
 pub fn same_resume_resource(original: &str, candidate: &str) -> bool {
-    if parse_url(original).is_err() || parse_url(candidate).is_err() { return false; }
-    let (Ok(original), Ok(candidate)) = (url::Url::parse(original), url::Url::parse(candidate)) else { return false };
+    if parse_url(original).is_err() || parse_url(candidate).is_err() {
+        return false;
+    }
+    let (Ok(original), Ok(candidate)) = (url::Url::parse(original), url::Url::parse(candidate))
+    else {
+        return false;
+    };
     original.origin() == candidate.origin() && original.path() == candidate.path()
 }
 unsafe fn response_validator(request: Handle, url: &str) -> io::Result<Option<String>> {
@@ -336,8 +368,13 @@ unsafe fn response_validator(request: Handle, url: &str) -> io::Result<Option<St
     if let Some(etag) = etag {
         return Ok(strong_etag(Some(etag.clone())).or_else(|| google_zip_tag(url, &etag)));
     }
-    if !google_range_url(url) { return Ok(None); }
-    Ok(strong_modified_date(header(request, "Last-Modified")?, header(request, "Date")?))
+    if !google_range_url(url) {
+        return Ok(None);
+    }
+    Ok(strong_modified_date(
+        header(request, "Last-Modified")?,
+        header(request, "Date")?,
+    ))
 }
 #[cfg(test)]
 #[test]
@@ -345,11 +382,21 @@ fn google_resume_requires_strong_date_or_etag() {
     let url = "https://takeout-download-drive.usercontent.google.com/download/archive.zip";
     let modified = "Wed, 21 Oct 2015 07:28:00 GMT";
     let date = "Wed, 21 Oct 2015 07:29:00 GMT";
-    assert_eq!(strong_modified_date(Some(modified.into()), Some(date.into())).as_deref(), Some(modified));
-    assert!(strong_modified_date(Some(modified.into()), Some("Wed, 21 Oct 2015 07:28:59 GMT".into())).is_none());
+    assert_eq!(
+        strong_modified_date(Some(modified.into()), Some(date.into())).as_deref(),
+        Some(modified)
+    );
+    assert!(strong_modified_date(
+        Some(modified.into()),
+        Some("Wed, 21 Oct 2015 07:28:59 GMT".into())
+    )
+    .is_none());
     assert!(strong_modified_date(Some(modified.into()), None).is_none());
     assert!(valid_resume_validator(url, Some(modified)));
-    assert!(!valid_resume_validator("https://example.org/archive.zip", Some(modified)));
+    assert!(!valid_resume_validator(
+        "https://example.org/archive.zip",
+        Some(modified)
+    ));
     assert!(!valid_resume_validator(url, Some("W/\"weak\"")));
     assert!(valid_resume_validator(url, Some("\"strong\"")));
 }
@@ -360,9 +407,20 @@ fn google_zip_weak_tag_is_scoped_and_never_sent_as_if_range() {
     let tag = google_zip_tag(url, "W/\"archive\"").unwrap();
     assert!(valid_resume_validator(url, Some(&tag)));
     assert_ne!(tag, google_zip_tag(url, "W/\"changed\"").unwrap());
-    assert!(google_zip_tag("https://example.org/archive.zip?token=synthetic", "W/\"archive\"").is_none());
-    assert!(!valid_resume_validator("https://example.org/archive.zip", Some(&tag)));
-    assert!(google_zip_tag("https://takeout-download-drive.usercontent.google.com/download/archive.zip", "W/\"archive\"").is_none());
+    assert!(google_zip_tag(
+        "https://example.org/archive.zip?token=synthetic",
+        "W/\"archive\""
+    )
+    .is_none());
+    assert!(!valid_resume_validator(
+        "https://example.org/archive.zip",
+        Some(&tag)
+    ));
+    assert!(google_zip_tag(
+        "https://takeout-download-drive.usercontent.google.com/download/archive.zip",
+        "W/\"archive\""
+    )
+    .is_none());
     assert!(google_zip_tag(url, "bad\r\nvalue").is_none());
     let mut headers = String::from("Range: bytes=0-65535\r\n");
     append_if_range(&mut headers, &tag);
@@ -372,11 +430,20 @@ fn google_zip_weak_tag_is_scoped_and_never_sent_as_if_range() {
 #[test]
 fn google_zip_integrity_rejects_corrupt_entry() {
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    writer.start_file("fixture.txt", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+    writer
+        .start_file(
+            "fixture.txt",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
     writer.write_all(b"fixture-payload").unwrap();
     let mut data = writer.finish().unwrap().into_inner();
     assert!(validate_google_zip(std::io::Cursor::new(&data)).is_ok());
-    let offset = data.windows(b"fixture-payload".len()).position(|window| window == b"fixture-payload").unwrap();
+    let offset = data
+        .windows(b"fixture-payload".len())
+        .position(|window| window == b"fixture-payload")
+        .unwrap();
     data[offset] ^= 0x01;
     assert!(validate_google_zip(std::io::Cursor::new(&data)).is_err());
 }
@@ -389,7 +456,9 @@ fn rejects_invalid_etag_for_resume() {
     assert_eq!(strong_etag(Some("\"abc\"".into())), Some("\"abc\"".into()));
 }
 pub fn part_path_public(destination: &Path) -> PathBuf {
-    load_recovery(destination).map(|descriptor| descriptor.part_path).unwrap_or_else(|_| part_path(destination))
+    load_recovery(destination)
+        .map(|descriptor| descriptor.part_path)
+        .unwrap_or_else(|_| part_path(destination))
 }
 pub fn temporary_part_path_public(destination: &Path, temporary_directory: &Path) -> PathBuf {
     temporary_part_path(destination, temporary_directory)
@@ -400,8 +469,15 @@ fn part_path(destination: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 fn temporary_part_path(destination: &Path, temporary_directory: &Path) -> PathBuf {
-    let digest = ring::digest::digest(&ring::digest::SHA256, destination.to_string_lossy().as_bytes());
-    let suffix: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest = ring::digest::digest(
+        &ring::digest::SHA256,
+        destination.to_string_lossy().as_bytes(),
+    );
+    let suffix: String = digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     temporary_directory.join(format!("flowdm-{suffix}.part"))
 }
 
@@ -483,29 +559,52 @@ pub struct DownloadProxy {
 }
 impl DownloadProxy {
     pub fn validate(&self) -> io::Result<()> {
-        if self.mode > 2 || self.username.chars().any(char::is_control)
-            || self.password.chars().any(char::is_control) || self.username.contains(':')
-            || (self.username.is_empty() && !self.password.is_empty()) {
+        if self.mode > 2
+            || self.username.chars().any(char::is_control)
+            || self.password.chars().any(char::is_control)
+            || self.username.contains(':')
+            || (self.username.is_empty() && !self.password.is_empty())
+        {
             return Err(invalid("Configuração de proxy inválida."));
         }
-        if self.mode == 2 && (self.port.parse::<u16>().ok().filter(|p| *p > 0).is_none()
-            || url::Host::parse(&self.host).is_err()
-            || self.host.chars().any(|c| c.is_whitespace() || "/@?#;\\".contains(c))
-            || (!self.http && !self.https)) {
-            return Err(invalid("Informe host, porta e protocolo HTTP/HTTPS válidos para o proxy."));
+        if self.mode == 2
+            && (self.port.parse::<u16>().ok().filter(|p| *p > 0).is_none()
+                || url::Host::parse(&self.host).is_err()
+                || self
+                    .host
+                    .chars()
+                    .any(|c| c.is_whitespace() || "/@?#;\\".contains(c))
+                || (!self.http && !self.https))
+        {
+            return Err(invalid(
+                "Informe host, porta e protocolo HTTP/HTTPS válidos para o proxy.",
+            ));
         }
         Ok(())
     }
     fn route(&self, target: &url::Url) -> (u32, Option<String>) {
-        if self.mode == 1 { return (4, None); }
+        if self.mode == 1 {
+            return (4, None);
+        }
         let bypass = self.bypass.split_whitespace().any(|prefix| {
             let prefix = prefix.to_ascii_lowercase();
-            target.host_str().is_some_and(|host| host.to_ascii_lowercase().starts_with(&prefix))
+            target
+                .host_str()
+                .is_some_and(|host| host.to_ascii_lowercase().starts_with(&prefix))
                 || target.as_str().to_ascii_lowercase().starts_with(&prefix)
         });
-        if self.mode == 2 && !bypass && (if target.scheme() == "https" { self.https } else { self.http }) {
+        if self.mode == 2
+            && !bypass
+            && (if target.scheme() == "https" {
+                self.https
+            } else {
+                self.http
+            })
+        {
             (3, Some(format!("{}:{}", self.host, self.port)))
-        } else { (1, None) }
+        } else {
+            (1, None)
+        }
     }
 }
 
@@ -521,10 +620,18 @@ pub struct HttpRequestOptions {
 }
 pub fn site_credential_prefix(value: &str) -> Option<url::Url> {
     let parsed = url::Url::parse(value.trim()).ok()?;
-    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none()
-        || !parsed.username().is_empty() || parsed.password().is_some()
-        || parsed.query().is_some() || parsed.fragment().is_some() { return None; }
-    if parsed.scheme() == "http" && !loopback_url(&parsed) { return None; }
+    if !matches!(parsed.scheme(), "https" | "http")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    if parsed.scheme() == "http" && !loopback_url(&parsed) {
+        return None;
+    }
     Some(parsed)
 }
 fn loopback_url(target: &url::Url) -> bool {
@@ -534,37 +641,68 @@ fn loopback_url(target: &url::Url) -> bool {
         _ => false,
     }
 }
-pub fn site_credentials_for_url<'a>(entries: &'a [(String, String, String)], target: &url::Url) -> Option<(&'a str, &'a str)> {
-    entries.iter().filter_map(|(prefix, user, password)| {
-        let prefix = site_credential_prefix(prefix)?;
-        let tail = target.path().strip_prefix(prefix.path())?;
-        let path_ok = prefix.path().ends_with('/') || tail.is_empty() || tail.starts_with('/');
-        (prefix.origin() == target.origin() && path_ok).then_some((prefix.path().len(), user.as_str(), password.as_str()))
-    }).max_by_key(|(length, _, _)| *length).map(|(_, user, password)| (user, password))
+pub fn site_credentials_for_url<'a>(
+    entries: &'a [(String, String, String)],
+    target: &url::Url,
+) -> Option<(&'a str, &'a str)> {
+    entries
+        .iter()
+        .filter_map(|(prefix, user, password)| {
+            let prefix = site_credential_prefix(prefix)?;
+            let tail = target.path().strip_prefix(prefix.path())?;
+            let path_ok = prefix.path().ends_with('/') || tail.is_empty() || tail.starts_with('/');
+            (prefix.origin() == target.origin() && path_ok).then_some((
+                prefix.path().len(),
+                user.as_str(),
+                password.as_str(),
+            ))
+        })
+        .max_by_key(|(length, _, _)| *length)
+        .map(|(_, user, password)| (user, password))
 }
 impl HttpRequestOptions {
     pub fn validate(&self, original: &str) -> io::Result<()> {
         self.proxy.validate()?;
-        if !self.reference.is_empty() && (self.reference.len() > 32768 || self.reference.chars().any(char::is_control)
-            || !url::Url::parse(&self.reference).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.username().is_empty() && u.password().is_none())) {
+        if !self.reference.is_empty()
+            && (self.reference.len() > 32768
+                || self.reference.chars().any(char::is_control)
+                || !url::Url::parse(&self.reference).is_ok_and(|u| {
+                    matches!(u.scheme(), "http" | "https")
+                        && u.host_str().is_some()
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                }))
+        {
             return Err(invalid("Informe uma referência HTTP ou HTTPS válida."));
         }
-        if self.username.len() > 1024 || self.username.contains(':') || self.username.chars().any(char::is_control)
-            || self.password.as_ref().is_some_and(|p| p.len() > 4096 || p.chars().any(char::is_control)) {
+        if self.username.len() > 1024
+            || self.username.contains(':')
+            || self.username.chars().any(char::is_control)
+            || self
+                .password
+                .as_ref()
+                .is_some_and(|p| p.len() > 4096 || p.chars().any(char::is_control))
+        {
             return Err(invalid("Usuário ou senha inválidos."));
         }
         if !self.username.is_empty() && !original.starts_with("https://") {
             return Err(invalid("A autenticação por usuário e senha exige HTTPS."));
         }
         if !self.username.is_empty() && self.password.as_ref().is_none_or(|p| p.is_empty()) {
-            return Err(invalid("Informe novamente a senha nas propriedades do arquivo."));
+            return Err(invalid(
+                "Informe novamente a senha nas propriedades do arquivo.",
+            ));
         }
         if self.username.is_empty() && self.password.as_ref().is_some_and(|p| !p.is_empty()) {
             return Err(invalid("Informe o usuário para utilizar uma senha."));
         }
-        if original.starts_with("http://") && !self.reference.is_empty()
-            && url::Url::parse(&self.reference).is_ok_and(|u| u.scheme() == "https") {
-            return Err(invalid("Uma referência HTTPS não pode ser enviada a um download HTTP."));
+        if original.starts_with("http://")
+            && !self.reference.is_empty()
+            && url::Url::parse(&self.reference).is_ok_and(|u| u.scheme() == "https")
+        {
+            return Err(invalid(
+                "Uma referência HTTPS não pode ser enviada a um download HTTP.",
+            ));
         }
         Ok(())
     }
@@ -572,7 +710,8 @@ impl HttpRequestOptions {
         self.validate(original)?;
         let mut headers = headers.to_owned();
         if !self.reference.is_empty() {
-            let mut reference = url::Url::parse(&self.reference).map_err(|_| invalid("Referência inválida."))?;
+            let mut reference =
+                url::Url::parse(&self.reference).map_err(|_| invalid("Referência inválida."))?;
             reference.set_fragment(None);
             // Avoid sending a secure page URL over unencrypted HTTP.
             if original.starts_with("https://") || reference.scheme() == "http" {
@@ -580,13 +719,26 @@ impl HttpRequestOptions {
             }
         }
         if !self.username.is_empty() {
-            let plain = format!("{}:{}", self.username, self.password.as_deref().unwrap_or_default());
-            headers.push_str(&format!("Authorization: Basic {}\r\n", http_base64::base64_encode(plain.as_bytes())));
+            let plain = format!(
+                "{}:{}",
+                self.username,
+                self.password.as_deref().unwrap_or_default()
+            );
+            headers.push_str(&format!(
+                "Authorization: Basic {}\r\n",
+                http_base64::base64_encode(plain.as_bytes())
+            ));
         }
         if !self.browser_headers.is_empty() {
             let target = url::Url::parse(original).map_err(|_| invalid("URL inválida."))?;
             if target.scheme() == "https"
-                && matches!(target.host_str(), Some("drive.usercontent.google.com" | "takeout-download-drive.usercontent.google.com"))
+                && matches!(
+                    target.host_str(),
+                    Some(
+                        "drive.usercontent.google.com"
+                            | "takeout-download-drive.usercontent.google.com"
+                    )
+                )
             {
                 headers.push_str(&self.browser_headers);
             }
@@ -595,27 +747,69 @@ impl HttpRequestOptions {
     }
 }
 // Diagnostic for the two Drive download hosts. Never record URLs, raw ETags,
- // cookies, request headers containing values, or response bodies.
+// cookies, request headers containing values, or response bodies.
 fn trace_google_range(url: &str, request: Handle, status: u32, sent: &str) {
-    if !google_range_url(url) { return; }
+    if !google_range_url(url) {
+        return;
+    }
     let get = |name| unsafe { header(request, name).ok().flatten() };
     let etag = get("ETag");
     let modified = get("Last-Modified");
     let date = get("Date");
-    let range = sent.lines().find_map(|line| line.strip_prefix("Range: ")).unwrap_or("none");
-    let range = if range == "none" || range.strip_prefix("bytes=").is_some_and(|value| value.bytes().all(|b| b.is_ascii_digit() || b == b'-')) { range } else { "other" };
+    let range = sent
+        .lines()
+        .find_map(|line| line.strip_prefix("Range: "))
+        .unwrap_or("none");
+    let range = if range == "none"
+        || range
+            .strip_prefix("bytes=")
+            .is_some_and(|value| value.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+    {
+        range
+    } else {
+        "other"
+    };
     let content_range = get("Content-Range").and_then(|v| parse_content_range(&v).ok());
-    let accept_ranges = get("Accept-Ranges").map(|v| if v.eq_ignore_ascii_case("bytes") { "bytes" } else if v.eq_ignore_ascii_case("none") { "none" } else { "other" });
-    let etag_kind = if etag.is_none() { "absent" } else if strong_etag(etag.clone()).is_some() { "strong" } else if etag.as_deref().is_some_and(|tag| tag.starts_with("W/")) { "weak" } else { "nonstandard" };
-    let modified_kind = if modified.is_none() { "absent" } else if strong_modified_date(modified.clone(), date.clone()).is_some() { "strong-date" } else { "unverified-date" };
+    let accept_ranges = get("Accept-Ranges").map(|v| {
+        if v.eq_ignore_ascii_case("bytes") {
+            "bytes"
+        } else if v.eq_ignore_ascii_case("none") {
+            "none"
+        } else {
+            "other"
+        }
+    });
+    let etag_kind = if etag.is_none() {
+        "absent"
+    } else if strong_etag(etag.clone()).is_some() {
+        "strong"
+    } else if etag.as_deref().is_some_and(|tag| tag.starts_with("W/")) {
+        "weak"
+    } else {
+        "nonstandard"
+    };
+    let modified_kind = if modified.is_none() {
+        "absent"
+    } else if strong_modified_date(modified.clone(), date.clone()).is_some() {
+        "strong-date"
+    } else {
+        "unverified-date"
+    };
     let length = unsafe { content_length(request).ok().flatten() };
     let identity = identity_encoding(request).unwrap_or(false);
     let has_cookie = sent.lines().any(|line| line.starts_with("Cookie:"));
     let has_if_range = sent.lines().any(|line| line.starts_with("If-Range:"));
     let archive_scope = google_archive_url(url);
     let msg = format!("status={status} request_range={range} cookie={has_cookie} if_range={has_if_range} content_length={length:?} content_range={content_range:?} accept_ranges={accept_ranges:?} etag={etag_kind} last_modified={modified_kind} identity={identity} google_zip_scope={archive_scope}");
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("flowdm-google-range.log")) {
-        if file.metadata().is_ok_and(|metadata| metadata.len() < 131_072) {
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("flowdm-google-range.log"))
+    {
+        if file
+            .metadata()
+            .is_ok_and(|metadata| metadata.len() < 131_072)
+        {
             let _ = writeln!(file, "{msg}");
         }
     }
@@ -645,23 +839,40 @@ fn open_get(
         let parsed = parse_url(&wire_url)?;
         let browser_agent = headers.lines().find_map(|line| {
             let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("User-Agent").then(|| value.trim())
+            name.eq_ignore_ascii_case("User-Agent")
+                .then(|| value.trim())
         });
-        let user_agent = wide(browser_agent.unwrap_or(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))));
+        let user_agent =
+            wide(browser_agent.unwrap_or(concat!("FlowDM/", env!("CARGO_PKG_VERSION"))));
         // WinHTTP supplies its own User-Agent from the session. Avoid a duplicate.
-        let mut wire_headers: String = headers.lines()
-            .filter(|line| !line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("User-Agent")))
+        let mut wire_headers: String = headers
+            .lines()
+            .filter(|line| {
+                !line
+                    .split_once(':')
+                    .is_some_and(|(name, _)| name.eq_ignore_ascii_case("User-Agent"))
+            })
             .map(|line| format!("{line}\r\n"))
             .collect();
         let (access, proxy) = options.proxy.route(&current);
         // Resolve credentials for each request, including redirects, without
         // modifying the task history or carrying a credential to another origin.
-        if current.origin() == original_origin && options.username.is_empty()
+        if current.origin() == original_origin
+            && options.username.is_empty()
             && (current.scheme() == "https" || (loopback_url(&current) && access == 1))
-            && !headers.lines().any(|line| line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("Authorization"))) {
-            if let Some((user, password)) = site_credentials_for_url(&options.site_credentials, &current) {
+            && !headers.lines().any(|line| {
+                line.split_once(':')
+                    .is_some_and(|(name, _)| name.eq_ignore_ascii_case("Authorization"))
+            })
+        {
+            if let Some((user, password)) =
+                site_credentials_for_url(&options.site_credentials, &current)
+            {
                 let plain = format!("{user}:{password}");
-                wire_headers.push_str(&format!("Authorization: Basic {}\r\n", http_base64::base64_encode(plain.as_bytes())));
+                wire_headers.push_str(&format!(
+                    "Authorization: Basic {}\r\n",
+                    http_base64::base64_encode(plain.as_bytes())
+                ));
             }
         }
         let proxy_name = proxy.as_deref().map(wide);
@@ -694,10 +905,23 @@ fn open_get(
             let mut disabled = if explicit_auth { 3u32 } else { 7u32 };
             if explicit_auth {
                 let mut policy = 2u32;
-                check(WinHttpSetOption(request.0, 77, (&mut policy as *mut u32).cast(), 4))?;
-                for (option, value) in [(0x1002, &options.proxy.username), (0x1003, &options.proxy.password)] {
+                check(WinHttpSetOption(
+                    request.0,
+                    77,
+                    (&mut policy as *mut u32).cast(),
+                    4,
+                ))?;
+                for (option, value) in [
+                    (0x1002, &options.proxy.username),
+                    (0x1003, &options.proxy.password),
+                ] {
                     let value = wide(value);
-                    check(WinHttpSetOption(request.0, option, value.as_ptr() as Handle, (value.len() - 1) as u32))?;
+                    check(WinHttpSetOption(
+                        request.0,
+                        option,
+                        value.as_ptr() as Handle,
+                        (value.len() - 1) as u32,
+                    ))?;
                 }
             }
             check(WinHttpSetOption(
@@ -769,7 +993,9 @@ pub struct TransferState {
 }
 impl TransferState {
     pub fn can_replace_link(&self, current: &str, candidate: &str) -> bool {
-        self.file.is_some() && self.bytes > 0 && self.total.is_some_and(|total| self.bytes <= total)
+        self.file.is_some()
+            && self.bytes > 0
+            && self.total.is_some_and(|total| self.bytes <= total)
             && strong_etag(self.validator.clone()).is_some()
             && same_resume_resource(self.source_url.as_deref().unwrap_or(current), candidate)
     }
@@ -777,20 +1003,28 @@ impl TransferState {
         if !self.can_replace_link(current, candidate) || current == candidate {
             return Err(invalid("Novo endereço incompatível com o parcial: é necessário o mesmo servidor, caminho e ETag forte."));
         }
-        if self.source_url.is_none() { self.source_url = Some(current.to_owned()); }
+        if self.source_url.is_none() {
+            self.source_url = Some(current.to_owned());
+        }
         Ok(())
     }
     fn is_replaced_link(&self, url: &str) -> bool {
-        self.source_url.as_deref().is_some_and(|source| source != url)
+        self.source_url
+            .as_deref()
+            .is_some_and(|source| source != url)
     }
     pub(crate) fn can_retry_network(&self, url: &str) -> bool {
         self.file.is_some()
-            && self.total.is_some_and(|total| total > 0 && self.bytes <= total)
+            && self
+                .total
+                .is_some_and(|total| total > 0 && self.bytes <= total)
             && valid_resume_validator(url, self.validator.as_deref())
     }
 
     pub(crate) fn sync_partial(&self) -> io::Result<()> {
-        if let Some(file) = &self.file { file.sync_all()?; }
+        if let Some(file) = &self.file {
+            file.sync_all()?;
+        }
         Ok(())
     }
     pub fn discard_partial(&mut self) -> io::Result<()> {
@@ -815,15 +1049,34 @@ impl TransferState {
     pub fn new(destination: &Path) -> io::Result<Self> {
         validate_destination(destination)?;
         let part = part_path(destination);
-        let file = OpenOptions::new().write(true).read(true).create_new(true).share_mode(0).open(&part)?;
-        Ok(Self { bytes: 0, total: None, validator: None, source_url: None, segments: None,
-            destination: destination.to_owned(), part, file: Some(file), server_modified: None,
-            use_server_creation_date: false })
+        let file = OpenOptions::new()
+            .write(true)
+            .read(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&part)?;
+        Ok(Self {
+            bytes: 0,
+            total: None,
+            validator: None,
+            source_url: None,
+            segments: None,
+            destination: destination.to_owned(),
+            part,
+            file: Some(file),
+            server_modified: None,
+            use_server_creation_date: false,
+        })
     }
-    pub fn new_in_temporary_directory(destination: &Path, temporary_directory: &Path) -> io::Result<Self> {
+    pub fn new_in_temporary_directory(
+        destination: &Path,
+        temporary_directory: &Path,
+    ) -> io::Result<Self> {
         validate_destination(destination)?;
         if !temporary_directory.is_absolute() {
-            return Err(invalid("A pasta temporária precisa ser um caminho absoluto."));
+            return Err(invalid(
+                "A pasta temporária precisa ser um caminho absoluto.",
+            ));
         }
         fs::create_dir_all(temporary_directory)?;
         let part = temporary_part_path(destination, temporary_directory);
@@ -882,7 +1135,11 @@ fn response_modified_time(request: Handle) -> Option<std::time::SystemTime> {
 fn parse_server_modified_time(value: &str) -> Option<std::time::SystemTime> {
     httpdate::parse_http_date(value.trim()).ok()
 }
-fn apply_server_creation_time(file: &File, enabled: bool, modified: Option<std::time::SystemTime>) -> io::Result<()> {
+fn apply_server_creation_time(
+    file: &File,
+    enabled: bool,
+    modified: Option<std::time::SystemTime>,
+) -> io::Result<()> {
     if enabled {
         if let Some(created) = modified {
             file.set_times(std::fs::FileTimes::new().set_created(created))?;
@@ -911,7 +1168,11 @@ fn publish_partial(state: &TransferState) -> io::Result<()> {
                 .open(&state.part)?;
             &reopened_source
         };
-        apply_server_creation_time(source, state.use_server_creation_date, state.server_modified)?;
+        apply_server_creation_time(
+            source,
+            state.use_server_creation_date,
+            state.server_modified,
+        )?;
         let mut input = source.try_clone()?;
         input.seek(SeekFrom::Start(0))?;
         let mut output = OpenOptions::new()
@@ -922,12 +1183,25 @@ fn publish_partial(state: &TransferState) -> io::Result<()> {
             .open(&stage)?;
         io::copy(&mut input, &mut output)?;
         output.sync_all()?;
-        apply_server_creation_time(&output, state.use_server_creation_date, state.server_modified)?;
+        apply_server_creation_time(
+            &output,
+            state.use_server_creation_date,
+            state.server_modified,
+        )?;
         drop(output);
         // The stage lives beside the destination, so this remains an atomic
         // same-volume move even when the selected temporary folder is elsewhere.
-        let source_wide = stage.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
-        let destination_wide = state.destination.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+        let source_wide = stage
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<_>>();
+        let destination_wide = state
+            .destination
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<_>>();
         if unsafe { MoveFileW(source_wide.as_ptr(), destination_wide.as_ptr()) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -966,14 +1240,20 @@ impl RateSchedule {
         Duration::from_nanos(nanos.min(u64::MAX as u128) as u64)
     }
     fn grant(&mut self, now: Instant, capacity: usize) -> Result<usize, Duration> {
-        if self.numerator == 0 { return Ok(capacity); }
+        if self.numerator == 0 {
+            return Ok(capacity);
+        }
         if let Some((last, bytes)) = self.last_grant {
             let elapsed = now.saturating_duration_since(last);
             let delay = self.duration(bytes);
-            if elapsed < delay { return Err(delay - elapsed); }
+            if elapsed < delay {
+                return Err(delay - elapsed);
+            }
         }
         let amount = (self.numerator as u128 / self.denominator.max(1) as u128 / 10)
-            .max(1).min(65536).min(capacity as u128) as usize;
+            .max(1)
+            .min(65536)
+            .min(capacity as u128) as usize;
         self.last_grant = Some((now, amount));
         Ok(amount)
     }
@@ -989,7 +1269,9 @@ struct ReadPermit<'a> {
 }
 impl ReadPermit<'_> {
     fn commit(&mut self, actual: usize) -> io::Result<()> {
-        if let Some(quota) = self.quota.take() { quota.commit(actual)?; }
+        if let Some(quota) = self.quota.take() {
+            quota.commit(actual)?;
+        }
         Ok(())
     }
 }
@@ -1009,44 +1291,90 @@ mod speed_pacing_tests {
     #[test]
     fn fractional_schedule_and_window_bound() {
         let start = Instant::now();
-        let mut schedules: Vec<_> = (0..3).map(|_| RateSchedule { numerator: 1024, denominator: 3, ..RateSchedule::default() }).collect();
+        let mut schedules: Vec<_> = (0..3)
+            .map(|_| RateSchedule {
+                numerator: 1024,
+                denominator: 3,
+                ..RateSchedule::default()
+            })
+            .collect();
         let mut grants = Vec::new();
         for tick in 0..=5000 {
             for schedule in &mut schedules {
-                if let Ok(bytes) = schedule.grant(start + Duration::from_millis(tick), 65536) { grants.push((tick, bytes)); }
+                if let Ok(bytes) = schedule.grant(start + Duration::from_millis(tick), 65536) {
+                    grants.push((tick, bytes));
+                }
             }
         }
-        for window in [1000,5000] {
-            for start in 0..=5000-window {
-                let bytes: usize = grants.iter().filter(|(at,_)| *at >= start && *at < start+window).map(|(_,n)|*n).sum();
+        for window in [1000, 5000] {
+            for start in 0..=5000 - window {
+                let bytes: usize = grants
+                    .iter()
+                    .filter(|(at, _)| *at >= start && *at < start + window)
+                    .map(|(_, n)| *n)
+                    .sum();
                 assert!(bytes <= 1024 * window as usize / 1000 + 3 * 34);
             }
         }
-        let mut tiny = RateSchedule{numerator:1,denominator:3,..RateSchedule::default()};
-        assert_eq!(tiny.grant(start,65536),Ok(1));
-        assert_eq!(tiny.grant(start+Duration::from_secs(1),65536),Err(Duration::from_secs(2)));
-        assert_eq!(tiny.grant(start+Duration::from_secs(3),65536),Ok(1));
+        let mut tiny = RateSchedule {
+            numerator: 1,
+            denominator: 3,
+            ..RateSchedule::default()
+        };
+        assert_eq!(tiny.grant(start, 65536), Ok(1));
+        assert_eq!(
+            tiny.grant(start + Duration::from_secs(1), 65536),
+            Err(Duration::from_secs(2))
+        );
+        assert_eq!(tiny.grant(start + Duration::from_secs(3), 65536), Ok(1));
     }
     #[test]
     fn active_changes_and_interruptible_wait() {
         let control = Arc::new(TransferControl::new());
         control.set_rate_limit_ratio(1, 100);
-        assert_eq!(control.paced_read_len(65536, || false).unwrap().map(|p| p.amount), Some(1));
+        assert_eq!(
+            control
+                .paced_read_len(65536, || false)
+                .unwrap()
+                .map(|p| p.amount),
+            Some(1)
+        );
         control.set_rate_limit_ratio(1_000_000, 1);
         assert!(control.paced_read_len(65536, || false).unwrap().is_some());
         control.set_rate_limit(None);
-        assert_eq!(control.paced_read_len(65536, || false).unwrap().map(|p| p.amount), Some(65536));
-        for cancel in [false,true] {
-            let control=Arc::new(TransferControl::new());
-            control.set_rate_limit_ratio(1,100);
-            assert_eq!(control.paced_read_len(65536,||false).unwrap().map(|p| p.amount),Some(1));
-            let other=control.clone();
-            let worker=std::thread::spawn(move||other.paced_read_len(65536,||false).unwrap().map(|p| p.amount));
+        assert_eq!(
+            control
+                .paced_read_len(65536, || false)
+                .unwrap()
+                .map(|p| p.amount),
+            Some(65536)
+        );
+        for cancel in [false, true] {
+            let control = Arc::new(TransferControl::new());
+            control.set_rate_limit_ratio(1, 100);
+            assert_eq!(
+                control
+                    .paced_read_len(65536, || false)
+                    .unwrap()
+                    .map(|p| p.amount),
+                Some(1)
+            );
+            let other = control.clone();
+            let worker = std::thread::spawn(move || {
+                other
+                    .paced_read_len(65536, || false)
+                    .unwrap()
+                    .map(|p| p.amount)
+            });
             std::thread::sleep(Duration::from_millis(30));
-            let start=Instant::now();
-            if cancel { control.cancel(); } else { control.pause(); }
-            assert_eq!(worker.join().unwrap(),None);
-            assert!(start.elapsed()<Duration::from_millis(250));
+            let start = Instant::now();
+            if cancel {
+                control.cancel();
+            } else {
+                control.pause();
+            }
+            assert_eq!(worker.join().unwrap(), None);
+            assert!(start.elapsed() < Duration::from_millis(250));
         }
     }
 }
@@ -1071,7 +1399,10 @@ impl TransferControl {
         Self::default()
     }
     pub fn with_request_options(request_options: HttpRequestOptions) -> Self {
-        Self { request_options, ..Self::default() }
+        Self {
+            request_options,
+            ..Self::default()
+        }
     }
     pub fn set_resume_capability(&self, capability: Option<bool>) {
         let value = match capability {
@@ -1094,16 +1425,27 @@ impl TransferControl {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
-    pub fn set_volume_quota(&self, quota: Arc<crate::volume_quota::VolumeQuota>, task_id: u64, manual: bool) {
+    pub fn set_volume_quota(
+        &self,
+        quota: Arc<crate::volume_quota::VolumeQuota>,
+        task_id: u64,
+        manual: bool,
+    ) {
         *self.volume_quota.lock().unwrap() = Some(quota);
         self.quota_task_id.store(task_id, Ordering::Release);
         self.quota_manual.store(manual, Ordering::Release);
     }
     pub(crate) fn pause_for_quota_if_full(&self) -> io::Result<bool> {
-        let Some(quota) = self.volume_quota.lock().unwrap().clone() else { return Ok(false); };
-        if !quota.status()?.full { return Ok(false); }
+        let Some(quota) = self.volume_quota.lock().unwrap().clone() else {
+            return Ok(false);
+        };
+        if !quota.status()?.full {
+            return Ok(false);
+        }
         let id = self.quota_task_id.load(Ordering::Acquire);
-        if id != 0 { quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?; }
+        if id != 0 {
+            quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?;
+        }
         self.quota_paused.store(true, Ordering::Release);
         Ok(true)
     }
@@ -1115,43 +1457,69 @@ impl TransferControl {
         let mut schedule = self.rate_schedule.lock().unwrap();
         schedule.numerator = numerator;
         schedule.denominator = denominator.max(1);
-        if numerator == 0 { schedule.last_grant = None; }
+        if numerator == 0 {
+            schedule.last_grant = None;
+        }
     }
-    fn paced_read_len(&self, capacity: usize, interrupted: impl Fn() -> bool) -> io::Result<Option<ReadPermit<'_>>> {
+    fn paced_read_len(
+        &self,
+        capacity: usize,
+        interrupted: impl Fn() -> bool,
+    ) -> io::Result<Option<ReadPermit<'_>>> {
         loop {
-            if self.stopped().is_some() || interrupted() { return Ok(None); }
+            if self.stopped().is_some() || interrupted() {
+                return Ok(None);
+            }
             let grant = {
                 let mut schedule = self.rate_schedule.lock().unwrap();
                 let limited = schedule.numerator != 0;
-                if limited && schedule.in_flight > 0 { None }
-                else { match schedule.grant(Instant::now(), capacity) {
-                    Ok(amount) => {
-                        schedule.in_flight += 1;
-                        Some(Ok((amount, limited)))
+                if limited && schedule.in_flight > 0 {
+                    None
+                } else {
+                    match schedule.grant(Instant::now(), capacity) {
+                        Ok(amount) => {
+                            schedule.in_flight += 1;
+                            Some(Ok((amount, limited)))
+                        }
+                        Err(wait) => Some(Err(wait)),
                     }
-                    Err(wait) => Some(Err(wait)),
-                }}
+                }
             };
             let (amount, limited) = match grant {
-                None => { std::thread::sleep(Duration::from_millis(2)); continue; }
-                Some(Err(wait)) => { std::thread::sleep(wait.min(Duration::from_millis(20))); continue; }
+                None => {
+                    std::thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
+                Some(Err(wait)) => {
+                    std::thread::sleep(wait.min(Duration::from_millis(20)));
+                    continue;
+                }
                 Some(Ok(grant)) => grant,
             };
-            let mut permit = ReadPermit { schedule: &self.rate_schedule, amount, limited, quota: None };
+            let mut permit = ReadPermit {
+                schedule: &self.rate_schedule,
+                amount,
+                limited,
+                quota: None,
+            };
             let quota = self.volume_quota.lock().unwrap().clone();
             let quota = match quota {
                 Some(quota) => match quota.reserve(amount)? {
                     Some(reservation) => Some(reservation),
                     None => {
                         let id = self.quota_task_id.load(Ordering::Acquire);
-                        if id != 0 { quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?; }
+                        if id != 0 {
+                            quota.mark_paused(id, self.quota_manual.load(Ordering::Acquire))?;
+                        }
                         self.quota_paused.store(true, Ordering::Release);
                         return Ok(None);
                     }
                 },
                 None => None,
             };
-            permit.amount = quota.as_ref().map_or(amount, |quota_permit| quota_permit.amount);
+            permit.amount = quota
+                .as_ref()
+                .map_or(amount, |quota_permit| quota_permit.amount);
             permit.quota = quota;
             return Ok(Some(permit));
         }
@@ -1195,7 +1563,9 @@ pub fn run_transfer_into(
     progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<TransferOutcome> {
     if state.is_replaced_link(url) && state.total != Some(state.bytes) {
-        if let Some(outcome) = verify_renewed_link(url, state, &control)? { return Ok(outcome); }
+        if let Some(outcome) = verify_renewed_link(url, state, &control)? {
+            return Ok(outcome);
+        }
     }
     run_transfer_into_with_probe(url, state, control, None, false, progress)
 }
@@ -1229,12 +1599,17 @@ fn run_transfer_into_with_probe(
         return Ok(TransferOutcome::Completed);
     }
     let resuming = retry || state.bytes > 0;
-    if resuming && (!valid_resume_validator(url, state.validator.as_deref()) || state.total.is_none_or(|n| state.bytes > n))
+    if resuming
+        && (!valid_resume_validator(url, state.validator.as_deref())
+            || state.total.is_none_or(|n| state.bytes > n))
     {
         return Err(invalid("Estado não retomável."));
     }
     let headers = if resuming {
-        let mut headers = format!("Accept-Encoding: identity\r\nRange: bytes={}-\r\n", state.bytes);
+        let mut headers = format!(
+            "Accept-Encoding: identity\r\nRange: bytes={}-\r\n",
+            state.bytes
+        );
         append_if_range(&mut headers, state.validator.as_ref().unwrap());
         headers
     } else {
@@ -1258,12 +1633,16 @@ fn run_transfer_into_with_probe(
             control.set_resume_capability(Some(false));
             return Err(invalid("Servidor retornou HTTP 200 em vez de HTTP 206; parcial preservado. Atualize o endereço de download."));
         }
-        if let Some(modified) = response_modified_time(request.0) { state.server_modified = Some(modified); }
+        if let Some(modified) = response_modified_time(request.0) {
+            state.server_modified = Some(modified);
+        }
         let validator = response_validator(request.0, url)?;
         let restarted_from_zero = resuming && status == 200;
         if restarted_from_zero && validator.is_none() {
             control.set_resume_capability(Some(false));
-            return Err(invalid("Resposta 200 sem validador forte para reinício seguro."));
+            return Err(invalid(
+                "Resposta 200 sem validador forte para reinício seguro.",
+            ));
         }
         if resuming && status == 206 {
             let parsed = match header(request.0, "Content-Range")?
@@ -1281,7 +1660,9 @@ fn run_transfer_into_with_probe(
                 control.set_resume_capability(Some(false));
                 return Err(invalid("Content-Range não corresponde ao estado original."));
             }
-            if validator.as_ref().is_none_or(|v| Some(v) != state.validator.as_ref())
+            if validator
+                .as_ref()
+                .is_none_or(|v| Some(v) != state.validator.as_ref())
             {
                 control.set_resume_capability(Some(false));
                 return Err(invalid("ETag ausente ou divergente durante a retomada."));
@@ -1303,18 +1684,16 @@ fn run_transfer_into_with_probe(
                 remove_recovery(&state.destination)?;
             }
             state.total = content_length(request.0)?;
-            state.validator = if response.redirected {
-                None
-            } else {
-                validator
-            };
+            state.validator = if response.redirected { None } else { validator };
         }
         let response_len = content_length(request.0)?;
         if resuming && !identity_encoding(request.0)? {
             control.set_resume_capability(Some(false));
             return Err(invalid("Codificação incompatível com a retomada."));
         }
-        if resuming && !restarted_from_zero && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
+        if resuming
+            && !restarted_from_zero
+            && response_len.is_some_and(|n| n != state.total.unwrap() - state.bytes)
         {
             control.set_resume_capability(Some(false));
             return Err(invalid("Content-Length incompatível com a retomada."));
@@ -1322,16 +1701,19 @@ fn run_transfer_into_with_probe(
         let verified = verified_range.as_ref().is_some_and(|(total, tag)| {
             state.total == Some(*total) && state.validator.as_ref() == Some(tag)
         });
-        let capability = if state.validator.is_none() || state.total.is_none()
-            || !identity_encoding(request.0)? {
-            Some(false)
-        } else if status == 206 || verified {
-            Some(true)
-        } else if header(request.0, "Accept-Ranges")?.is_some_and(|v| v.eq_ignore_ascii_case("none")) {
-            Some(false)
-        } else {
-            None // A declaration alone does not confirm a partial response.
-        };
+        let capability =
+            if state.validator.is_none() || state.total.is_none() || !identity_encoding(request.0)?
+            {
+                Some(false)
+            } else if status == 206 || verified {
+                Some(true)
+            } else if header(request.0, "Accept-Ranges")?
+                .is_some_and(|v| v.eq_ignore_ascii_case("none"))
+            {
+                Some(false)
+            } else {
+                None // A declaration alone does not confirm a partial response.
+            };
         control.set_resume_capability(capability);
         file.seek(SeekFrom::Start(state.bytes))?;
         progress(state.bytes, state.total);
@@ -1458,7 +1840,13 @@ pub fn download(
     let mut temporary = destination.as_os_str().to_os_string();
     temporary.push(".part");
     let temporary = std::path::PathBuf::from(temporary);
-    let response = open_get(url, "Accept-Encoding: identity\r\n", true, &HttpRequestOptions::default(), || false)?;
+    let response = open_get(
+        url,
+        "Accept-Encoding: identity\r\n",
+        true,
+        &HttpRequestOptions::default(),
+        || false,
+    )?;
     let request = &response.request;
     let status = response.status;
     unsafe {
@@ -1524,48 +1912,105 @@ mod tests {
     fn configured_proxy_routes_http_and_requires_authentication() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let proxy = DownloadProxy { mode: 2, host: "127.0.0.1".into(), port: port.to_string(), username: "fixture".into(), password: "test-secret".into(), http: true, https: true, ..Default::default() };
+        let proxy = DownloadProxy {
+            mode: 2,
+            host: "127.0.0.1".into(),
+            port: port.to_string(),
+            username: "fixture".into(),
+            password: "test-secret".into(),
+            http: true,
+            https: true,
+            ..Default::default()
+        };
         let worker = std::thread::spawn(move || {
             for _ in 0..2 {
                 let (mut socket, _) = listener.accept().unwrap();
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
                 let mut request = Vec::new();
                 while !request.ends_with(b"\r\n\r\n") {
-                    let mut byte = [0]; socket.read_exact(&mut byte).unwrap(); request.push(byte[0]);
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
                 }
                 let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
                 assert!(request.starts_with("get http://proxy-target.invalid/file http/"));
                 if request.contains("proxy-authorization: basic zml4dhvyztp0zxn0lxnly3jlda==") {
-                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+                    socket
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                        )
+                        .unwrap();
                     return;
                 }
                 socket.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             }
             panic!("proxy authentication missing");
         });
-        let options = HttpRequestOptions { proxy, ..Default::default() };
-        let response = open_get("http://proxy-target.invalid/file", "", true, &options, || false).unwrap();
+        let options = HttpRequestOptions {
+            proxy,
+            ..Default::default()
+        };
+        let response = open_get(
+            "http://proxy-target.invalid/file",
+            "",
+            true,
+            &options,
+            || false,
+        )
+        .unwrap();
         assert_eq!(response.status, 200);
         worker.join().unwrap();
     }
     #[test]
     fn proxy_routing_is_per_protocol_and_bypass() {
-        let p = DownloadProxy { mode: 2, host: "localhost".into(), port: "8080".into(), http: true, https: false, bypass: "local.test".into(), ..Default::default() };
-        assert_eq!(p.route(&url::Url::parse("http://remote.test/x").unwrap()).0, 3);
-        assert_eq!(p.route(&url::Url::parse("https://remote.test/x").unwrap()).0, 1);
-        assert_eq!(p.route(&url::Url::parse("http://local.test/x").unwrap()).0, 1);
+        let p = DownloadProxy {
+            mode: 2,
+            host: "localhost".into(),
+            port: "8080".into(),
+            http: true,
+            https: false,
+            bypass: "local.test".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            p.route(&url::Url::parse("http://remote.test/x").unwrap()).0,
+            3
+        );
+        assert_eq!(
+            p.route(&url::Url::parse("https://remote.test/x").unwrap())
+                .0,
+            1
+        );
+        assert_eq!(
+            p.route(&url::Url::parse("http://local.test/x").unwrap()).0,
+            1
+        );
     }
     #[test]
     fn configured_proxy_authenticates_https_connect() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let proxy = DownloadProxy { mode: 2, host: "127.0.0.1".into(), port: listener.local_addr().unwrap().port().to_string(), username: "fixture".into(), password: "test-secret".into(), https: true, ..Default::default() };
+        let proxy = DownloadProxy {
+            mode: 2,
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port().to_string(),
+            username: "fixture".into(),
+            password: "test-secret".into(),
+            https: true,
+            ..Default::default()
+        };
         let worker = std::thread::spawn(move || {
             for _ in 0..2 {
                 let (mut socket, _) = listener.accept().unwrap();
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
                 let mut head = Vec::new();
                 while !head.ends_with(b"\r\n\r\n") {
-                    let mut byte = [0]; socket.read_exact(&mut byte).unwrap(); head.push(byte[0]);
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
                 }
                 let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
                 assert!(head.starts_with("connect proxy-target.invalid:443 http/"));
@@ -1577,9 +2022,20 @@ mod tests {
             }
             false
         });
-        let options = HttpRequestOptions { proxy, ..Default::default() };
-        let result = open_get("https://proxy-target.invalid/file", "", true, &options, || false);
-        if let Err(error) = result { assert!(!error.to_string().contains("test-secret")); }
+        let options = HttpRequestOptions {
+            proxy,
+            ..Default::default()
+        };
+        let result = open_get(
+            "https://proxy-target.invalid/file",
+            "",
+            true,
+            &options,
+            || false,
+        );
+        if let Err(error) = result {
+            assert!(!error.to_string().contains("test-secret"));
+        }
         assert!(worker.join().unwrap());
     }
     fn output() -> std::path::PathBuf {
@@ -1628,8 +2084,16 @@ mod tests {
     #[test]
     fn registered_site_credentials_select_longest_path_and_origin() {
         let entries = vec![
-            ("https://example.test/".into(), "general".into(), "secret".into()),
-            ("https://example.test/private".into(), "specific".into(), "secret".into()),
+            (
+                "https://example.test/".into(),
+                "general".into(),
+                "secret".into(),
+            ),
+            (
+                "https://example.test/private".into(),
+                "specific".into(),
+                "secret".into(),
+            ),
         ];
         for (address, expected) in [
             ("https://example.test/private/file", Some("specific")),
@@ -1639,7 +2103,11 @@ mod tests {
             ("https://example.test.evil/private/file", None),
             ("http://example.test/private/file", None),
         ] {
-            assert_eq!(site_credentials_for_url(&entries, &url::Url::parse(address).unwrap()).map(|(user, _)| user), expected);
+            assert_eq!(
+                site_credentials_for_url(&entries, &url::Url::parse(address).unwrap())
+                    .map(|(user, _)| user),
+                expected
+            );
         }
     }
 
@@ -1649,24 +2117,44 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
-            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut head = Vec::new();
             while !head.ends_with(b"\r\n\r\n") {
                 let mut byte = [0];
                 socket.read_exact(&mut byte).unwrap();
                 head.push(byte[0]);
             }
-            let expected = format!("Authorization: Basic {}", http_base64::base64_encode(b"specific:fixture-secret"));
-            let authorized = String::from_utf8_lossy(&head).lines().any(|line| line == expected);
-            let response: &[u8] = if authorized { b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok" }
-                else { b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" };
+            let expected = format!(
+                "Authorization: Basic {}",
+                http_base64::base64_encode(b"specific:fixture-secret")
+            );
+            let authorized = String::from_utf8_lossy(&head)
+                .lines()
+                .any(|line| line == expected);
+            let response: &[u8] = if authorized {
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            } else {
+                b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            };
             socket.write_all(response).unwrap();
         });
-        let options = HttpRequestOptions { site_credentials: vec![
-            (base.clone(), "general".into(), "wrong".into()),
-            (format!("{base}/private"), "specific".into(), "fixture-secret".into()),
-        ], ..Default::default() };
-        let response = open_get(&format!("{base}/private/file"), "", true, &options, || false).unwrap();
+        let options = HttpRequestOptions {
+            site_credentials: vec![
+                (base.clone(), "general".into(), "wrong".into()),
+                (
+                    format!("{base}/private"),
+                    "specific".into(),
+                    "fixture-secret".into(),
+                ),
+            ],
+            ..Default::default()
+        };
+        let response = open_get(&format!("{base}/private/file"), "", true, &options, || {
+            false
+        })
+        .unwrap();
         assert_eq!(response.status, 200);
         server.join().unwrap();
     }
@@ -1706,13 +2194,11 @@ mod tests {
         }
         let secure = url::Url::parse("https://example.com/a").unwrap();
         assert!(transfer_redirect_target(&secure, "http://example.com/b").is_err());
-        assert!(
-            transfer_redirect_target(
-                &secure,
-                "http://drive.usercontent.google.com/download?id=1"
-            )
-            .is_err()
-        );
+        assert!(transfer_redirect_target(
+            &secure,
+            "http://drive.usercontent.google.com/download?id=1"
+        )
+        .is_err());
         let drive_redirect =
             url::Url::parse("https://drive.google.com/uc?export=download&id=1").unwrap();
         assert_eq!(
@@ -1732,14 +2218,23 @@ mod tests {
             browser_headers: "Cookie: SID=session\r\nUser-Agent: Chrome/123\r\n".into(),
             ..HttpRequestOptions::default()
         };
-        let trusted = options.request_headers(
-            "https://takeout-download-drive.usercontent.google.com/download/export.zip",
-            "Accept-Encoding: identity\r\n",
-        ).unwrap();
+        let trusted = options
+            .request_headers(
+                "https://takeout-download-drive.usercontent.google.com/download/export.zip",
+                "Accept-Encoding: identity\r\n",
+            )
+            .unwrap();
         assert!(trusted.contains("Cookie: SID=session\r\n"));
-        let foreign = options.request_headers("https://example.org/file.zip", "").unwrap();
+        let foreign = options
+            .request_headers("https://example.org/file.zip", "")
+            .unwrap();
         assert!(!foreign.contains("SID=session"));
-        let insecure = options.request_headers("http://takeout-download-drive.usercontent.google.com/file.zip", "").unwrap();
+        let insecure = options
+            .request_headers(
+                "http://takeout-download-drive.usercontent.google.com/file.zip",
+                "",
+            )
+            .unwrap();
         assert!(!insecure.contains("SID=session"));
     }
     #[test]
@@ -1989,14 +2484,35 @@ mod tests {
         let new = format!("{base}?token=fresh");
         let dest = output();
         let mut state = resumable(&dest);
-        assert!(run_transfer_auto_into_with_connections(&old, &mut state, Arc::new(TransferControl::new()), 1, |_, _, _, _| {}).is_err());
+        assert!(run_transfer_auto_into_with_connections(
+            &old,
+            &mut state,
+            Arc::new(TransferControl::new()),
+            1,
+            |_, _, _, _| {}
+        )
+        .is_err());
         state.prepare_link_replacement(&old, &new).unwrap();
         let saved = state.snapshot_for_recovery(&new).unwrap().unwrap();
-        assert_eq!(saved.url, old, "the original identity survives an unverified candidate");
+        assert_eq!(
+            saved.url, old,
+            "the original identity survives an unverified candidate"
+        );
         save_recovery(&dest, &saved).unwrap();
         drop(state);
-        let mut recovered = TransferState::open_recovery(&dest, &load_recovery(&dest).unwrap()).unwrap();
-        assert_eq!(run_transfer_auto_into_with_connections(&new, &mut recovered, Arc::new(TransferControl::new()), 1, |_, _, _, _| {}).unwrap(), TransferOutcome::Completed);
+        let mut recovered =
+            TransferState::open_recovery(&dest, &load_recovery(&dest).unwrap()).unwrap();
+        assert_eq!(
+            run_transfer_auto_into_with_connections(
+                &new,
+                &mut recovered,
+                Arc::new(TransferControl::new()),
+                1,
+                |_, _, _, _| {}
+            )
+            .unwrap(),
+            TransferOutcome::Completed
+        );
         assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
         let requests = server.join().unwrap();
         assert!(requests[0].contains("token=expired"));
@@ -2043,11 +2559,18 @@ mod tests {
         let dest = output();
         let mut state = resumable(&dest);
         let old = "https://example.test/object?old";
-        for wrong in ["https://other.test/object?new", "https://example.test/another?new", "http://example.test/object?new", "https://example.test:8443/object?new"] {
+        for wrong in [
+            "https://other.test/object?new",
+            "https://example.test/another?new",
+            "http://example.test/object?new",
+            "https://example.test:8443/object?new",
+        ] {
             assert!(state.prepare_link_replacement(old, wrong).is_err());
         }
         state.validator = Some("W/\"v1\"".into());
-        assert!(state.prepare_link_replacement(old, "https://example.test/object?new").is_err());
+        assert!(state
+            .prepare_link_replacement(old, "https://example.test/object?new")
+            .is_err());
         drop(state);
         fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
@@ -2067,7 +2590,10 @@ mod tests {
         assert!(request.contains("If-Range: \"v1\""));
         assert!(!dest.exists());
         assert_eq!(fs::read(&part).unwrap(), b"hello");
-        assert_eq!(load_recovery(&dest).unwrap().fingerprint, recovery.fingerprint);
+        assert_eq!(
+            load_recovery(&dest).unwrap().fingerprint,
+            recovery.fingerprint
+        );
         fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
     #[test]
@@ -2155,7 +2681,12 @@ mod tests {
             let part = part_path(&dest);
             let recovery = state.snapshot_for_recovery(&url).unwrap().unwrap();
             save_recovery(&dest, &recovery).unwrap();
-            let result = run_transfer_into(&url, &mut state, Arc::new(TransferControl::new()), |_, _| {});
+            let result = run_transfer_into(
+                &url,
+                &mut state,
+                Arc::new(TransferControl::new()),
+                |_, _| {},
+            );
             server.join().unwrap();
             assert!(result.is_err(), "{name} should be rejected");
             if *name == "short-body" {
@@ -2168,9 +2699,17 @@ mod tests {
             assert!(!dest.exists(), "{name}: destination published");
             drop(state);
             let actual = fs::read(&part).unwrap();
-            let expected_part: &[u8] = if *name == "short-body" { b"hellowo" } else { b"hello" };
+            let expected_part: &[u8] = if *name == "short-body" {
+                b"hellowo"
+            } else {
+                b"hello"
+            };
             assert_eq!(actual, expected_part, "{name}: .part bytes");
-            assert_eq!(load_recovery(&dest).unwrap().bytes, actual.len() as u64, "{name}: descriptor");
+            assert_eq!(
+                load_recovery(&dest).unwrap().bytes,
+                actual.len() as u64,
+                "{name}: descriptor"
+            );
             fs::remove_dir_all(dest.parent().unwrap()).unwrap();
         }
     }
@@ -2179,7 +2718,12 @@ mod tests {
         let (url, server) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
         let dest = output();
         let state = resumable(&dest);
-        assert_eq!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap().0, TransferOutcome::Completed);
+        assert_eq!(
+            run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {})
+                .unwrap()
+                .0,
+            TransferOutcome::Completed
+        );
         server.join().unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
         fs::remove_dir_all(dest.parent().unwrap()).unwrap();
@@ -2189,7 +2733,12 @@ mod tests {
         let (url, server) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Type: text/html\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
         let dest = output();
         let state = resumable(&dest);
-        assert_eq!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap().0, TransferOutcome::Completed);
+        assert_eq!(
+            run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {})
+                .unwrap()
+                .0,
+            TransferOutcome::Completed
+        );
         server.join().unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
         fs::remove_dir_all(dest.parent().unwrap()).unwrap();

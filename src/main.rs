@@ -4,8 +4,8 @@ mod browser_bridge;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod browser_ipc;
-mod browser_rules;
 mod browser_registration;
+mod browser_rules;
 mod engine;
 #[allow(dead_code)]
 mod http_filename;
@@ -20,9 +20,9 @@ mod server_location;
 mod torrent;
 mod torrent_registry;
 mod transport;
-mod volume_quota;
 #[cfg(windows)]
 mod ui;
+mod volume_quota;
 #[cfg(windows)]
 mod win32;
 fn main() {

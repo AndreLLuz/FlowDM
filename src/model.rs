@@ -112,7 +112,13 @@ impl Download {
             return false;
         }
         if self.real {
-            index < self.segment_lengths.iter().filter(|&&length| length > 0).count().max(1)
+            index
+                < self
+                    .segment_lengths
+                    .iter()
+                    .filter(|&&length| length > 0)
+                    .count()
+                    .max(1)
         } else {
             index < 8
         }
@@ -124,7 +130,11 @@ impl Download {
             let value = (self.downloaded() as f64 / self.total as f64).clamp(0.0, 1.0);
             // 100% only when truly complete: a task that reached the byte
             // count but then errored must not read as finished (item 07).
-            if self.status == Status::Complete { value } else { value.min(0.9999) }
+            if self.status == Status::Complete {
+                value
+            } else {
+                value.min(0.9999)
+            }
         }
     }
     pub fn rate(&self) -> u64 {
@@ -145,7 +155,9 @@ impl Download {
         if self.actual_rate > 0 {
             self.last_rate = self.actual_rate;
             self.last_remaining = if self.total_known {
-                self.total.saturating_sub(self.downloaded()).div_ceil(self.actual_rate)
+                self.total
+                    .saturating_sub(self.downloaded())
+                    .div_ceil(self.actual_rate)
             } else {
                 0
             };

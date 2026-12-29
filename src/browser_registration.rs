@@ -2,8 +2,7 @@ pub const BRAVE_CHROME_KEY: &str =
     r"HKCU\Software\Google\Chrome\NativeMessagingHosts\br.com.fluxodm.bridge";
 pub const EDGE_KEY: &str =
     r"HKCU\Software\Microsoft\Edge\NativeMessagingHosts\br.com.fluxodm.bridge";
-pub const FIREFOX_KEY: &str =
-    r"HKCU\Software\Mozilla\NativeMessagingHosts\br.com.fluxodm.bridge";
+pub const FIREFOX_KEY: &str = r"HKCU\Software\Mozilla\NativeMessagingHosts\br.com.fluxodm.bridge";
 
 pub fn checkbox_target(id: i32) -> Option<&'static str> {
     match id {
@@ -18,11 +17,29 @@ pub fn checkbox_target(id: i32) -> Option<&'static str> {
 #[link(name = "advapi32")]
 extern "system" {
     fn RegGetValueW(
-        key: isize, subkey: *const u16, value: *const u16, flags: u32,
-        kind: *mut u32, data: *mut std::ffi::c_void, size: *mut u32,
+        key: isize,
+        subkey: *const u16,
+        value: *const u16,
+        flags: u32,
+        kind: *mut u32,
+        data: *mut std::ffi::c_void,
+        size: *mut u32,
     ) -> i32;
-    fn RegOpenKeyExW(key: isize, subkey: *const u16, options: u32, access: u32, result: *mut isize) -> i32;
-    fn RegSetValueExW(key: isize, name: *const u16, reserved: u32, kind: u32, data: *const u8, size: u32) -> i32;
+    fn RegOpenKeyExW(
+        key: isize,
+        subkey: *const u16,
+        options: u32,
+        access: u32,
+        result: *mut isize,
+    ) -> i32;
+    fn RegSetValueExW(
+        key: isize,
+        name: *const u16,
+        reserved: u32,
+        kind: u32,
+        data: *const u8,
+        size: u32,
+    ) -> i32;
     fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
     fn RegCloseKey(key: isize) -> i32;
 }
@@ -30,19 +47,37 @@ extern "system" {
 #[cfg(windows)]
 pub fn write_user_string(key: &str, name: &str, value: Option<&str>) -> std::io::Result<()> {
     let subkey = key.strip_prefix("HKCU\\").ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "Expected HKCU registry path")
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Expected HKCU registry path",
+        )
     })?;
     let subkey: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
     let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
     let mut handle = 0;
-    let result = unsafe { RegOpenKeyExW(0x80000001u32 as i32 as isize, subkey.as_ptr(), 0, 2, &mut handle) };
+    let result = unsafe {
+        RegOpenKeyExW(
+            0x80000001u32 as i32 as isize,
+            subkey.as_ptr(),
+            0,
+            2,
+            &mut handle,
+        )
+    };
     if result != 0 {
         return Err(std::io::Error::from_raw_os_error(result));
     }
     let result = unsafe {
         let result = if let Some(value) = value {
             let value: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
-            RegSetValueExW(handle, name.as_ptr(), 0, 1, value.as_ptr().cast(), (value.len() * 2) as u32)
+            RegSetValueExW(
+                handle,
+                name.as_ptr(),
+                0,
+                1,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            )
         } else {
             RegDeleteValueW(handle, name.as_ptr())
         };
@@ -60,7 +95,10 @@ pub fn write_user_string(key: &str, name: &str, value: Option<&str>) -> std::io:
 pub fn query_string(key: &str, name: Option<&str>) -> std::io::Result<Option<String>> {
     use std::ptr::{null, null_mut};
     let subkey = key.strip_prefix("HKCU\\").ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "Expected HKCU registry path")
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Expected HKCU registry path",
+        )
     })?;
     let subkey: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
     let name = name.map(|s| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>());
@@ -69,15 +107,22 @@ pub fn query_string(key: &str, name: Option<&str>) -> std::io::Result<Option<Str
     // HKEY_CURRENT_USER; string types only, without expanding environment variables.
     let result = unsafe {
         RegGetValueW(
-            0x80000001u32 as i32 as isize, subkey.as_ptr(),
+            0x80000001u32 as i32 as isize,
+            subkey.as_ptr(),
             name.as_ref().map_or(null(), |s| s.as_ptr()),
-            0x10000006, null_mut(), buffer.as_mut_ptr().cast(), &mut size,
+            0x10000006,
+            null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
         )
     };
     match result {
         0 => {
             let length = (size as usize / 2).min(buffer.len());
-            let end = buffer[..length].iter().position(|&c| c == 0).unwrap_or(length);
+            let end = buffer[..length]
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(length);
             Ok(Some(String::from_utf16_lossy(&buffer[..end])))
         }
         2 | 3 => Ok(None),
@@ -113,10 +158,15 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn native_registry_read_handles_missing_keys_and_invalid_root() {
-        assert!(query_string(r"HKCU\Software\FlowDM-test-nonexistent-2d0ef46a", None)
-            .unwrap().is_none());
-        assert_eq!(query_string(r"HKLM\Software", None).unwrap_err().kind(),
-            std::io::ErrorKind::InvalidInput);
+        assert!(
+            query_string(r"HKCU\Software\FlowDM-test-nonexistent-2d0ef46a", None)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            query_string(r"HKLM\Software", None).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
     }
 
     #[cfg(windows)]
@@ -131,7 +181,10 @@ mod tests {
         println!("Native 10 browser pairs: {:?} ", start.elapsed());
         let start = Instant::now();
         for _ in 0..10 {
-            let _ = query_string(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", Some("FlowDM"));
+            let _ = query_string(
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                Some("FlowDM"),
+            );
         }
         println!("Native 10 startup reads: {:?}", start.elapsed());
     }

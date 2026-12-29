@@ -20,7 +20,8 @@ static METADATA_SEARCHES: Semaphore = Semaphore::const_new(MAX_METADATA_SEARCHES
 /// librqbit 9.1 uses a fixed 128-connection semaphore for each magnet lookup.
 const METADATA_PEERS_PER_SEARCH: usize = 128;
 pub const GLOBAL_PEER_LIMIT: usize = 1024;
-const TRANSFER_PEER_BUDGET: usize = GLOBAL_PEER_LIMIT - MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH;
+const TRANSFER_PEER_BUDGET: usize =
+    GLOBAL_PEER_LIMIT - MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH;
 static TRANSFER_PEERS: Semaphore = Semaphore::const_new(TRANSFER_PEER_BUDGET);
 
 fn transfer_peer_share(requested: u32, concurrency: u8) -> u32 {
@@ -130,7 +131,10 @@ pub fn torrent_info_hash(source: &str) -> Result<String> {
     if !path.is_absolute() {
         bail!("Origem inválida: o caminho do arquivo .torrent precisa ser absoluto.");
     }
-    if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("torrent")) {
+    if path
+        .extension()
+        .is_none_or(|ext| !ext.eq_ignore_ascii_case("torrent"))
+    {
         bail!("Origem inválida: selecione um arquivo com extensão .torrent.");
     }
     let metadata = std::fs::metadata(path).map_err(|error| {
@@ -195,8 +199,11 @@ pub struct LiveTransfer {
     pub connected_peers: Vec<PeerDetails>,
 }
 fn tracker_addresses(metainfo: &[u8]) -> Vec<String> {
-    let Ok(parsed) = librqbit::torrent_from_bytes(metainfo) else { return Vec::new() };
-    let mut urls = parsed.iter_announce()
+    let Ok(parsed) = librqbit::torrent_from_bytes(metainfo) else {
+        return Vec::new();
+    };
+    let mut urls = parsed
+        .iter_announce()
         .filter_map(|raw| std::str::from_utf8(raw.as_ref()).ok())
         .filter_map(|raw| url::Url::parse(raw).ok())
         .map(|url| url.to_string())
@@ -282,8 +289,18 @@ impl Worker {
     pub fn resume_saved(source: String, destination: PathBuf, peers: u32) -> Result<Self> {
         Self::prepare_internal(source, destination, peers, true, false)
     }
-    fn prepare_internal(source: String, destination: PathBuf, peers: u32, resume: bool, auto_named: bool) -> Result<Self> {
-        let peers = if valid_peer_limit(peers) { peers } else { DEFAULT_PEER_LIMIT };
+    fn prepare_internal(
+        source: String,
+        destination: PathBuf,
+        peers: u32,
+        resume: bool,
+        auto_named: bool,
+    ) -> Result<Self> {
+        let peers = if valid_peer_limit(peers) {
+            peers
+        } else {
+            DEFAULT_PEER_LIMIT
+        };
         let _info_hash = torrent_info_hash(&source)?;
         if resume {
             validate_resume_destination(&destination, &source)?;
@@ -305,7 +322,18 @@ impl Worker {
                     .worker_threads(2)
                     .enable_all()
                     .build()?;
-                rt.block_on(run(source, destination, peers, rx, stop, &tx, resume, auto_named, &METADATA_SEARCHES, &worker_limits))
+                rt.block_on(run(
+                    source,
+                    destination,
+                    peers,
+                    rx,
+                    stop,
+                    &tx,
+                    resume,
+                    auto_named,
+                    &METADATA_SEARCHES,
+                    &worker_limits,
+                ))
             })();
             if let Err(e) = result {
                 let _ = tx.send(Event::Error(format!("{e:#}")));
@@ -461,8 +489,17 @@ pub fn torrent_destination_for_name(root: &Path, name: &str) -> Result<PathBuf> 
     if !root.is_absolute() || !root.is_dir() {
         bail!("Destino inválido: a pasta base não existe.");
     }
-    let mut component = name.trim().trim_end_matches(['.', ' ']).chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+    let mut component = name
+        .trim()
+        .trim_end_matches(['.', ' '])
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect::<String>();
     if component.is_empty() || component == "." || component == ".." {
         component = "Torrent".to_owned();
@@ -547,23 +584,42 @@ fn validate_path(
 #[cfg(test)]
 #[test]
 fn torrent_destination_uses_name_and_suffix_only_for_collision() {
-    let root = std::env::temp_dir().join(format!("flowdm-item08-name-{}-{}",
+    let root = std::env::temp_dir().join(format!(
+        "flowdm-item08-name-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     std::fs::create_dir_all(&root).unwrap();
-    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel"));
+    assert_eq!(
+        torrent_destination_for_name(&root, "Sintel").unwrap(),
+        root.join("Sintel")
+    );
     std::fs::create_dir(root.join("Sintel")).unwrap();
-    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel (2)"));
+    assert_eq!(
+        torrent_destination_for_name(&root, "Sintel").unwrap(),
+        root.join("Sintel (2)")
+    );
     std::fs::create_dir(root.join("Sintel (2)")).unwrap();
-    assert_eq!(torrent_destination_for_name(&root, "Sintel").unwrap(), root.join("Sintel (3)"));
+    assert_eq!(
+        torrent_destination_for_name(&root, "Sintel").unwrap(),
+        root.join("Sintel (3)")
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn torrent_destination_sanitizes_windows_path_characters() {
-    let root = std::env::temp_dir().join(format!("flowdm-item08-sanitize-{}-{}",
+    let root = std::env::temp_dir().join(format!(
+        "flowdm-item08-sanitize-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     std::fs::create_dir_all(&root).unwrap();
     let destination = torrent_destination_for_name(&root, "Sintel: movie").unwrap();
     assert_eq!(destination.file_name().unwrap(), "Sintel_ movie");
@@ -672,9 +728,7 @@ async fn run(
     let opts = SessionOptions {
         // DHT also for .torrent files: a dead tracker must not strand the
         // task. The engine itself disables DHT for private torrents.
-        dht: if !cfg!(test)
-            && std::env::var("FLUXODM_LOOPBACK_ONLY").ok().as_deref() != Some("1")
-        {
+        dht: if !cfg!(test) && std::env::var("FLUXODM_LOOPBACK_ONLY").ok().as_deref() != Some("1") {
             Some(DhtSessionConfig {
                 persistence: None,
                 ..Default::default()
@@ -770,7 +824,11 @@ async fn run(
         let count = entries.len();
         if auto_named {
             let root = dest.clone();
-            let name = preview.info.name().map(|name| name.into_owned()).unwrap_or_else(|| "Torrent".to_owned());
+            let name = preview
+                .info
+                .name()
+                .map(|name| name.into_owned())
+                .unwrap_or_else(|| "Torrent".to_owned());
             dest = torrent_destination_for_name(&root, &name)?;
             std::fs::create_dir(&dest).context("Não foi possível reservar a pasta do torrent.")?;
             write_resume_marker(&dest, &source)?;
@@ -788,7 +846,9 @@ async fn run(
         let _ = tx.send(Event::Prepared(entries));
         let (files, concurrency) = loop {
             match commands.recv().await.context("Comando interrompido.")? {
-                Command::Start { files, concurrency, .. } => break (files, concurrency),
+                Command::Start {
+                    files, concurrency, ..
+                } => break (files, concurrency),
                 _ => continue,
             }
         };
@@ -797,7 +857,9 @@ async fn run(
         }
         let peer_share = transfer_peer_share(peers, concurrency);
         // Reserve before opening the destination or starting the engine.
-        let _ = tx.send(Event::Status("Aguardando vaga no limite global de peers".into()));
+        let _ = tx.send(Event::Status(
+            "Aguardando vaga no limite global de peers".into(),
+        ));
         let reservation = TRANSFER_PEERS.acquire_many(peer_share);
         tokio::pin!(reservation);
         loop {
@@ -842,7 +904,12 @@ async fn run(
             .into_handle()
             .context("Torrent não iniciado.")?;
         let mut interval = tokio::time::interval(Duration::from_millis(500));
-        let mut trackers = h.shared().trackers.iter().map(|url| url.to_string()).collect::<Vec<_>>();
+        let mut trackers = h
+            .shared()
+            .trackers
+            .iter()
+            .map(|url| url.to_string())
+            .collect::<Vec<_>>();
         trackers.sort();
         let _ = tx.send(Event::Trackers(trackers));
         let mut completed = false;
@@ -1008,14 +1075,20 @@ mod tests {
 
     #[test]
     fn aggregate_peer_budget_accounts_for_metadata_and_transfer_reservations() {
-        assert_eq!(MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH + TRANSFER_PEER_BUDGET, GLOBAL_PEER_LIMIT);
+        assert_eq!(
+            MAX_METADATA_SEARCHES * METADATA_PEERS_PER_SEARCH + TRANSFER_PEER_BUDGET,
+            GLOBAL_PEER_LIMIT
+        );
         assert_eq!(transfer_peer_share(500, 1), 500);
         assert_eq!(transfer_peer_share(500, 3), 256);
         assert_eq!(transfer_peer_share(40, 3), 40);
         assert_eq!(transfer_peer_share(1, 16), 1);
         assert_eq!(transfer_peer_share(500, 16), 48);
         for concurrency in 1..=16 {
-            assert!(transfer_peer_share(500, concurrency) as usize * usize::from(concurrency) <= TRANSFER_PEER_BUDGET);
+            assert!(
+                transfer_peer_share(500, concurrency) as usize * usize::from(concurrency)
+                    <= TRANSFER_PEER_BUDGET
+            );
         }
         let budget = Semaphore::new(TRANSFER_PEER_BUDGET);
         let cap = transfer_peer_share(500, 3);
@@ -1029,7 +1102,9 @@ mod tests {
         let resumed = budget.try_acquire_many(cap).unwrap();
         assert_eq!(budget.available_permits(), 0);
         // A change in configured concurrency cannot overcommit an existing session.
-        assert!(budget.try_acquire_many(transfer_peer_share(500, 16)).is_err());
+        assert!(budget
+            .try_acquire_many(transfer_peer_share(500, 16))
+            .is_err());
         drop((first, third, resumed));
         assert_eq!(budget.available_permits(), TRANSFER_PEER_BUDGET);
     }
@@ -1037,13 +1112,23 @@ mod tests {
     #[test]
     fn session_caps_rebalance_before_start_resume_and_after_pause() {
         let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2).enable_all().build().unwrap();
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let root = scratch("global-start-caps");
-            let make_session = |path| Session::new_with_opts(path, SessionOptions {
-                dht: None, listen: None, disable_local_service_discovery: true,
-                ..Default::default()
-            });
+            let make_session = |path| {
+                Session::new_with_opts(
+                    path,
+                    SessionOptions {
+                        dht: None,
+                        listen: None,
+                        disable_local_service_discovery: true,
+                        ..Default::default()
+                    },
+                )
+            };
             let first = make_session(root.join("first")).await.unwrap();
             let second = make_session(root.join("second")).await.unwrap();
             let mut a = WorkerLimits::default();
@@ -1073,7 +1158,10 @@ mod tests {
     #[test]
     fn metadata_search_limit_waits_releases_and_cancels() {
         let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2).enable_all().build().unwrap();
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let gate = Semaphore::new(MAX_METADATA_SEARCHES);
             assert_eq!(MAX_METADATA_SEARCHES, 2);
@@ -1167,7 +1255,10 @@ mod tests {
         // A peer appears: back to normal, progress clock starts.
         assert_eq!(t.observe(Duration::from_secs(40), 3, 100), Stall::Normal);
         assert_eq!(t.observe(Duration::from_secs(100), 3, 100), Stall::Normal);
-        assert_eq!(t.observe(Duration::from_secs(220), 3, 100), Stall::NoProgress);
+        assert_eq!(
+            t.observe(Duration::from_secs(220), 3, 100),
+            Stall::NoProgress
+        );
         // Progress resumes: normal again.
         assert_eq!(t.observe(Duration::from_secs(230), 3, 200), Stall::Normal);
     }
@@ -1193,7 +1284,10 @@ mod tests {
         assert!(clean.contains("dn=ubuntu"), "{clean}");
         assert!(clean.contains("passkey%3Dsecret"), "{clean}");
         // Non-magnet sources and magnets without hints are untouched.
-        assert_eq!(sanitize_magnet_source(r"C:\Downloads\a.torrent"), r"C:\Downloads\a.torrent");
+        assert_eq!(
+            sanitize_magnet_source(r"C:\Downloads\a.torrent"),
+            r"C:\Downloads\a.torrent"
+        );
         let plain = "magnet:?xt=urn:btih:5b1e0d988fc7a0c9e99bd852071681a59974b39f";
         assert_eq!(sanitize_magnet_source(plain), plain);
     }
@@ -1261,8 +1355,11 @@ mod tests {
     }
     fn scratch(name: &str) -> PathBuf {
         let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("flowdm-{name}-{}-{nonce}", std::process::id()));
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("flowdm-{name}-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         root
     }
@@ -1272,7 +1369,16 @@ mod tests {
     #[test]
     fn tracker_addresses_are_read_from_metainfo_without_network() {
         let tracker = "http://127.0.0.1:1234/announce";
-        let mut bytes = format!("d8:announce{}:{}13:announce-listll{}:{}el{}:{}ee", tracker.len(), tracker, tracker.len(), tracker, tracker.len(), tracker).into_bytes();
+        let mut bytes = format!(
+            "d8:announce{}:{}13:announce-listll{}:{}el{}:{}ee",
+            tracker.len(),
+            tracker,
+            tracker.len(),
+            tracker,
+            tracker.len(),
+            tracker
+        )
+        .into_bytes();
         bytes.extend_from_slice(&valid_torrent_bytes()[1..]);
         assert_eq!(tracker_addresses(&bytes), vec![tracker.to_owned()]);
         assert!(tracker_addresses(valid_torrent_bytes()).is_empty());
@@ -1282,17 +1388,34 @@ mod tests {
     fn validates_missing_empty_large_and_malformed_torrent_files() {
         let root = scratch("torrent-source-errors");
         let missing = root.join("missing.torrent");
-        assert!(torrent_info_hash(&missing.to_string_lossy()).unwrap_err().to_string().contains("Arquivo torrent inválido"));
+        assert!(torrent_info_hash(&missing.to_string_lossy())
+            .unwrap_err()
+            .to_string()
+            .contains("Arquivo torrent inválido"));
         let path = root.join("candidate.torrent");
         std::fs::write(&path, []).unwrap();
-        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("vazio"));
+        assert!(torrent_info_hash(&path.to_string_lossy())
+            .unwrap_err()
+            .to_string()
+            .contains("vazio"));
         let large = std::fs::File::create(&path).unwrap();
         large.set_len(16 * 1024 * 1024 + 1).unwrap();
         drop(large);
-        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("16 MiB"));
+        assert!(torrent_info_hash(&path.to_string_lossy())
+            .unwrap_err()
+            .to_string()
+            .contains("16 MiB"));
         std::fs::write(&path, b"not a torrent").unwrap();
-        assert!(torrent_info_hash(&path.to_string_lossy()).unwrap_err().to_string().contains("malformado"));
-        assert!(Worker::prepare(path.to_string_lossy().into_owned(), root.join("out"), DEFAULT_PEER_LIMIT).is_err());
+        assert!(torrent_info_hash(&path.to_string_lossy())
+            .unwrap_err()
+            .to_string()
+            .contains("malformado"));
+        assert!(Worker::prepare(
+            path.to_string_lossy().into_owned(),
+            root.join("out"),
+            DEFAULT_PEER_LIMIT
+        )
+        .is_err());
         assert!(!root.join("out").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1304,7 +1427,10 @@ mod tests {
         let hybrid = format!("{v1}&xt=urn:btmh:1220{}", "a".repeat(64));
         assert!(is_magnet_source(&upper));
         assert!(is_torrent_source(&upper));
-        assert_eq!(torrent_info_hash(&v1).unwrap(), torrent_info_hash(&upper).unwrap());
+        assert_eq!(
+            torrent_info_hash(&v1).unwrap(),
+            torrent_info_hash(&upper).unwrap()
+        );
         assert_eq!(torrent_info_hash(&upper).unwrap(), v1_hash);
         assert_eq!(torrent_info_hash(&hybrid).unwrap(), v1_hash);
         let v2 = format!("magnet:?xt=urn:btmh:1220{}", "b".repeat(64));
@@ -1339,14 +1465,17 @@ mod tests {
         let path = root.join("same.torrent");
         let other_path = root.join("other.torrent");
         std::fs::write(&path, valid_torrent_bytes()).unwrap();
-        let other_bytes = b"d4:infod6:lengthi2e4:name4:test12:piece lengthi2e6:pieces20:01234567890123456789ee";
+        let other_bytes =
+            b"d4:infod6:lengthi2e4:name4:test12:piece lengthi2e6:pieces20:01234567890123456789ee";
         std::fs::write(&other_path, other_bytes).unwrap();
         let torrent_hash = torrent_info_hash(&path.to_string_lossy()).unwrap();
         let other_hash = torrent_info_hash(&other_path.to_string_lossy()).unwrap();
         assert_ne!(torrent_hash, other_hash);
 
         let magnets = [
-            format!("magnet:?xt=urn:btih:{torrent_hash}&dn=Exemplo&tr=http://127.0.0.1:8080/announce"),
+            format!(
+                "magnet:?xt=urn:btih:{torrent_hash}&dn=Exemplo&tr=http://127.0.0.1:8080/announce"
+            ),
             format!("MAGNET:?xt=urn:btih:{}", torrent_hash.to_ascii_uppercase()),
             format!("magnet:?xt=urn:btih:{}", base32_encode_hex20(&torrent_hash)),
         ];
@@ -1354,34 +1483,60 @@ mod tests {
             let magnet_hash = torrent_info_hash(magnet).unwrap();
             assert_eq!(magnet_hash, torrent_hash, "{magnet}");
             // .torrent cadastrado primeiro, depois magnet
-            assert!(has_duplicate_info_hash(&magnet_hash, [torrent_hash.clone()]), "{magnet}");
+            assert!(
+                has_duplicate_info_hash(&magnet_hash, [torrent_hash.clone()]),
+                "{magnet}"
+            );
             // magnet cadastrado primeiro, depois .torrent
-            assert!(has_duplicate_info_hash(&torrent_hash, [magnet_hash.clone()]), "{magnet}");
+            assert!(
+                has_duplicate_info_hash(&torrent_hash, [magnet_hash.clone()]),
+                "{magnet}"
+            );
             // outro torrent nao e duplicado
-            assert!(!has_duplicate_info_hash(&other_hash, [magnet_hash]), "{magnet}");
+            assert!(
+                !has_duplicate_info_hash(&other_hash, [magnet_hash]),
+                "{magnet}"
+            );
         }
         // Fallback e persistencia: mesmo apos remover o arquivo .torrent, o hash salvo detecta o magnet.
         std::fs::remove_file(&path).unwrap();
         assert!(resolve_info_hash(&path.to_string_lossy(), None).is_none());
-        let saved_hash = resolve_info_hash(&path.to_string_lossy(), Some(&torrent_hash.to_ascii_uppercase())).unwrap();
+        let saved_hash = resolve_info_hash(
+            &path.to_string_lossy(),
+            Some(&torrent_hash.to_ascii_uppercase()),
+        )
+        .unwrap();
         assert_eq!(saved_hash, torrent_hash);
         let magnet_hash = torrent_info_hash(&magnets[0]).unwrap();
         assert!(has_duplicate_info_hash(&magnet_hash, [saved_hash]));
         // Hash salvo prevalece se o arquivo no mesmo caminho for trocado por outro torrent.
-        let replaced = resolve_info_hash(&other_path.to_string_lossy(), Some(&torrent_hash)).unwrap();
+        let replaced =
+            resolve_info_hash(&other_path.to_string_lossy(), Some(&torrent_hash)).unwrap();
         assert_eq!(replaced, torrent_hash);
         // Hash em cache invalido cai para a origem.
-        assert_eq!(resolve_info_hash(&other_path.to_string_lossy(), Some("invalido")).unwrap(), other_hash);
+        assert_eq!(
+            resolve_info_hash(&other_path.to_string_lossy(), Some("invalido")).unwrap(),
+            other_hash
+        );
         assert!(!has_duplicate_info_hash("", ["".to_string()]));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn destination_errors_name_the_concrete_problem() {
-        assert!(validate_destination(Path::new("relative")).unwrap_err().to_string().contains("absoluto"));
+        assert!(validate_destination(Path::new("relative"))
+            .unwrap_err()
+            .to_string()
+            .contains("absoluto"));
         let root = scratch("torrent-destination");
         let missing_parent = root.join("missing").join("new");
-        assert!(validate_destination(&missing_parent).unwrap_err().to_string().contains("pasta-pai"));
-        assert!(validate_destination(&root).unwrap_err().to_string().contains("existente"));
+        assert!(validate_destination(&missing_parent)
+            .unwrap_err()
+            .to_string()
+            .contains("pasta-pai"));
+        assert!(validate_destination(&root)
+            .unwrap_err()
+            .to_string()
+            .contains("existente"));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
@@ -1541,7 +1696,8 @@ mod transfer_tests {
             }
         }
         fn finish(mut self) {
-            self.finish.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.finish
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             if let Some(thread) = self.tracker_thread.take() {
                 thread.join().unwrap();
             }
@@ -1555,7 +1711,14 @@ mod transfer_tests {
     #[test]
     fn torrent_pause_shutdown_and_partial_resume_from_catalog() {
         use std::io::{Read, Write};
-        let root = std::env::temp_dir().join(format!("flowdm-item04-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "flowdm-item04-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir(&root).unwrap();
         let seed = root.join("seed");
         std::fs::create_dir(&seed).unwrap();
@@ -1565,20 +1728,54 @@ mod transfer_tests {
         let tracker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         tracker.set_nonblocking(true).unwrap();
         let tracker_url = format!("http://{}/announce", tracker.local_addr().unwrap());
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
         let (session, metadata, hash, port) = rt.block_on(async {
-            let torrent = librqbit::create_torrent(&seed, librqbit::CreateTorrentOptions {
-                name: Some("item04"), trackers: vec![tracker_url.clone()], piece_length: Some(32768),
-            }, &librqbit::spawn_utils::BlockingSpawner::new(2)).await.unwrap();
+            let torrent = librqbit::create_torrent(
+                &seed,
+                librqbit::CreateTorrentOptions {
+                    name: Some("item04"),
+                    trackers: vec![tracker_url.clone()],
+                    piece_length: Some(32768),
+                },
+                &librqbit::spawn_utils::BlockingSpawner::new(2),
+            )
+            .await
+            .unwrap();
             let metadata = torrent.as_bytes().unwrap();
-            let session = Session::new_with_opts(seed.clone(), SessionOptions {
-                dht: None, disable_trackers: true, disable_local_service_discovery: true,
-                listen: Some(librqbit::ListenerOptions { listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(), enable_upnp_port_forwarding: false, ..Default::default() }),
-                ..Default::default()
-            }).await.unwrap();
-            let h = session.add_torrent(AddTorrent::from_bytes(metadata.clone()), Some(AddTorrentOptions {
-                overwrite: true, output_folder: Some(seed.to_string_lossy().into_owned()), disable_trackers: true, ..Default::default()
-            })).await.unwrap().into_handle().unwrap();
+            let session = Session::new_with_opts(
+                seed.clone(),
+                SessionOptions {
+                    dht: None,
+                    disable_trackers: true,
+                    disable_local_service_discovery: true,
+                    listen: Some(librqbit::ListenerOptions {
+                        listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+                        enable_upnp_port_forwarding: false,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let h = session
+                .add_torrent(
+                    AddTorrent::from_bytes(metadata.clone()),
+                    Some(AddTorrentOptions {
+                        overwrite: true,
+                        output_folder: Some(seed.to_string_lossy().into_owned()),
+                        disable_trackers: true,
+                        ..Default::default()
+                    }),
+                )
+                .await
+                .unwrap()
+                .into_handle()
+                .unwrap();
             h.wait_until_initialized().await.unwrap();
             let port = session.listen_addr().unwrap().port();
             (session, metadata, torrent.info_hash().as_string(), port)
@@ -1587,14 +1784,23 @@ mod transfer_tests {
         let flag = finish.clone();
         let tracker_thread = std::thread::spawn(move || {
             while !flag.load(std::sync::atomic::Ordering::Relaxed) {
-                let Ok((mut stream, _)) = tracker.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                let Ok((mut stream, _)) = tracker.accept() else {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                };
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
                 let mut request = [0; 8192];
-                if stream.read(&mut request).is_err() { continue; }
+                if stream.read(&mut request).is_err() {
+                    continue;
+                }
                 let mut body = b"d8:intervali5e5:peers6:".to_vec();
                 body.extend_from_slice(&[127, 0, 0, 1, (port >> 8) as u8, port as u8]);
                 body.push(b'e');
-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 let _ = stream.write_all(&body);
             }
         });
@@ -1603,7 +1809,10 @@ mod transfer_tests {
         fn wait_event(worker: &Worker, predicate: impl Fn(&Event) -> bool) -> Event {
             let deadline = std::time::Instant::now() + Duration::from_secs(60);
             loop {
-                assert!(std::time::Instant::now() < deadline, "torrent event timed out");
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "torrent event timed out"
+                );
                 match worker.events.recv_timeout(Duration::from_secs(1)) {
                     Ok(Event::Error(e)) => panic!("torrent worker: {e}"),
                     Ok(event) if predicate(&event) => return event,
@@ -1612,47 +1821,120 @@ mod transfer_tests {
                 }
             }
         }
-        for (index, source) in [path.to_string_lossy().into_owned(), format!("magnet:?xt=urn:btih:{hash}&tr={tracker_url}")].into_iter().enumerate() {
+        for (index, source) in [
+            path.to_string_lossy().into_owned(),
+            format!("magnet:?xt=urn:btih:{hash}&tr={tracker_url}"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let dest = root.join(format!("output-{index}"));
-            let mut worker = Worker::prepare(source.clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
-            wait_event(&worker, |e| matches!(e, Event::Prepared(files) if files.len() == 2));
-            worker.send(Command::Start { files: vec![0], down: 128 * 1024, up: 0, concurrency: 3 });
+            let mut worker =
+                Worker::prepare(source.clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
+            wait_event(
+                &worker,
+                |e| matches!(e, Event::Prepared(files) if files.len() == 2),
+            );
+            worker.send(Command::Start {
+                files: vec![0],
+                down: 128 * 1024,
+                up: 0,
+                concurrency: 3,
+            });
             // Initial integrity checking also reports progress_bytes. Wait for
             // an actual live transfer before testing persistence of downloaded bytes.
-            wait_event(&worker, |e| matches!(e, Event::Stats { progress_bytes, complete: false, live: Some(_), .. } if *progress_bytes > 0));
+            wait_event(
+                &worker,
+                |e| matches!(e, Event::Stats { progress_bytes, complete: false, live: Some(_), .. } if *progress_bytes > 0),
+            );
             worker.send(Command::Pause);
-            let paused = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { complete: false, .. }));
-            let Event::PauseConfirmed { progress_bytes: before, .. } = paused else { unreachable!() };
+            let paused = wait_event(&worker, |e| {
+                matches!(
+                    e,
+                    Event::PauseConfirmed {
+                        complete: false,
+                        ..
+                    }
+                )
+            });
+            let Event::PauseConfirmed {
+                progress_bytes: before,
+                ..
+            } = paused
+            else {
+                unreachable!()
+            };
             // Switch to the other file once. The already verified bytes of the
             // deselected file must remain on disk and in the per-file counters.
             if index == 0 {
                 let previous = std::fs::read(dest.join("a.bin")).unwrap();
                 worker.send(Command::ResumeSelected(vec![1]));
-                wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before && file_progress[1] > 0));
+                wait_event(
+                    &worker,
+                    |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before && file_progress[1] > 0),
+                );
                 worker.send(Command::Pause);
                 wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { .. }));
                 assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), previous);
             }
             worker.send(Command::ResumeSelected(vec![0]));
-            wait_event(&worker, |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before));
+            wait_event(
+                &worker,
+                |e| matches!(e, Event::Stats { paused: false, file_progress, .. } if file_progress.len() == 2 && file_progress[0] >= before),
+            );
             worker.stop();
             let final_event = wait_event(&worker, |e| matches!(e, Event::PauseConfirmed { .. }));
-            let Event::PauseConfirmed { progress_bytes, total_bytes, .. } = final_event else { unreachable!() };
+            let Event::PauseConfirmed {
+                progress_bytes,
+                total_bytes,
+                ..
+            } = final_event
+            else {
+                unreachable!()
+            };
             assert!(progress_bytes >= before);
             wait_event(&worker, |e| matches!(e, Event::Stopped));
             worker.join();
-            let entry = crate::torrent_registry::Entry { id: 1, source: source.clone(), destination: dest.clone(), files: vec![0], down: 0, up: 0, status: "paused".into(), progress: progress_bytes, total: total_bytes, started_at: String::new(), last_attempt_at: String::new(), last_rate: 0, last_remaining: 0, info_hash: hash.clone(), pause_reason: crate::model::PauseReason::Manual, peers: DEFAULT_PEER_LIMIT };
+            let entry = crate::torrent_registry::Entry {
+                id: 1,
+                source: source.clone(),
+                destination: dest.clone(),
+                files: vec![0],
+                down: 0,
+                up: 0,
+                status: "paused".into(),
+                progress: progress_bytes,
+                total: total_bytes,
+                started_at: String::new(),
+                last_attempt_at: String::new(),
+                last_rate: 0,
+                last_remaining: 0,
+                info_hash: hash.clone(),
+                pause_reason: crate::model::PauseReason::Manual,
+                peers: DEFAULT_PEER_LIMIT,
+            };
             crate::torrent_registry::save(&root, &[entry.clone()]).unwrap();
             let restored = crate::torrent_registry::read(&root).unwrap().remove(0);
             assert_eq!(restored, entry);
-            let mut resumed = Worker::resume_saved(restored.source, restored.destination, restored.peers).unwrap();
+            let mut resumed =
+                Worker::resume_saved(restored.source, restored.destination, restored.peers)
+                    .unwrap();
             wait_event(&resumed, |e| matches!(e, Event::Prepared(_)));
-            resumed.send(Command::Start { files: restored.files, down: 0, up: 0, concurrency: 3 });
-            wait_event(&resumed, |e| matches!(e, Event::Stats { complete: true, .. }));
+            resumed.send(Command::Start {
+                files: restored.files,
+                down: 0,
+                up: 0,
+                concurrency: 3,
+            });
+            wait_event(&resumed, |e| {
+                matches!(e, Event::Stats { complete: true, .. })
+            });
             resumed.stop();
             resumed.join();
             assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
-            assert!(!dest.join("b.bin").exists() || std::fs::read(dest.join("b.bin")).unwrap() != bytes);
+            assert!(
+                !dest.join("b.bin").exists() || std::fs::read(dest.join("b.bin")).unwrap() != bytes
+            );
             crate::torrent_registry::save(&root, &[]).unwrap();
             assert!(crate::torrent_registry::read(&root).unwrap().is_empty());
             assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), bytes);
@@ -1677,7 +1959,8 @@ mod transfer_tests {
         let dest = [scratch.join("first"), scratch.join("second")];
         let mut workers = Vec::new();
         for i in 0..2 {
-            let worker = Worker::prepare(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT).unwrap();
+            let worker =
+                Worker::prepare(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT).unwrap();
             workers.push(worker);
         }
         for worker in &workers {
@@ -1742,7 +2025,10 @@ mod transfer_tests {
         }
         let mut resumed = Vec::new();
         for i in 0..2 {
-            resumed.push(Worker::resume_saved(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT).unwrap());
+            resumed.push(
+                Worker::resume_saved(sources[i].clone(), dest[i].clone(), DEFAULT_PEER_LIMIT)
+                    .unwrap(),
+            );
         }
         for worker in &resumed {
             let deadline = std::time::Instant::now() + Duration::from_secs(90);
@@ -1849,7 +2135,8 @@ mod transfer_tests {
     fn magnet_metadata_waits_for_explicit_selection_then_downloads_only_selected_file() {
         let fixture = LocalFixture::new();
         let dest = fixture.root.join("preview-selected");
-        let mut worker = Worker::prepare(fixture.sources[1].clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
+        let mut worker =
+            Worker::prepare(fixture.sources[1].clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(150);
         let files = loop {
             assert!(std::time::Instant::now() < deadline, "metadata timed out");
@@ -1861,15 +2148,39 @@ mod transfer_tests {
             }
         };
         assert_eq!(files.len(), 2);
-        let wanted = files.iter().position(|file| file.name == "segundo.bin").unwrap();
-        assert!(matches!(worker.events.recv_timeout(Duration::from_millis(250)), Err(mpsc::RecvTimeoutError::Timeout)));
-        for file in &files { assert!(!dest.join(&file.name).exists(), "payload created before Start"); }
-        worker.send(Command::Start { files: vec![wanted], down: 0, up: 262144, concurrency: 3 });
+        let wanted = files
+            .iter()
+            .position(|file| file.name == "segundo.bin")
+            .unwrap();
+        assert!(matches!(
+            worker.events.recv_timeout(Duration::from_millis(250)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        for file in &files {
+            assert!(
+                !dest.join(&file.name).exists(),
+                "payload created before Start"
+            );
+        }
+        worker.send(Command::Start {
+            files: vec![wanted],
+            down: 0,
+            up: 262144,
+            concurrency: 3,
+        });
         let deadline = std::time::Instant::now() + Duration::from_secs(150);
         loop {
-            assert!(std::time::Instant::now() < deadline, "selected transfer timed out");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "selected transfer timed out"
+            );
             match worker.events.recv_timeout(Duration::from_secs(2)) {
-                Ok(Event::Stats { complete: true, file_progress, total_bytes, .. }) => {
+                Ok(Event::Stats {
+                    complete: true,
+                    file_progress,
+                    total_bytes,
+                    ..
+                }) => {
                     assert_eq!(total_bytes, files[wanted].length);
                     assert_eq!(file_progress[wanted], files[wanted].length);
                     assert_eq!(file_progress[1 - wanted], 0);
@@ -1882,11 +2193,19 @@ mod transfer_tests {
         }
         worker.stop();
         worker.join();
-        assert_eq!(std::fs::read(dest.join("segundo.bin")).unwrap(), std::fs::read(fixture.root.join("seed/segundo.bin")).unwrap());
+        assert_eq!(
+            std::fs::read(dest.join("segundo.bin")).unwrap(),
+            std::fs::read(fixture.root.join("seed/segundo.bin")).unwrap()
+        );
         // librqbit opens empty files for unselected entries when the transfer
         // starts. These aligned files share no pieces, so no unselected data
         // should be written even if a zero-length placeholder remains.
-        assert_eq!(std::fs::metadata(dest.join("primeiro.bin")).map(|meta| meta.len()).unwrap_or(0), 0);
+        assert_eq!(
+            std::fs::metadata(dest.join("primeiro.bin"))
+                .map(|meta| meta.len())
+                .unwrap_or(0),
+            0
+        );
         fixture.finish();
     }
 }

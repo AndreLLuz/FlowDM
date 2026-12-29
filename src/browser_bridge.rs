@@ -13,7 +13,12 @@ const OFFICIAL_ORIGIN: &str = "chrome-extension://hoijmklneijgogldgnhekipgponlhp
 const CHROME_STORE_ORIGIN: &str = "chrome-extension://cjiphijefhdnifffnohppmlphmahecff/";
 const EDGE_STORE_ORIGIN: &str = "chrome-extension://ekcndpjplneiebpfchciobpfkhiegfpn/";
 const FIREFOX_EXTENSION_ID: &str = "flowdm@andrelluz.github.io";
-const OFFICIAL_ORIGINS: [&str; 4] = [OFFICIAL_ORIGIN, CHROME_STORE_ORIGIN, EDGE_STORE_ORIGIN, FIREFOX_EXTENSION_ID];
+const OFFICIAL_ORIGINS: [&str; 4] = [
+    OFFICIAL_ORIGIN,
+    CHROME_STORE_ORIGIN,
+    EDGE_STORE_ORIGIN,
+    FIREFOX_EXTENSION_ID,
+];
 
 fn is_official_origin(origin: &str) -> bool {
     OFFICIAL_ORIGINS.iter().any(|approved| *approved == origin)
@@ -48,9 +53,13 @@ where
     let mut exited_at: Option<Instant> = None;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() { return WaitOutcome::TimedOut; }
+        if remaining.is_zero() {
+            return WaitOutcome::TimedOut;
+        }
         std::thread::sleep(Duration::from_millis(120).min(remaining));
-        if Instant::now() >= deadline { return WaitOutcome::TimedOut; }
+        if Instant::now() >= deadline {
+            return WaitOutcome::TimedOut;
+        }
         match probe() {
             ForwardResult::Delivered => return WaitOutcome::Delivered,
             ForwardResult::Busy => return WaitOutcome::Busy,
@@ -78,8 +87,8 @@ where
 
 #[cfg(windows)]
 mod cold_start {
-    use std::{ffi::c_void, io, path::Path, time::Duration};
     use std::os::windows::process::CommandExt;
+    use std::{ffi::c_void, io, path::Path, time::Duration};
     type Handle = *mut c_void;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
     const LAUNCH_MUTEX: &str = "Local\\FluxoDM-Chat-HostLaunch-v1";
@@ -111,26 +120,48 @@ mod cold_start {
         fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
         fn ProcessIdToSessionId(pid: u32, session: *mut u32) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-        fn QueryFullProcessImageNameW(process: Handle, flags: u32, path: *mut u16, size: *mut u32) -> i32;
+        fn QueryFullProcessImageNameW(
+            process: Handle,
+            flags: u32,
+            path: *mut u16,
+            size: *mut u32,
+        ) -> i32;
     }
 
-    fn wide(name: &str) -> Vec<u16> { name.encode_utf16().chain(Some(0)).collect() }
+    fn wide(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(Some(0)).collect()
+    }
 
     struct OwnedHandle(Handle);
     impl Drop for OwnedHandle {
-        fn drop(&mut self) { unsafe { CloseHandle(self.0); } }
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
     }
 
     struct LaunchGuard(OwnedHandle);
     impl Drop for LaunchGuard {
-        fn drop(&mut self) { unsafe { ReleaseMutex(self.0.0); } }
+        fn drop(&mut self) {
+            unsafe {
+                ReleaseMutex(self.0 .0);
+            }
+        }
     }
 
     fn lock(name: &str, timeout: Duration) -> io::Result<Option<LaunchGuard>> {
         let handle = unsafe { CreateMutexW(std::ptr::null(), 0, wide(name).as_ptr()) };
-        if handle.is_null() { return Err(io::Error::last_os_error()); }
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
         let handle = OwnedHandle(handle);
-        match unsafe { WaitForSingleObject(handle.0, timeout.as_millis().min(u32::MAX as u128 - 1) as u32) } {
+        match unsafe {
+            WaitForSingleObject(
+                handle.0,
+                timeout.as_millis().min(u32::MAX as u128 - 1) as u32,
+            )
+        } {
             0 | 0x80 => Ok(Some(LaunchGuard(handle))), // acquired, including abandoned mutex
             0x102 => Ok(None),
             _ => Err(io::Error::last_os_error()),
@@ -144,37 +175,60 @@ mod cold_start {
             return Ok(true);
         }
         let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(2) { Ok(false) } else { Err(error) }
+        if error.raw_os_error() == Some(2) {
+            Ok(false)
+        } else {
+            Err(error)
+        }
     }
 
     // The GUI may still be loading before it creates its persistence mutex.
     // A process snapshot closes that gap even if the launching host has exited.
     fn executable_running(executable: &Path) -> io::Result<bool> {
         let expected = executable.canonicalize()?;
-        let name = expected.file_name().ok_or_else(|| io::Error::other("invalid executable"))?.to_string_lossy();
+        let name = expected
+            .file_name()
+            .ok_or_else(|| io::Error::other("invalid executable"))?
+            .to_string_lossy();
         let mut session = 0;
         if unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let snapshot = unsafe { CreateToolhelp32Snapshot(2, 0) };
-        if snapshot as isize == -1 { return Err(io::Error::last_os_error()); }
+        if snapshot as isize == -1 {
+            return Err(io::Error::last_os_error());
+        }
         let snapshot = OwnedHandle(snapshot);
         let mut entry: ProcessEntry = unsafe { std::mem::zeroed() };
         entry.size = std::mem::size_of::<ProcessEntry>() as u32;
-        if unsafe { Process32FirstW(snapshot.0, &mut entry) } == 0 { return Err(io::Error::last_os_error()); }
+        if unsafe { Process32FirstW(snapshot.0, &mut entry) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
         loop {
-            let end = entry.exe.iter().position(|&c| c == 0).unwrap_or(entry.exe.len());
+            let end = entry
+                .exe
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.exe.len());
             if String::from_utf16_lossy(&entry.exe[..end]).eq_ignore_ascii_case(&name) {
                 let mut peer_session = 0;
-                if unsafe { ProcessIdToSessionId(entry.pid, &mut peer_session) } != 0 && peer_session == session {
+                if unsafe { ProcessIdToSessionId(entry.pid, &mut peer_session) } != 0
+                    && peer_session == session
+                {
                     let process = unsafe { OpenProcess(0x1000, 0, entry.pid) };
                     if !process.is_null() {
                         let process = OwnedHandle(process);
                         let mut path = vec![0u16; 32768];
                         let mut len = path.len() as u32;
-                        if unsafe { QueryFullProcessImageNameW(process.0, 0, path.as_mut_ptr(), &mut len) } != 0 {
+                        if unsafe {
+                            QueryFullProcessImageNameW(process.0, 0, path.as_mut_ptr(), &mut len)
+                        } != 0
+                        {
                             let image = String::from_utf16_lossy(&path[..len as usize]);
-                            if Path::new(&image).canonicalize().is_ok_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy())) {
+                            if Path::new(&image).canonicalize().is_ok_and(|p| {
+                                p.to_string_lossy()
+                                    .eq_ignore_ascii_case(&expected.to_string_lossy())
+                            }) {
                                 return Ok(true);
                             }
                         }
@@ -183,23 +237,43 @@ mod cold_start {
             }
             if unsafe { Process32NextW(snapshot.0, &mut entry) } == 0 {
                 let error = io::Error::last_os_error();
-                return if error.raw_os_error() == Some(18) { Ok(false) } else { Err(error) };
+                return if error.raw_os_error() == Some(18) {
+                    Ok(false)
+                } else {
+                    Err(error)
+                };
             }
         }
     }
 
-    fn coordinate<T>(name: &str, timeout: Duration, already_running: impl FnOnce() -> io::Result<bool>, launch: impl FnOnce() -> io::Result<T>) -> io::Result<Option<T>> {
-        let Some(_guard) = lock(name, timeout)? else { return Ok(None); };
-        if already_running()? { return Ok(None); }
+    fn coordinate<T>(
+        name: &str,
+        timeout: Duration,
+        already_running: impl FnOnce() -> io::Result<bool>,
+        launch: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
+        let Some(_guard) = lock(name, timeout)? else {
+            return Ok(None);
+        };
+        if already_running()? {
+            return Ok(None);
+        }
         launch().map(Some)
     }
 
-    pub(super) fn launch_if_needed(executable: &Path, timeout: Duration, firefox: bool) -> io::Result<Option<std::process::Child>> {
-        coordinate(LAUNCH_MUTEX, timeout,
+    pub(super) fn launch_if_needed(
+        executable: &Path,
+        timeout: Duration,
+        firefox: bool,
+    ) -> io::Result<Option<std::process::Child>> {
+        coordinate(
+            LAUNCH_MUTEX,
+            timeout,
             || Ok(persistence_exists()? || executable_running(executable)?),
             || {
                 let mut command = std::process::Command::new(executable);
-                command.arg("--host-spawn")
+                command
+                    .arg("--host-spawn")
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null());
@@ -209,39 +283,74 @@ mod cold_start {
                     command.creation_flags(CREATE_BREAKAWAY_FROM_JOB);
                 }
                 command.spawn()
-            })
+            },
+        )
     }
 
     #[cfg(test)]
     #[test]
     fn cold_start_coordinates_simultaneous_hosts_and_recognizes_existing_process() {
-        use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Barrier,
+        };
         let name = format!("Local\\FlowDM-ColdStart-Test-{}", std::process::id());
         let barrier = Arc::new(Barrier::new(8));
         let launches = Arc::new(AtomicUsize::new(0));
-        let threads: Vec<_> = (0..8).map(|_| {
-            let (name, barrier, launches) = (name.clone(), barrier.clone(), launches.clone());
-            std::thread::spawn(move || {
-                barrier.wait();
-                coordinate(&name, Duration::from_secs(2),
-                    || Ok(launches.load(Ordering::SeqCst) != 0),
-                    || { launches.fetch_add(1, Ordering::SeqCst); Ok(()) }).unwrap()
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let (name, barrier, launches) = (name.clone(), barrier.clone(), launches.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    coordinate(
+                        &name,
+                        Duration::from_secs(2),
+                        || Ok(launches.load(Ordering::SeqCst) != 0),
+                        || {
+                            launches.fetch_add(1, Ordering::SeqCst);
+                            Ok(())
+                        },
+                    )
+                    .unwrap()
+                })
             })
-        }).collect();
-        assert_eq!(threads.into_iter().map(|t| t.join().unwrap()).filter(Option::is_some).count(), 1);
+            .collect();
+        assert_eq!(
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .filter(Option::is_some)
+                .count(),
+            1
+        );
         assert_eq!(launches.load(Ordering::SeqCst), 1);
         // A host can time out and disappear while the original GUI is still
         // starting. A subsequent request must continue waiting for that GUI.
         use crate::browser_ipc::ForwardResult;
-        let outcome = super::wait_for_delivery(|| ForwardResult::NotRunning,
-            || false, Duration::from_millis(20));
+        let outcome = super::wait_for_delivery(
+            || ForwardResult::NotRunning,
+            || false,
+            Duration::from_millis(20),
+        );
         assert!(matches!(outcome, super::WaitOutcome::TimedOut));
-        assert!(coordinate(&name, Duration::from_secs(1),
+        assert!(coordinate(
+            &name,
+            Duration::from_secs(1),
             || Ok(launches.load(Ordering::SeqCst) != 0),
-            || { launches.fetch_add(1, Ordering::SeqCst); Ok(()) }).unwrap().is_none());
+            || {
+                launches.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        )
+        .unwrap()
+        .is_none());
         assert_eq!(launches.load(Ordering::SeqCst), 1);
         assert!(executable_running(&std::env::current_exe().unwrap()).unwrap());
-        assert!(coordinate(&name, Duration::from_secs(1), || Ok(false), || Ok(())).unwrap().is_some());
+        assert!(
+            coordinate(&name, Duration::from_secs(1), || Ok(false), || Ok(()))
+                .unwrap()
+                .is_some()
+        );
     }
 }
 
@@ -273,7 +382,11 @@ fn deliver_to_app(
     };
     let outcome = wait_for_delivery(
         || forward_download(url, filename, request_headers),
-        || child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(Some(_)))),
+        || {
+            child
+                .as_mut()
+                .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))))
+        },
         timeout.saturating_sub(started.elapsed()),
     );
     match outcome {
@@ -292,7 +405,9 @@ fn deliver_to_app(
     }
 }
 pub fn valid_origin(origin: &str) -> bool {
-    if origin == FIREFOX_EXTENSION_ID { return true; }
+    if origin == FIREFOX_EXTENSION_ID {
+        return true;
+    }
     let Some(id) = origin
         .strip_prefix("chrome-extension://")
         .and_then(|s| s.strip_suffix('/'))
@@ -319,11 +434,22 @@ pub fn valid_filename(name: &str) -> bool {
         .trim_end()
         .to_ascii_uppercase();
     !["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        && !stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
-            .is_some_and(|suffix| matches!(suffix, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        && !stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
 }
 pub fn valid_url(input: &str) -> bool {
-    if input.is_empty() || input.len() > MAX_URL || input.chars().any(|c| c.is_control() || c == '\\') || input.trim() != input {
+    if input.is_empty()
+        || input.len() > MAX_URL
+        || input.chars().any(|c| c.is_control() || c == '\\')
+        || input.trim() != input
+    {
         return false;
     }
     let Ok(url) = url::Url::parse(input) else {
@@ -342,7 +468,9 @@ const GOOGLE_DOWNLOAD_HOSTS: [&str; 2] = [
 pub(crate) fn google_download_url(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|parsed| {
         parsed.scheme() == "https"
-            && parsed.host_str().is_some_and(|host| GOOGLE_DOWNLOAD_HOSTS.contains(&host))
+            && parsed
+                .host_str()
+                .is_some_and(|host| GOOGLE_DOWNLOAD_HOSTS.contains(&host))
             && parsed.username().is_empty()
             && parsed.password().is_none()
     })
@@ -351,7 +479,9 @@ fn safe_browser_header_value(value: &str, max: usize) -> bool {
     value.len() <= max && !value.chars().any(char::is_control)
 }
 fn browser_headers_from_value(url: &str, value: &Value) -> Option<String> {
-    if !google_download_url(url) { return None; }
+    if !google_download_url(url) {
+        return None;
+    }
     let object = value.as_object()?;
     const ALLOWED: [(&str, &str, usize); 4] = [
         ("cookie", "Cookie", 16_384),
@@ -359,19 +489,30 @@ fn browser_headers_from_value(url: &str, value: &Value) -> Option<String> {
         ("accept", "Accept", 2_048),
         ("referer", "Referer", 8_192),
     ];
-    if object.keys().any(|key| !ALLOWED.iter().any(|(name, _, _)| name == key)) { return None; }
+    if object
+        .keys()
+        .any(|key| !ALLOWED.iter().any(|(name, _, _)| name == key))
+    {
+        return None;
+    }
     let mut output = String::new();
     for (json_name, header_name, max) in ALLOWED {
         if let Some(value) = object.get(json_name) {
             let value = value.as_str()?;
-            if !safe_browser_header_value(value, max) { return None; }
-            if !value.is_empty() { output.push_str(&format!("{header_name}: {value}\r\n")); }
+            if !safe_browser_header_value(value, max) {
+                return None;
+            }
+            if !value.is_empty() {
+                output.push_str(&format!("{header_name}: {value}\r\n"));
+            }
         }
     }
     (output.len() <= 28_672).then_some(output)
 }
 fn validate_browser_header_block(url: &str, headers: &str) -> Option<String> {
-    if !google_download_url(url) || headers.len() > 28_672 { return None; }
+    if !google_download_url(url) || headers.len() > 28_672 {
+        return None;
+    }
     let mut values = serde_json::Map::new();
     for line in headers.lines() {
         let (name, value) = line.split_once(':')?;
@@ -382,16 +523,25 @@ fn validate_browser_header_block(url: &str, headers: &str) -> Option<String> {
             "referer" => "referer",
             _ => return None,
         };
-        if values.contains_key(json_name) { return None; }
+        if values.contains_key(json_name) {
+            return None;
+        }
         values.insert(json_name.to_owned(), Value::String(value.trim().to_owned()));
     }
     browser_headers_from_value(url, &Value::Object(values))
 }
 pub fn validate_local_payload(value: &Value) -> Option<(&str, Option<&str>, Option<String>)> {
     let object = value.as_object()?;
-    if object.keys().any(|key| !matches!(key.as_str(), "url" | "filename" | "request_headers")) { return None; }
+    if object
+        .keys()
+        .any(|key| !matches!(key.as_str(), "url" | "filename" | "request_headers"))
+    {
+        return None;
+    }
     let url = object.get("url")?.as_str()?;
-    if !valid_url(url) { return None; }
+    if !valid_url(url) {
+        return None;
+    }
     let filename = match object.get("filename") {
         Some(value) => Some(value.as_str().filter(|name| valid_filename(name))?),
         None => None,
@@ -409,7 +559,8 @@ pub fn process_message(
     approved: &[String],
     executable: &Path,
 ) -> Value {
-    if !is_official_origin(origin) || !valid_origin(origin) || !approved.iter().any(|o| o == origin) {
+    if !is_official_origin(origin) || !valid_origin(origin) || !approved.iter().any(|o| o == origin)
+    {
         return json!({"ok":false,"error":"origem nao autorizada"});
     }
     let Some(obj) = message.as_object() else {
@@ -442,45 +593,71 @@ pub fn process_message(
             prefs.context_download_link = obj["context_download_link"].as_bool().unwrap_or(true);
             match crate::browser_rules::write_browser_ui_preferences(prefs.clone()) {
                 Ok(()) => json!({"ok":true,"context_download_link":prefs.context_download_link}),
-                Err(_) => json!({"ok":false,"error":"preferencias do navegador nao puderam ser salvas"}),
+                Err(_) => {
+                    json!({"ok":false,"error":"preferencias do navegador nao puderam ser salvas"})
+                }
             }
         }
-        Some("getCaptureRules") if obj.len() == 2 => {
-            match crate::browser_rules::read_for_host() {
-                Ok((rules, exists)) => json!({"ok":true,"exists":exists,"rules":{
-                    "excluded_hosts":rules.excluded_hosts,"excluded_url_patterns":rules.excluded_url_patterns,
-                    "excluded_extensions":rules.excluded_extensions,"file_extensions":rules.file_extensions,
-                    "media_extensions":rules.media_extensions,"minimum_size_mb":rules.minimum_size_mb,
-                    "auto_capture":rules.auto_capture,"capture_files":rules.capture_files,"capture_media":rules.capture_media
-                }}),
-                Err(error) => json!({"ok":false,"error":format!("regras de captura indisponiveis: {error}")}),
+        Some("getCaptureRules") if obj.len() == 2 => match crate::browser_rules::read_for_host() {
+            Ok((rules, exists)) => json!({"ok":true,"exists":exists,"rules":{
+                "excluded_hosts":rules.excluded_hosts,"excluded_url_patterns":rules.excluded_url_patterns,
+                "excluded_extensions":rules.excluded_extensions,"file_extensions":rules.file_extensions,
+                "media_extensions":rules.media_extensions,"minimum_size_mb":rules.minimum_size_mb,
+                "auto_capture":rules.auto_capture,"capture_files":rules.capture_files,"capture_media":rules.capture_media
+            }}),
+            Err(error) => {
+                json!({"ok":false,"error":format!("regras de captura indisponiveis: {error}")})
             }
-        }
-        Some("saveCaptureRules") if obj.len() == 4 && obj.contains_key("rules") && obj.contains_key("expected") => {
-            const RULE_KEYS: &[&str] = &["excluded_hosts","excluded_url_patterns","excluded_extensions","file_extensions","media_extensions","minimum_size_mb","auto_capture","capture_files","capture_media"];
-            if !obj["rules"].as_object().is_some_and(|rules| rules.len() == RULE_KEYS.len() && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))) {
+        },
+        Some("saveCaptureRules")
+            if obj.len() == 4 && obj.contains_key("rules") && obj.contains_key("expected") =>
+        {
+            const RULE_KEYS: &[&str] = &[
+                "excluded_hosts",
+                "excluded_url_patterns",
+                "excluded_extensions",
+                "file_extensions",
+                "media_extensions",
+                "minimum_size_mb",
+                "auto_capture",
+                "capture_files",
+                "capture_media",
+            ];
+            if !obj["rules"].as_object().is_some_and(|rules| {
+                rules.len() == RULE_KEYS.len()
+                    && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))
+            }) {
                 return json!({"ok":false,"error":"campos de regras invalidos"});
             }
-            if !obj["expected"].as_object().is_some_and(|rules| rules.len() == RULE_KEYS.len() && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))) {
+            if !obj["expected"].as_object().is_some_and(|rules| {
+                rules.len() == RULE_KEYS.len()
+                    && rules.keys().all(|key| RULE_KEYS.contains(&key.as_str()))
+            }) {
                 return json!({"ok":false,"error":"campos de regras de origem invalidos"});
             }
-            let rules: crate::browser_rules::BrowserExclusions = match serde_json::from_value(obj["rules"].clone()) {
-                Ok(rules) => rules,
-                Err(_) => return json!({"ok":false,"error":"formato de regras invalido"}),
-            };
+            let rules: crate::browser_rules::BrowserExclusions =
+                match serde_json::from_value(obj["rules"].clone()) {
+                    Ok(rules) => rules,
+                    Err(_) => return json!({"ok":false,"error":"formato de regras invalido"}),
+                };
             if let Err(error) = crate::browser_rules::validate_capture_rules(&rules) {
                 return json!({"ok":false,"error":error});
             }
-            let expected: crate::browser_rules::BrowserExclusions = match serde_json::from_value(obj["expected"].clone()) {
-                Ok(expected) => expected,
-                Err(_) => return json!({"ok":false,"error":"formato de regras de origem invalido"}),
-            };
+            let expected: crate::browser_rules::BrowserExclusions =
+                match serde_json::from_value(obj["expected"].clone()) {
+                    Ok(expected) => expected,
+                    Err(_) => {
+                        return json!({"ok":false,"error":"formato de regras de origem invalido"})
+                    }
+                };
             if let Err(error) = crate::browser_rules::validate_capture_rules(&expected) {
                 return json!({"ok":false,"error":format!("regras de origem invalidas: {error}")});
             }
             let (current, _) = match crate::browser_rules::read_for_host() {
                 Ok(current) => current,
-                Err(error) => return json!({"ok":false,"error":format!("regras atuais indisponiveis: {error}")}),
+                Err(error) => {
+                    return json!({"ok":false,"error":format!("regras atuais indisponiveis: {error}")})
+                }
             };
             if !crate::browser_rules::capture_settings_equal(&current, &expected) {
                 return json!({"ok":false,"conflict":true,"error":"As regras mudaram em outra janela. Recarregue antes de salvar."});
@@ -492,14 +669,23 @@ pub fn process_message(
                     "media_extensions":rules.media_extensions,"minimum_size_mb":rules.minimum_size_mb,
                     "auto_capture":rules.auto_capture,"capture_files":rules.capture_files,"capture_media":rules.capture_media
                 }}),
-                Err(error) => json!({"ok":false,"error":format!("nao foi possivel salvar regras: {error}")}),
+                Err(error) => {
+                    json!({"ok":false,"error":format!("nao foi possivel salvar regras: {error}")})
+                }
             }
         }
         Some("download") if (3..=6).contains(&obj.len()) => {
-            if obj
-                .keys()
-                .any(|k| !["version", "type", "url", "filename", "automatic", "request_headers"].contains(&k.as_str()))
-            {
+            if obj.keys().any(|k| {
+                ![
+                    "version",
+                    "type",
+                    "url",
+                    "filename",
+                    "automatic",
+                    "request_headers",
+                ]
+                .contains(&k.as_str())
+            }) {
                 return json!({"ok":false,"error":"campos nao permitidos"});
             }
             let automatic = match obj.get("automatic") {
@@ -534,7 +720,14 @@ pub fn process_message(
             // Nunca inicia outra instancia em cima do mesmo historico.
             #[cfg(windows)]
             {
-                return deliver_to_app(executable, url, filename, request_headers.as_deref(), HOST_START_TIMEOUT, origin == FIREFOX_EXTENSION_ID);
+                return deliver_to_app(
+                    executable,
+                    url,
+                    filename,
+                    request_headers.as_deref(),
+                    HOST_START_TIMEOUT,
+                    origin == FIREFOX_EXTENSION_ID,
+                );
             }
             #[cfg(not(windows))]
             {
@@ -549,7 +742,9 @@ pub fn process_message(
 }
 pub fn read_frame<R: Read>(reader: &mut R) -> io::Result<Option<Value>> {
     let mut len = [0u8; 4];
-    if reader.read(&mut len[..1])? == 0 { return Ok(None); }
+    if reader.read(&mut len[..1])? == 0 {
+        return Ok(None);
+    }
     reader.read_exact(&mut len[1..])?;
     let size = u32::from_le_bytes(len) as usize;
     if size == 0 || size > MAX_MESSAGE {
@@ -573,20 +768,40 @@ pub fn write_frame<W: Write>(writer: &mut W, value: &Value) -> io::Result<()> {
     writer.write_all(&bytes)?;
     writer.flush()
 }
-fn native_launch(args: &[String], exe_path: &Path) -> io::Result<(String, std::path::PathBuf, &'static str)> {
+fn native_launch(
+    args: &[String],
+    exe_path: &Path,
+) -> io::Result<(String, std::path::PathBuf, &'static str)> {
     let firefox_manifest = exe_path.with_file_name("native-host-firefox.json");
     let firefox = args.get(1).is_some_and(|id| id == FIREFOX_EXTENSION_ID)
         && args.first().is_some_and(|path| {
             let supplied = Path::new(path);
-            supplied == firefox_manifest || supplied.canonicalize().ok().zip(firefox_manifest.canonicalize().ok())
-                .is_some_and(|(left, right)| left == right)
+            supplied == firefox_manifest
+                || supplied
+                    .canonicalize()
+                    .ok()
+                    .zip(firefox_manifest.canonicalize().ok())
+                    .is_some_and(|(left, right)| left == right)
         });
-    let origin = if firefox { FIREFOX_EXTENSION_ID.to_owned() } else { args.first().cloned().unwrap_or_default() };
+    let origin = if firefox {
+        FIREFOX_EXTENSION_ID.to_owned()
+    } else {
+        args.first().cloned().unwrap_or_default()
+    };
     if !firefox && origin == FIREFOX_EXTENSION_ID {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "origem nao autorizada"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "origem nao autorizada",
+        ));
     }
-    Ok(if firefox { (origin, firefox_manifest, "allowed_extensions") } else {
-        (origin, exe_path.with_file_name("native-host.json"), "allowed_origins")
+    Ok(if firefox {
+        (origin, firefox_manifest, "allowed_extensions")
+    } else {
+        (
+            origin,
+            exe_path.with_file_name("native-host.json"),
+            "allowed_origins",
+        )
     })
 }
 
@@ -603,7 +818,10 @@ pub fn run_host() -> io::Result<()> {
         .filter_map(Value::as_str)
         .map(ToOwned::to_owned)
         .collect::<Vec<_>>();
-    if !is_official_origin(&origin) || !valid_origin(&origin) || !origins.iter().any(|x| x == &origin) {
+    if !is_official_origin(&origin)
+        || !valid_origin(&origin)
+        || !origins.iter().any(|x| x == &origin)
+    {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "origem nao autorizada",
@@ -628,7 +846,10 @@ mod tests {
     fn firefox_launch_requires_manifest_path_and_fixed_addon_id() {
         let executable = Path::new(r"C:\FlowDM\fluxodm-native-host.exe");
         let manifest = executable.with_file_name("native-host-firefox.json");
-        let args = vec![manifest.to_string_lossy().into_owned(), FIREFOX_EXTENSION_ID.into()];
+        let args = vec![
+            manifest.to_string_lossy().into_owned(),
+            FIREFOX_EXTENSION_ID.into(),
+        ];
         let (origin, actual, key) = native_launch(&args, executable).unwrap();
         assert_eq!(origin, FIREFOX_EXTENSION_ID);
         assert_eq!(actual, manifest);
@@ -636,7 +857,15 @@ mod tests {
         assert!(native_launch(&[FIREFOX_EXTENSION_ID.into()], executable).is_err());
         let (_, _, key) = native_launch(&[OFFICIAL_ORIGIN.into()], executable).unwrap();
         assert_eq!(key, "allowed_origins");
-        assert_eq!(process_message(&json!({"version":1,"type":"hello"}), FIREFOX_EXTENSION_ID, &[OFFICIAL_ORIGIN.into()], executable)["ok"], false);
+        assert_eq!(
+            process_message(
+                &json!({"version":1,"type":"hello"}),
+                FIREFOX_EXTENSION_ID,
+                &[OFFICIAL_ORIGIN.into()],
+                executable
+            )["ok"],
+            false
+        );
     }
     #[test]
     fn filename_rules() {
@@ -665,23 +894,40 @@ mod tests {
             assert!(valid_origin(origin));
             assert!(is_official_origin(origin));
         }
-        assert!(!is_official_origin("chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/"));
+        assert!(!is_official_origin(
+            "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/"
+        ));
     }
     #[test]
     fn store_origins_are_accepted_only_when_present_in_manifest_allowlist() {
-        let approved = OFFICIAL_ORIGINS.iter().map(|origin| (*origin).to_owned()).collect::<Vec<_>>();
+        let approved = OFFICIAL_ORIGINS
+            .iter()
+            .map(|origin| (*origin).to_owned())
+            .collect::<Vec<_>>();
         let hello = json!({"version":1,"type":"hello"});
         let exe = Path::new("absent.exe");
         for origin in OFFICIAL_ORIGINS {
-            assert_eq!(process_message(&hello, origin, &approved, exe)["ok"], true, "{origin}");
+            assert_eq!(
+                process_message(&hello, origin, &approved, exe)["ok"],
+                true,
+                "{origin}"
+            );
         }
         let unlisted = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/";
-        assert_eq!(process_message(&hello, unlisted, &approved, exe)["ok"], false);
-        assert_eq!(process_message(&hello, CHROME_STORE_ORIGIN, &[ORIGIN.into()], exe)["ok"], false);
+        assert_eq!(
+            process_message(&hello, unlisted, &approved, exe)["ok"],
+            false
+        );
+        assert_eq!(
+            process_message(&hello, CHROME_STORE_ORIGIN, &[ORIGIN.into()], exe)["ok"],
+            false
+        );
     }
     #[test]
     fn url_rules() {
-        let cases: Vec<(String, bool)> = serde_json::from_str(include_str!("../scripts/browser-security-url-cases.json")).unwrap();
+        let cases: Vec<(String, bool)> =
+            serde_json::from_str(include_str!("../scripts/browser-security-url-cases.json"))
+                .unwrap();
         for (url, expected) in cases {
             assert_eq!(valid_url(&url), expected, "URL validation fixture");
         }
@@ -700,7 +946,8 @@ mod tests {
     }
     #[test]
     fn browser_auth_headers_are_allowlisted_scoped_and_never_accept_header_injection() {
-        let url = "https://takeout-download-drive.usercontent.google.com/download/export.zip?token=x";
+        let url =
+            "https://takeout-download-drive.usercontent.google.com/download/export.zip?token=x";
         let headers = json!({
             "cookie":"SID=session-value; HSID=another",
             "user-agent":"Chrome/123",
@@ -711,8 +958,13 @@ mod tests {
         assert!(block.contains("Cookie: SID=session-value; HSID=another\r\n"));
         assert!(block.contains("User-Agent: Chrome/123\r\n"));
         assert!(browser_headers_from_value("https://example.org/file.zip", &headers).is_none());
-        assert!(browser_headers_from_value(url, &json!({"cookie":"a\r\nHost: attacker.test"})).is_none());
-        assert!(browser_headers_from_value(url, &json!({"authorization":"Bearer secret"})).is_none());
+        assert!(
+            browser_headers_from_value(url, &json!({"cookie":"a\r\nHost: attacker.test"}))
+                .is_none()
+        );
+        assert!(
+            browser_headers_from_value(url, &json!({"authorization":"Bearer secret"})).is_none()
+        );
         assert!(validate_browser_header_block(url, &block).is_some());
         assert!(validate_browser_header_block("https://example.org/file.zip", &block).is_none());
     }
@@ -747,10 +999,26 @@ mod tests {
     #[test]
     fn rejects_unauthorized_and_extra_fields() {
         let foreign = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/";
-        assert!(!process_message(&json!({"version":1,"type":"hello"}), foreign, &[foreign.into()], Path::new("absent.exe"))["ok"].as_bool().unwrap());
-        assert!(validate_local_payload(&json!({"url":"https://example.org/a?token=secret","filename":"a.pdf"})).is_some());
-        assert!(validate_local_payload(&json!({"url":"https://example.org/a","filename":"a.pdf","output":"C:/outside"})).is_none());
-        assert!(validate_local_payload(&json!({"url":"https://example.org/a","filename":"COM¹.txt"})).is_none());
+        assert!(!process_message(
+            &json!({"version":1,"type":"hello"}),
+            foreign,
+            &[foreign.into()],
+            Path::new("absent.exe")
+        )["ok"]
+            .as_bool()
+            .unwrap());
+        assert!(validate_local_payload(
+            &json!({"url":"https://example.org/a?token=secret","filename":"a.pdf"})
+        )
+        .is_some());
+        assert!(validate_local_payload(
+            &json!({"url":"https://example.org/a","filename":"a.pdf","output":"C:/outside"})
+        )
+        .is_none());
+        assert!(validate_local_payload(
+            &json!({"url":"https://example.org/a","filename":"COM¹.txt"})
+        )
+        .is_none());
         let approved = vec![ORIGIN.into()];
         let exe = Path::new("absent.exe");
         assert_eq!(
@@ -780,18 +1048,39 @@ mod tests {
     fn capture_rules_protocol_rejects_unauthorized_and_invalid_content() {
         let approved = vec![ORIGIN.into()];
         let exe = Path::new("absent.exe");
-        let keys = process_message(&json!({"version":1,"type":"getSpecialKeys"}), ORIGIN, &approved, exe);
+        let keys = process_message(
+            &json!({"version":1,"type":"getSpecialKeys"}),
+            ORIGIN,
+            &approved,
+            exe,
+        );
         assert_eq!(keys["ok"], true);
         assert!(keys["enabled"].is_boolean());
         assert!(keys["force_enabled"].is_boolean());
         assert!(keys["force_right_click"].is_boolean());
         assert!(keys["force_downloads_only"].is_boolean());
-        assert!(keys["keys"].as_array().is_some_and(|items| items.iter().all(|key| ["Alt","Shift","Ctrl","Del"].contains(&key.as_str().unwrap_or_default()))));
-        assert!(keys["force_keys"].as_array().is_some_and(|items| items.iter().all(|key| ["Alt","Shift","Ctrl","Ins"].contains(&key.as_str().unwrap_or_default()))));
+        assert!(keys["keys"].as_array().is_some_and(|items| items
+            .iter()
+            .all(
+                |key| ["Alt", "Shift", "Ctrl", "Del"].contains(&key.as_str().unwrap_or_default())
+            )));
+        assert!(keys["force_keys"].as_array().is_some_and(|items| items
+            .iter()
+            .all(
+                |key| ["Alt", "Shift", "Ctrl", "Ins"].contains(&key.as_str().unwrap_or_default())
+            )));
         let read = json!({"version":1,"type":"getCaptureRules"});
         let rules_response = process_message(&read, ORIGIN, &approved, exe);
         assert_eq!(rules_response["ok"], true, "{rules_response:?}");
-        assert_eq!(process_message(&read, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", &approved, exe)["ok"], false);
+        assert_eq!(
+            process_message(
+                &read,
+                "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+                &approved,
+                exe
+            )["ok"],
+            false
+        );
         let expected = json!({"minimum_size_mb":0,"auto_capture":true,"capture_files":true,"capture_media":true,
             "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"]});
         let invalid = json!({"version":1,"type":"saveCaptureRules","expected":expected.clone(),"rules":{
@@ -805,7 +1094,10 @@ mod tests {
             "minimum_size_mb":0,"auto_capture":true,"capture_files":true,"capture_media":true,
             "excluded_hosts":[],"excluded_url_patterns":[],"excluded_extensions":[],"file_extensions":["pdf"],"media_extensions":["mp4"],"suppress_cancel_warning":true
         }});
-        assert_eq!(process_message(&forbidden_rule, ORIGIN, &approved, exe)["error"], "campos de regras invalidos");
+        assert_eq!(
+            process_message(&forbidden_rule, ORIGIN, &approved, exe)["error"],
+            "campos de regras invalidos"
+        );
         let extra = json!({"version":1,"type":"getCaptureRules","command":"other"});
         assert_eq!(process_message(&extra, ORIGIN, &approved, exe)["ok"], false);
     }
