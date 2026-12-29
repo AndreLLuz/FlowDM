@@ -48,11 +48,13 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 A 0.2.2 reúne quatro mudanças principais: captura antecipada de downloads no Firefox, inclusive `.7z`; Magnet “Ler e iniciar”, com seleção dos arquivos antes de iniciar; captura de um endereço HTTP renovado e retomada do parcial somente após validar que os dados pertencem à mesma versão; e correção do flash de 99,99% ao excluir um torrent.
 
-A versão também atualiza About e ajuda e valida os 39 catálogos de idiomas. A suíte automatizada passou com 512 testes Cargo; passaram também os testes da extensão, do host Firefox e do helper/instalador. A atualização por cima da 0.2.1 foi aprovada na máquina virtual, com histórico e downloads pausados preservados. Há pacotes de extensão para Chrome, Edge, Firefox e Opera; os quatro estão em análise nas respectivas lojas.
+A versão também atualiza About e ajuda e valida os 39 catálogos de idiomas. A suíte automatizada passou com 512 testes Cargo; passaram também os testes da extensão, do host Firefox e do helper/instalador. A atualização por cima da 0.2.1 foi aprovada na máquina virtual, com histórico e downloads pausados preservados.
+
+**Situação atual das extensões:** Chrome 0.2.1 publicada; 0.2.2 a enviar. Edge 0.1.9 publicada; 0.2.0 em análise. Firefox 0.2.2 em análise. Opera 0.2.2 em análise.
 
 Consulte as [notas da versão 0.2.2](docs/release-v0.2.2.md).
 
-## Versão 0.2.1 — última prévia experimental pública
+## Versão 0.2.1 — histórico de prévia experimental
 
 Esta prévia experimental foi substituída publicamente pela 0.2.2. A 0.2.1 atualiza a captura segura de links do Google Drive, o retorno à janela já aberta e a apresentação do progresso e da conclusão da atualização. As teclas especiais para impedir a captura podem ser configuradas. A opção de forçar a captura permanece disponível, mas não foi confirmada nos testes do Chrome e Edge; o IDM apresentou o mesmo resultado.
 
@@ -90,6 +92,14 @@ A 0.1.7 reúne melhorias de compatibilidade, desempenho e segurança: velocidade
 
 Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
 
+## Versão 0.1.6 — histórico (prévia experimental)
+
+A 0.1.6 aperfeiçoou Torrent/Magnet com janela própria, seleção de arquivos, pausa e retomada após reabrir o FlowDM, integração com filas e limitador global de velocidade, além de melhorias de estabilidade e privacidade. A suíte automatizada passou com 403 testes aprovados, sem falhas nem ignorados. A atualização da 0.1.5 para a 0.1.6 foi aprovada na VM, preservando uma tarefa pausada e atualizando a extensão.
+
+Entre as limitações conhecidas estavam ajustes visuais finos no tema escuro e o fato de que remover uma tarefa Torrent da lista não apaga os arquivos baixados. Consulte as [notas da versão 0.1.6](docs/release-v0.1.6.md).
+
+Windows 10 e 11 (x64). Prévia experimental sem assinatura digital; Linux e macOS são planos futuros.
+
 ## Versão 0.1.5 — histórico (prévia experimental)
 
 A 0.1.5 aperfeiçoa a integração com Brave, Chrome e Microsoft Edge, com captura automática configurável, tamanho mínimo e regras e exceções compartilhadas. A segurança das mensagens entre a extensão e o FlowDM foi reforçada. A extensão continua sendo carregada manualmente e sem compactação; Firefox e Opera não são suportados nesta edição. A suíte automatizada passou com 376 testes aprovados, 0 falhas e 2 ignorados de fixtures locais de Torrent. Os testes manuais de captura e cancelamento foram aprovados nos três navegadores; o cold start e o tamanho mínimo também foram verificados no Brave. A instalação da 0.1.5 por cima da 0.1.4 foi validada em máquina virtual, preservando uma tarefa pausada.
@@ -123,7 +133,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** integração com Brave, Chrome, Edge, Opera e Firefox, com captura automática configurável e regras/exceções compartilhadas. As extensões 0.2.2 para Chrome, Edge, Firefox e Opera estão em análise nas lojas.
+- **Extensão para navegador:** integração com Brave, Chrome, Edge, Opera e Firefox, com captura automática configurável e regras/exceções compartilhadas. Situação atual: Chrome 0.2.1 publicada e 0.2.2 a enviar; Edge 0.1.9 publicada e 0.2.0 em análise; Firefox 0.2.2 em análise; Opera 0.2.2 em análise.
 - **Idiomas:** 39 catálogos validados, com 677 chaves cada.
 
 ## Prévia visual da versão 0.1.1
