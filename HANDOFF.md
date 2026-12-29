@@ -1,3 +1,84 @@
+# Handoff — estado atual do FlowDM (29/12/2026)
+
+## Estado vigente
+
+- **FlowDM 0.2.2 é a versão pública mais recente**, como prévia experimental para Windows 10 e 11 (x64). Não é a versão estável 1.0.
+- A release 0.2.2 inclui instalador x64, ZIP portátil e `SHA256SUMS.txt`. O teste de atualização da 0.2.1 para a 0.2.2 na VM foi aprovado, preservando histórico e downloads pausados. Detalhes e validação: [docs/release-v0.2.2.md](docs/release-v0.2.2.md).
+- Os pacotes de extensão para Chrome, Edge, Firefox e Opera foram enviados às respectivas lojas e seguem em análise; ainda não estão aprovados nem publicados.
+- **Próximo passo:** acompanhar a moderação das quatro extensões, registrar os resultados de cada loja e responder/corrigir eventuais exigências antes de preparar novas submissões. Não há outra tarefa de desenvolvimento iniciada neste handoff.
+- Linux e macOS continuam como planos futuros, sem prazo anunciado. O projeto permanece sob licença MIT.
+
+O restante deste arquivo é histórico de etapas e sessões anteriores, incluindo registros de 18/12/2026. Esses registros foram mantidos para continuidade e não descrevem a versão atual quando divergirem desta seção.
+
+## Histórico legado — registros anteriores (inclui 18/12/2026)
+
+## Licença e inscrição — 21/12/2026
+
+- O FlowDM/FluxoDM adotou a licença MIT; `LICENSE` foi publicado na `main` no commit `9019bed840801526042dae3844f5d69784538d2f`.
+- André Luz enviou a inscrição no Codex for Open Source nesta data e viu a confirmação na página; não foi exibido número de confirmação. Não enviar inscrição duplicada.
+
+## FlowDM 0.1.3 — item 18 (21/12/2026)
+
+- Marca revisada na interface, nos 39 catálogos, extensão e ajuda offline (19 capítulos em português e inglês). A identidade interna de instalação, a pasta de dados, o nome dos binários, a chave da extensão e o host Native Messaging foram preservados para atualização da 0.1.2.
+- Empacotamento local da candidata 0.1.3 concluído: scripts/package-v013.ps1, packaging/FlowDM-v013.iss e fluxo manual de release preparados. Setup e ZIP em target/flowdm-v013/package, com LICENSE MIT e SHA256SUMS.txt.
+- Compilação Rust offline (aplicativo e host) e Inno Setup bem-sucedidas. Instalação e desinstalação validadas pelo usuário na VM (item 17 concluído). Item 18 em andamento: 217 testes passaram, 2 ignorados, leitura do catálogo v3 e filas v1 verificada; resta atualização real da 0.1.2 na VM. Autenticação HTTP Basic será validada posteriormente por decisão do usuário. A versão pública segue FluxoDM 0.1.2.
+
+## Estado atual para continuação no Codex (Chat 09 — 20/12/2026)
+
+- A etapa atual foi o refinamento das telas **Opções > Tipos de arquivos**, **Lista de exceções** e **Salvar**. Resumo, build oficial, limitações verificadas e preservação de arquivos estão em [docs/RETOMADA-CHAT09-OPCOES.md](docs/RETOMADA-CHAT09-OPCOES.md).
+- O executável oficial desta revisão está em `target\release\fluxodm.exe`. Não usar as pastas `target\item*` como a revisão atual.
+- Próximo passo: abrir a pasta oficial no Codex, conferir `git status --short` e o diff, retomar os pontos ainda pendentes no documento Chat 09 e, depois, continuar em **Opções > Downloads**.
+- Não reaplicar mudanças de Chat 09 sem antes conferir o código atual. Preservar alterações locais e backups restantes; não usar reset/clean ou publicar alterações.
+- O README permanece voltado ao uso do programa. Este handoff e o documento Chat 09 são a referência de desenvolvimento atual.
+
+
+## Integração oficial - etapa 1 e fase 2A rev5 (19/12/2026)
+
+- Patch cumulativo rev5 validado na cópia isolada FluxoDM-OpenCode-0.1.3 (baseline f20f31b); SHA-256 FBB5631CA7E65D4B6EC2926A320FD5FC02584D2F606427EE3584562C899E1163. Aplicado seletivamente à branch work/ui-polish-0.1.3, HEAD 3666e9d, sem aplicar rev4 separadamente.
+- HANDOFF.md conciliado sem substituir o histórico local. Os relatórios importados em docs/testes preservam a etapa 1 e as revisões anteriores; rev5 substitui o watchdog por operações WinHTTP assíncronas com dono único, callbacks por ID e cancelamento após retorno da chamada nativa.
+- Validacao na copia isolada e no projeto oficial: 206 aprovados (168 app + 28 fetch + 10 host), 2 ignorados preexistentes, 0 falhas. No oficial: cargo fmt --all -- --check, cargo test --offline --locked, cargo check --offline --locked --all-targets e cargo build --offline --locked --release --bin fluxodm: PASS. Executavel oficial target/release/fluxodm.exe SHA-256 4952EA4BB24A17EBCE2DB8FBE5445DAA2CBCACAE0C4520427FBA471C60682DE9. Backup do executavel anterior no diretorio de backup; comparacao de certificados antes/depois sem diferencas. Nenhum navegador ou FluxoDM foi fechado.
+- Item 10 concluído na pasta oficial em 20/12/2026: integração das fases 2B (UI) e 2C (transporte/extensão/E2E) confirmada no código. A UI consulta o serviço de metadados e valida chave/job/URL/prazo; o transporte trata redirecionamentos com as restrições documentadas no relatório 2C; a extensão filtra nomes temporários e mantém `.bin` legítimo. Validação atual: `cargo fmt --all -- --check`, `cargo test --offline --locked` (216 aprovados, 2 ignorados, 0 falhas), `cargo check --offline --locked --all-targets`, `node --check` em `capture.js` e `background.js`, e build Release isolado dos binários `fluxodm` e `fluxodm-fetch`: PASS. SHA-256 do `fluxodm.exe` de revisão: `BA3287D1DA35F098A4C5A812D7200EE31DB529BEFEDC5C8E46DA3DC6B46F983A`. Evidência detalhada das fases 2B/2C continua em `docs/testes/nomes-provisorios-bin-v013-fase2b-2026-12-19.md` e `...fase2c-2026-12-19.md`; esses relatórios foram originalmente gerados na cópia isolada, e a revisão de 20/12 confirmou a integração e revalidou o checkout oficial. A exceção TLS é exclusiva dos testes; nenhum certificado foi instalado nem a confiança do Windows alterada.
+- Backup pré-integração: C:\Users\AndreLL\Documents\FluxoDM-backup-rev5-20261219-201936. Sem commit, push, tag ou publicação.
+
+
+> **Estado atual:** início autorizado pelo usuário. Trabalhar em tarefas pequenas e de baixo risco enquanto houver disponibilidade; não criar alterações artificiais apenas para consumir cota. Priorizar qualidade, preservar o estado local e parar em um checkpoint limpo se a cota acabar.
+
+## Base e segurança do trabalho
+
+- Pasta oficial: C:\Users\AndreLL\Documents\FluxoDM-Chat.
+- Branch de trabalho criada: work/ui-polish-0.1.3.
+- Base: tag v0.1.2, commit 3666e9d. A branch anterior foi preservada.
+- GitHub Release v0.1.2 conferido após publicação: não é draft, está marcado como pre-release e contém Setup, ZIP portátil e SHA256SUMS.txt.
+- README.md foi sincronizado com origin/main e ajustado localmente para refletir o Release 0.1.2 já disponível; essa atualização local ainda não foi commitada nem enviada.
+- Antes desta etapa já existiam alterações locais não relacionadas: docs/testes/cloud-win-help-v012.cs, quatro imagens avulsas e pastas de capturas. Foram preservadas; não adicionar, apagar ou sobrescrever automaticamente.
+- Não fazer commit, push, tag, Release, atualização do instalador ou publicação sem autorização explícita.
+- O índice Graphify consultado está no commit 21f294b, anterior à base local 3666e9d; usar apenas como orientação e confirmar sempre no checkout local.
+
+## Versão 0.1.3 — primeira intervenção
+
+- Cronograma completo: docs/CRONOGRAMA-0.1.3.md.
+- Roadmap até 1.0.0: docs/ROADMAP-0.1.2-a-1.0.0.md.
+- Relatório da primeira alteração: docs/testes/faixa-inferior-v013-2026-12-18.md.
+- Item 03 (remover texto técnico do rodapé): já estava atendido na base 0.1.2; conferido em create_main().
+- Item 04 (preservar faixa cinza inferior): implementado em src/ui.rs. Faixa vazia de 24 unidades lógicas, separador superior; claro #E8E8E8, escuro #303030. A lista principal reserva espaço acima dela.
+- Validação: cargo fmt --check --all PASS; cargo test --offline PASS (127 aprovados, 2 ignorados, 0 falhas); build Release isolado PASS em target/ui-footer-v013; git diff --check PASS.
+- Executável de teste: target/ui-footer-v013/release/fluxodm.exe. SHA-256 3043263DAE81DD580A9144EB3DE7996EC9E929F3BE8A7663DA1ECD7EA5BD5757.
+- **Pendente:** conferência visual em tema claro/escuro, redimensionamento e DPI. Não marcar item 04 como concluído antes dessa validação.
+- Categoria Geral/ISO implementada: árvore principal mantém Todos os downloads como raiz; Geral é a primeira categoria filha e primeira opção da janela de confirmação. Índices 0–6 preservados; Geral usa a raiz Downloads (sem subpasta); ISO classificado explicitamente como Geral. A seleção manual de categoria é respeitada e impede reclassificação automática. Chave general adicionada aos 39 catálogos (425 chaves cada). Relatório: docs/testes/categoria-geral-iso-v013-2026-12-18.md.
+- Validação após a mudança: cargo fmt/check PASS; cargo test --offline PASS (93 testes do app: 91 aprovados/2 ignorados; 28 testes do host e 10 do fixture Torrent aprovados; 129 aprovados no total, zero falhas); build Release isolado PASS. Executável target/general-category-v013/release/fluxodm.exe; SHA-256 0A4F62AA715BFA10D58D7A3D21880803C2AD28E312872E7FA793A19D824E6201.
+- **Pendente:** teste visual/funcional manual da categoria Geral, ISO e escolha manual de Geral para EXE. Não publicar nem substituir os pacotes 0.1.2.
+- Auditoria adicional sem alteração de código: os diálogos de duplicidade e cancelamento usam ui_text()/ui_format(); 8 mensagens foram encontradas nos 39 catálogos. Relatório: docs/testes/auditoria-dialogos-localizados-v013-2026-12-18.md.
+- Auditoria 08/09 concluída e implementada: Todos os downloads permanece como filtro virtual -1; Geral é a categoria real de índice 0, visível no combo e como primeira categoria filha; ISO é classificado em Geral. Os índices foram preservados. Relatório final: docs/testes/categoria-geral-iso-v013-2026-12-18.md.
+
+## Próxima sequência recomendada
+
+1. Conferir visualmente a faixa inferior com o usuário; ajustar somente se houver diferença.
+2. Continuar pelos refinamentos visuais de baixo risco do cronograma (alinhamentos/dimensões e pequenos acabamentos), antes de mexer em bandeja, localização do servidor, classificação de arquivos ou controles de transferência.
+   - Auditoria inicial encontrou possível corte dos botões GitHub/Apoio quando a janela fica abaixo de 1154 unidades lógicas (mínimo atual 970); não corrigido ainda por exigir decisão de comportamento responsivo. Relatório: docs/testes/auditoria-toolbar-min-width-v013-2026-12-18.md.
+3. Para cada etapa: inspecionar, explicar risco, alterar em escopo pequeno, testar, registrar evidências e atualizar este HANDOFF.
+4. No fim de cada sessão, registrar arquivos alterados, comandos/testes, resultados, hash do build e pendências. Não criar commit ou publicar sem autorização.
+
+---
 # FluxoDM 0.1.2 — Estado oficial (18/12/2026)
 
 > **Organização Git pré-lançamento:** README atualizado para diferenciar 0.1.1 pública e candidata 0.1.2 com Brave. Staging seletivo de 89 arquivos (66 modificados, 21 adicionados, 2 históricos removidos com anuência), sem commit; `git diff --cached --check` PASS. Capturas (540), quatro imagens avulsas e alteração preexistente em `docs/testes/cloud-win-help-v012.cs` ficaram fora da seleção. Relatório `docs/testes/revisao-git-pre-release-2026-12-18.md`. **Ainda há revisão final antes de commit/push/tag/release.**
