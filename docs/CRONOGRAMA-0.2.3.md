@@ -1,0 +1,60 @@
+# Cronograma de refatoração 0.2.3
+
+Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de iniciar novas funcionalidades. A referência pública é a prévia experimental 0.2.2 para Windows 10 e 11 (x64).
+
+| Nº | Trabalho | Risco | Situação |
+| -- | --- | --- | --- |
+| 01 | Registrar a base de referência da 0.2.2, testes e estado do Git | Baixo | 🟢 Concluído |
+| 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🔴 Pendente |
+| 03 | Padronizar a formatação do código Rust | Baixo | 🔴 Pendente |
+| 04 | Dividir `ui.rs` por responsabilidade | Médio | 🔴 Pendente |
+| 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🔴 Pendente |
+| 06 | Organizar filas e persistência | Alto | 🔴 Pendente |
+| 07 | Organizar metadados HTTP e segurança de rede | Alto | 🔴 Pendente |
+| 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🔴 Pendente |
+| 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🔴 Pendente |
+| 10 | Revisar extensões e Native Messaging | Médio | 🔴 Pendente |
+| 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🔴 Pendente |
+| 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🔴 Pendente |
+| 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🔴 Pendente |
+| 14 | Regressão completa e validação de atualização na VM | Alto | 🔴 Pendente |
+
+## Regras e critérios de aceitação
+
+- Executar um item de cada vez e apresentar o diff, resultados e riscos antes da aprovação e do commit seletivo. Push e publicação dependem de autorização.
+- Preservar os arquivos locais preexistentes, pacotes históricos, identificadores internos, interfaces externas, formatos persistidos, histórico, configurações e downloads parciais.
+- Manter dependências e funcionalidades da 0.2.2 durante a refatoração. Quando faltar cobertura para um comportamento relevante, registrar um teste de caracterização antes de alterar sua implementação.
+- Usar a suíte completa como referência e repetir as verificações pertinentes em cada etapa, incluindo compilação Release. Nos itens de maior risco, repetir também a suíte completa. No fechamento, repetir toda a matriz e validar atualização sobre 0.2.2 na VM com o usuário.
+- Comparar resultados, dados e SHA-256 dos arquivos transferidos, comportamento das filas, limites, retomada, erros, segurança e fluxo de captura. Diferenças de hash do executável recompilado são esperadas e não substituem a comparação funcional.
+- Para interface, preservar controles, textos, mensagens, IDs e comportamento Win32; validar temas, DPI e redimensionamento na avaliação manual pelo usuário. Para persistência, testar leitura e retomada de dados antigos. Para extensões, preservar contratos de mensagens, permissões e IDs.
+- Registrar limitações e avisos preexistentes, investigar regressões e interromper a etapa antes de commit se aparecer uma divergência funcional não explicada. Avisar o responsável antes de encerrar qualquer processo.
+
+## Item 01 — base de referência (29/12/2026)
+
+### Estado da árvore e dos artefatos
+
+- Pasta oficial: `C:\Users\AndreLL\Documents\FluxoDM-Chat`. Branch `work/estabilizacao-0.2.2`, HEAD `82846e08ca432d1c5749032e1ab95b137f06dee7`, alinhado a `origin/main`. A tag `v0.2.2` aponta para `3f8ec66bb4a4e84d1d1e9054177f528d710e74cc`. Entre a tag e HEAD existem apenas alterações de documentação.
+- `Cargo.toml` permanece em 0.2.2. Rust/Cargo 1.100.1 e Node v24.23.0.
+- Alterações locais anteriores: `docs/ROADMAP-0.1.2-a-1.0.0.md`, `docs/testes/cloud-win-help-v012.cs`, além dos estados modificados reportados pelo Git em `src/http_base64.rs` e `src/server_location.rs` (sem diff textual; índice LF e cópia CRLF). Arquivos não rastreados anteriores, incluindo AGENTS.md, imagens, capturas, relatórios e scripts auxiliares, permanecem locais. Índice Git vazio antes do item.
+- Executável oficial existente `target/release/fluxodm.exe`, versão 0.2.2, 33.110.528 bytes, SHA-256 `CA25301C0004A7A8A838F76FC8F3F751C18B9EA31EC6F427866360CC45EC332D`.
+- Host existente `target/release/fluxodm-native-host.exe`, versão 0.2.2, SHA-256 `D0A1F8C9559FF2097B142732B12D329D683FACD665025E740D33875F76A59FA8`. Os hashes identificam os binários locais de referência; não são hashes dos pacotes da release.
+
+### Validação executada
+
+| Comando ou verificação | Resultado |
+| --- | --- |
+| `cargo test --offline --locked` | PASS — 512 aprovados (392 app + 84 fetch + 36 host), 0 falhas, 0 ignorados |
+| `node --test tests/browser-extension-context-menu.test.cjs tests/browser-extension-panel.test.cjs tests/firefox-extension.test.cjs` | PASS — 13 aprovados, 0 falhas |
+| `node scripts/test-browser-capture-rules.cjs` | PASS — regras e exceções |
+| `node scripts/test-browser-download-races.cjs` | PASS — concorrência, URLs assinadas e captura |
+| `node scripts/test-firefox-host.cjs` | PASS — host Release existente, protocolo e lista de IDs permitidos |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-browser-registration.ps1` | PASS — 68 verificações de registro e testes da integração |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-store-v019.ps1` | PASS — 68 verificações de registro (mesma suíte), compilação do helper e verificações estáticas dos instaladores históricos 0.1.9/0.2.0 |
+| `node scripts/check-locales.cjs` | PASS — 39 catálogos, 677 chaves cada, parâmetros, atalhos e referências de interface |
+| `cargo fmt --all -- --check` | Diferenças preexistentes em 17 arquivos; código não formatado nesta etapa |
+
+Os testes Rust e as verificações automatizadas complementares foram executados fora do sandbox. A formatação foi somente conferida. A compilação de testes emitiu avisos preexistentes (imports, funções e campos sem uso e variável mutável desnecessária); serão avaliados no escopo apropriado. Nenhuma correção de código foi aplicada.
+
+O item 01 registra o resultado da base local. A aprovação manual de atualização da 0.2.1 para 0.2.2 e os resultados históricos da publicação constam em [CRONOGRAMA-0.2.2.md](CRONOGRAMA-0.2.2.md) e [release-v0.2.2.md](release-v0.2.2.md). Nenhuma nova instalação, avaliação manual da interface ou recompilação Release foi necessária para registrar a base neste item. A atualização para a futura 0.2.3 será validada no item 14.
+
+Próximo item após aprovação: mapear responsabilidades e dependências entre módulos, especialmente `ui.rs` e `http_metadata.rs`, antes de iniciar movimentações de código.
