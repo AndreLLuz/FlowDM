@@ -10,7 +10,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 04 | Dividir `ui.rs` por responsabilidade | Médio | 🟢 Concluído |
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🟢 Concluído |
 | 06 | Organizar filas e persistência | Alto | 🟢 Concluído |
-| 07 | Organizar metadados HTTP e segurança de rede | Alto | 🔴 Pendente |
+| 07 | Organizar metadados HTTP e segurança de rede | Alto | 🟢 Concluído |
 | 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🔴 Pendente |
 | 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🔴 Pendente |
 | 10 | Revisar extensões e Native Messaging | Médio | 🔴 Pendente |
@@ -147,3 +147,27 @@ Foram separados 15 arquivos por responsabilidade, mantendo os módulos, as entra
 - `target/release/fluxodm.exe` — SHA-256 `35CA3762B1EE144AEA55A47B23BE2E3B6602E6BB3AF032C140AEDD231B546C91`.
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
 - Teste manual pelo responsável: abrir a build com o histórico existente, conferir fila, ordem, limites e tarefas pausadas; em dados de teste, pausar um download, fechar normalmente e reabrir para conferir progresso e retomada. A atualização completa em VM permanece no item 14. Nenhum perfil habitual foi aberto para testar esta etapa. Próximo item após aprovação: metadados HTTP e segurança de rede (07).
+
+## Item 07 — metadados HTTP e segurança de rede
+
+Foram extraídos 22 arquivos mantendo o mesmo escopo Rust, a ordem das declarações, os contratos públicos e todos os corpos das funções de produção. Os três módulos principais mantêm suas entradas, tipos e composição explícita.
+
+| Arquivo principal | Linhas antes / depois | Novos componentes |
+| --- | --- | --- |
+| `http_metadata.rs` | 5.254 / 181 | `http_metadata_winhttp_ffi.rs`, `http_metadata_handles.rs`, `http_metadata_url.rs`, `http_metadata_dns.rs`, `http_metadata_origin.rs`, `http_metadata_headers.rs`, `http_metadata_async.rs`, `http_metadata_proxy_auth.rs`, `http_metadata_proxy_io.rs`, `http_metadata_winsock.rs`, `http_metadata_proxy.rs`, `http_metadata_request.rs`, `http_metadata_probe.rs`, `http_metadata_names.rs`, `http_metadata_tests.rs` |
+| `metadata_service.rs` | 1.396 / 298 | `metadata_worker.rs`, `metadata_scheduler.rs`, `metadata_service_tests.rs` |
+| `http_filename.rs` | 1.135 / 159 | `http_filename_disposition.rs`, `http_filename_mime.rs`, `http_filename_sanitize.rs`, `http_filename_tests.rs` |
+
+### Preservação da segurança
+
+- A verificação independente expandiu os 22 novos `include!` e reproduziu os três arquivos de `HEAD` (`2e882c9`), após normalização de LF/CRLF e da quebra final. A única diferença além da extração física é o leitor de código-fonte dos dois testes estáticos de segurança TLS e retornos WinHTTP. Não houve alterações nos corpos de produção, limites, configurações TLS, resolução DNS, classificação de endereços, redirecionamentos, autenticação do proxy, cancelamento, propriedade e fechamento de handles/sockets, cache ou sanitização de nomes.
+- Os dois testes estáticos `production_tls_policy_never_disables_verification_checks` e `production_timeout_configuration_checks_winhttp_returns` passaram a consultar todos os 14 fragmentos produtivos da sonda, o arquivo principal e `http_base64.rs`; as mesmas asserções foram mantidas. Uma inclusão direta de produção desconhecida na raiz provoca falha, evitando que novos fragmentos escapem silenciosamente dessa inspeção. O arquivo rev4 e os demais testes de rede originais continuam ativos.
+- A suíte confirma bloqueio de redirecionamentos de origem pública para endereços internos ou não verificáveis, rejeição de downgrade e credenciais, DNS misto e limitado, conexão fixada ao IP validado sem segunda resolução, rejeição de certificado não confiável e hostname incorreto, token efêmero e remoção de cabeçalhos do proxy, limites de timeout, callbacks tardios e cancelamento. A exceção de CA existente continua exclusiva dos testes; não se alterou a política de confiança do Windows.
+
+### Validação
+
+- `cargo fmt --all -- --check` e `git diff --check` passaram. Suíte completa fora do sandbox: `cargo test --offline --locked --quiet` passou com 512 aprovados (392 + 84 + 36), zero falhas/ignorados. Os 13 testes Node, regras e concorrência de captura, host Firefox real após build, helper/registro (68 verificações), verificações estáticas de instalador e 39 catálogos com 677 chaves cada passaram.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host` passou com avisos preexistentes. A versão permanece 0.2.2 nesta fase.
+- `target/release/fluxodm.exe` — SHA-256 `E334F582BA11E3F12EEDDCF0711AB364110BE27F6C17E0CCFB9417E0F02493EB`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
+- Teste manual pelo responsável: usar links HTTP/HTTPS confiáveis, incluindo um link com redirecionamento, verificar nome e destino sugeridos, editar manualmente o destino e confirmar que a consulta tardia respeita a edição. Conferir captura do navegador e download normal. A validação de segurança foi automatizada, sem usar certificados ou sites externos de teste no perfil habitual. Próximo item após aprovação: motor de downloads HTTP/HTTPS (08).
