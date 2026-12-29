@@ -3,8 +3,8 @@
 #define ChromeStoreUpdateUrl "https://clients2.google.com/service/update2/crx"
 #define EdgeStoreExtensionId "ekcndpjplneiebpfchciobpfkhiegfpn"
 #define EdgeStoreUpdateUrl "https://edge.microsoft.com/extensionwebstorebase/v1/crx"
-; Instalador de teste 0.2.1: inclui o fechamento gracioso do FlowDM antes de instalar ou desinstalar.
-#define AppVersion "0.2.1"
+; Instalador FlowDM 0.2.2: inclui o fechamento gracioso do FlowDM antes de instalar ou desinstalar.
+#define AppVersion "0.2.2"
 [Setup]
 AppId={{B8F5E58A-64C2-47C8-9E17-417119C1A711}
 AppName=FlowDM
@@ -12,8 +12,8 @@ AppVersion={#AppVersion}
 AppPublisher=Andre Luz
 DefaultDirName={autopf}\FluxoDM
 DefaultGroupName=FlowDM
-OutputDir=..\target\flowdm-item09\package
-OutputBaseFilename=FlowDM-Item09-Test-x64
+OutputDir=..\target\flowdm-v022\package
+OutputBaseFilename=FlowDM-Setup-0.2.2-x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
@@ -48,7 +48,7 @@ Name: "Opera"; Description: "Opera (registro compartilhado com Brave e Chrome)";
 Name: "Edge"; Description: "Edge"; GroupDescription: "Preparar integração e abrir a loja se a extensão faltar"; Flags: checkedonce
 Name: "Firefox"; Description: "Mozilla Firefox (extensão temporária de teste)"; GroupDescription: "Preparar integração"; Flags: unchecked
 [Files]
-Source: "..\target\flowdm-item09\package\vc_redist.x64.exe"; Flags: dontcopy
+Source: "..\target\flowdm-v022\package\vc_redist.x64.exe"; Flags: dontcopy
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\FlowDM - Guia de extensão"; Filename: "{app}\LEIA-ME.txt"

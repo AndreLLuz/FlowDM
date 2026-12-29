@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública atual é a prévia experimental 0.2.1; as versões anteriores permanecem disponíveis no histórico. A atualização automática da 0.1.8 para a 0.1.9 foi validada em máquina virtual, preservando uma tarefa pausada.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública mais recente é a prévia experimental 0.2.2. As versões anteriores permanecem disponíveis no histórico.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -13,7 +13,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
 ![39 idiomas](assets/badge-idiomas.svg)
 
-[Baixar FlowDM 0.2.1](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.1) · [Notas da versão 0.2.1](docs/release-v0.2.1.md) · [Relatar um problema](../../issues)
+[Baixar FlowDM 0.2.2](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.2.2) · [Notas da versão 0.2.2](docs/release-v0.2.2.md) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
 
 </div>
 
@@ -44,17 +44,25 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.2.1 — prévia experimental publicada
+## Versão 0.2.2 — prévia experimental pública
 
-A candidata atualiza a captura segura de links do Google Drive, o retorno à janela já aberta e a apresentação do progresso e da conclusão da atualização. As teclas especiais para impedir a captura podem ser configuradas. A opção de forçar a captura permanece disponível, mas não foi confirmada nos testes do Chrome e Edge; o IDM apresentou o mesmo resultado.
+A 0.2.2 reúne quatro mudanças principais: captura antecipada de downloads no Firefox, inclusive `.7z`; Magnet “Ler e iniciar”, com seleção dos arquivos antes de iniciar; captura de um endereço HTTP renovado e retomada do parcial somente após validar que os dados pertencem à mesma versão; e correção do flash de 99,99% ao excluir um torrent.
 
-As opções implementadas nas abas Salvar, Downloads, Conexão e Sons permanecem disponíveis. Controles ainda sem suporte nas abas Proxy/Socks, Sites e Usuários e Dial Up/VPN aparecem desativados com aviso. A versão 0.2.0 da extensão está publicada na Chrome Web Store (Chrome e Brave). Na Microsoft Edge Add-ons (Edge), a versão 0.1.9 está publicada e a 0.2.0 está em análise. A versão 0.2.1 está preparada, mas ainda não foi enviada.
+A versão também atualiza About e ajuda e valida os 39 catálogos de idiomas. A suíte automatizada passou com 512 testes Cargo; passaram também os testes da extensão, do host Firefox e do helper/instalador. A atualização por cima da 0.2.1 foi aprovada na máquina virtual, com histórico e downloads pausados preservados. Há pacotes de extensão para Chrome, Edge, Firefox e Opera; os quatro estão em análise nas respectivas lojas.
 
-Consulte as [notas da versão 0.2.1](docs/release-v0.2.1.md). A atualização automática de 0.2.0 para 0.2.1 ainda precisa ser validada na máquina virtual.
+Consulte as [notas da versão 0.2.2](docs/release-v0.2.2.md).
 
-## Versão 0.2.0 — prévia experimental publicada
+## Versão 0.2.1 — última prévia experimental pública
 
-A 0.2.0 inclui o encerramento ordenado do FlowDM pelo instalador e desinstalador, progresso visível ao baixar uma atualização automática e preparação da integração de navegador sem oferta pelo Registro. O instalador abre a loja oficial do navegador marcado somente quando a extensão ainda não está instalada.
+Esta prévia experimental foi substituída publicamente pela 0.2.2. A 0.2.1 atualiza a captura segura de links do Google Drive, o retorno à janela já aberta e a apresentação do progresso e da conclusão da atualização. As teclas especiais para impedir a captura podem ser configuradas. A opção de forçar a captura permanece disponível, mas não foi confirmada nos testes do Chrome e Edge; o IDM apresentou o mesmo resultado.
+
+As opções implementadas nas abas Salvar, Downloads, Conexão e Sons permanecem disponíveis. Controles ainda sem suporte nas abas Proxy/Socks, Sites e Usuários e Dial Up/VPN aparecem desativados com aviso. A versão 0.2.0 da extensão está publicada na Chrome Web Store (Chrome e Brave). Na Microsoft Edge Add-ons (Edge), a versão 0.1.9 está publicada e a 0.2.0 está em análise. O pacote da extensão 0.2.1 foi preparado, mas ainda não foi enviado às lojas.
+
+Consulte as [notas da versão 0.2.1](docs/release-v0.2.1.md).
+
+## Versão 0.2.0 — histórico de prévia experimental
+
+A 0.2.0 introduziu o encerramento ordenado do FlowDM pelo instalador e desinstalador, progresso visível ao baixar uma atualização automática e preparação da integração de navegador sem oferta pelo Registro. O instalador abre a loja oficial do navegador marcado somente quando a extensão ainda não está instalada. Esta versão permanece no histórico; a 0.2.2 é a versão pública mais recente.
 
 A regressão automatizada passou com 442 testes aprovados e nenhuma falha. Os testes da extensão, do helper/instalador e dos catálogos de idiomas também passaram. O pacote portátil e o instalador estão disponíveis nesta prévia; as ZIPs da extensão 0.2.0 estão preparadas para envio às lojas. As versões atualmente publicadas nas lojas são 0.1.7 na Chrome Web Store e 0.1.8 na Microsoft Edge Add-ons. Firefox e Opera ainda não têm suporte.
 
@@ -115,8 +123,8 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** integração com Brave, Chrome e Edge validada na prévia 0.1.5, com captura automática configurável e regras/exceções compartilhadas. A extensão é carregada manualmente e sem compactação; Firefox e Opera ainda não têm suporte.
-- **Idiomas:** 39 catálogos têm 465 chaves estruturais; alguns textos novos usam fallback em inglês e a revisão linguística humana continua pendente.
+- **Extensão para navegador:** integração com Brave, Chrome, Edge, Opera e Firefox, com captura automática configurável e regras/exceções compartilhadas. As extensões 0.2.2 para Chrome, Edge, Firefox e Opera estão em análise nas lojas.
+- **Idiomas:** 39 catálogos validados, com 677 chaves cada.
 
 ## Prévia visual da versão 0.1.1
 
@@ -130,7 +138,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore contém a prévia experimental publicada **0.2.1**. Consulte [as notas da versão](docs/release-v0.2.1.md) e mantenha as [notas da versão 0.2.0](docs/release-v0.2.0.md) no histórico.
+Esta árvore contém a prévia experimental pública **0.2.2**. Consulte [as notas da versão](docs/release-v0.2.2.md) e mantenha as [notas da versão 0.2.1](docs/release-v0.2.1.md) e anteriores no histórico.
 
 ## Executar
 

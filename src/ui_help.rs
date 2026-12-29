@@ -378,12 +378,29 @@ unsafe fn help_about() {
     let icon = ctrl(h, "STATIC", "", 920, 3, [30, 34, 60, 60]); // SS_ICON
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
     label(h, help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"), 921, [98, 32, 407, 32]);
+    let release_status = if env!("CARGO_PKG_VERSION") == "0.2.2" {
+        if (*APP).language == 0 {
+            "Published experimental preview"
+        } else {
+            "Prévia experimental pública"
+        }
+    } else {
+        help_text((*APP).language, "Prévia experimental publicada", "Published experimental preview")
+    };
     label(h, &format!("v{} — {}", env!("CARGO_PKG_VERSION"),
-        help_text((*APP).language, "Prévia experimental publicada", "Published experimental preview")), 922, [100, 66, 390, 28]);
-    label(h, help_text((*APP).language,
-        "Gerenciador independente de downloads HTTP/HTTPS,\nTorrent/Magnet, categorias, filas e agendamento.",
-        "Independent HTTP/HTTPS and Torrent/Magnet download\nmanager with categories, queues and scheduling."),
-        923, [30, 126, 470, 66]);
+        release_status), 922, [100, 66, 390, 28]);
+    let about_summary = if env!("CARGO_PKG_VERSION") == "0.2.2" {
+        if (*APP).language == 0 {
+            "HTTP/HTTPS and Torrent/Magnet downloads, early Firefox capture,\nfile selection before starting a magnet, and safe URL refresh resume."
+        } else {
+            "Downloads HTTP/HTTPS e Torrent/Magnet, captura antecipada no Firefox,\nseleção de arquivos no Magnet e retomada segura com novo endereço."
+        }
+    } else {
+        help_text((*APP).language,
+            "Gerenciador independente de downloads HTTP/HTTPS,\nTorrent/Magnet, categorias, filas e agendamento.",
+            "Independent HTTP/HTTPS and Torrent/Magnet download\nmanager with categories, queues and scheduling.")
+    };
+    label(h, about_summary, 923, [30, 126, 470, 66]);
     label(h, help_text((*APP).language,
         "Desenvolvimento: André Luz  •  Windows 10/11\nLicença MIT • Prévia experimental.\nProjeto não afiliado ao Internet Download Manager.",
         "Development: André Luz  •  Windows 10/11\nMIT License • Experimental release.\nNot affiliated with Internet Download Manager."),
