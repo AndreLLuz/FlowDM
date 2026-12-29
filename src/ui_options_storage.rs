@@ -226,56 +226,6 @@ unsafe fn open_proxy_advanced_dialog() {
     present_window(h);
 }
 
-unsafe extern "system" fn initial_folder_callback(
-    h: Hwnd,
-    message: u32,
-    _selection: isize,
-    initial_path: isize,
-) -> i32 {
-    if message == 1 {
-        SendMessageW(h, 0x467, 1, initial_path); // BFFM_SETSELECTIONW
-    }
-    0
-}
-
-unsafe fn browse_for_folder(owner: Hwnd, target_id: i32, initial: PathBuf) -> Option<String> {
-    let initial_text = initial.to_string_lossy().into_owned();
-    let initial_wide = wide(&initial_text);
-    let title = wide(ui_text("Selecionar pasta"));
-    let mut display_name = vec![0u16; 32768];
-    let mut info = BrowseInfoW {
-        owner,
-        root: null_mut(),
-        display_name: display_name.as_mut_ptr(),
-        title: title.as_ptr(),
-        flags: 0x1 | 0x40,
-        callback: Some(initial_folder_callback),
-        param: initial_wide.as_ptr() as isize,
-        image: 0,
-    };
-    let pidl = SHBrowseForFolderW(&mut info);
-    if pidl.is_null() {
-        return None;
-    }
-    let mut selected = vec![0u16; 32768];
-    let result = if SHGetPathFromIDListW(pidl, selected.as_mut_ptr()) != 0 {
-        let len = selected
-            .iter()
-            .position(|ch| *ch == 0)
-            .unwrap_or(selected.len());
-        let mut text = String::from_utf16_lossy(&selected[..len]);
-        if !text.ends_with('\\') {
-            text.push('\\');
-        }
-        set_text(item(owner, target_id), &text);
-        Some(text)
-    } else {
-        None
-    };
-    CoTaskMemFree(pidl);
-    result
-}
-
 unsafe fn browse_for_category_folder(owner: Hwnd) {
     let mut initial = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)

@@ -480,41 +480,6 @@ unsafe fn tray_show_main() {
     }
     present_window((*APP).main);
 }
-/// Traz uma janela do FlowDM para frente mesmo quando o navegador esta em foco.
-/// Se o Windows bloquear a troca de foco, pisca na barra de tarefas sem descartar
-/// a janela nem o download pendente.
-unsafe fn present_window(h: Hwnd) {
-    if h.is_null() {
-        return;
-    }
-    if IsIconic(h) != 0 {
-        ShowWindow(h, 9); // SW_RESTORE
-    } else {
-        ShowWindow(h, 5); // SW_SHOW
-    }
-    let foreground = GetForegroundWindow();
-    let foreground_thread = if foreground.is_null() {
-        0
-    } else {
-        GetWindowThreadProcessId(foreground, null_mut())
-    };
-    let current_thread = GetCurrentThreadId();
-    let attached = foreground_thread != 0
-        && foreground_thread != current_thread
-        && AttachThreadInput(current_thread, foreground_thread, 1) != 0;
-    BringWindowToTop(h);
-    SetForegroundWindow(h);
-    SetFocus(h);
-    if attached {
-        AttachThreadInput(current_thread, foreground_thread, 0);
-    }
-    if GetForegroundWindow() != h {
-        // Fallback previsivel quando as restricoes de foco do Windows recusam a troca.
-        SetWindowPos(h, (-1isize) as Hwnd, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
-        SetWindowPos(h, (-2isize) as Hwnd, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
-        FlashWindow(h, 1);
-    }
-}
 unsafe fn tray_exit() {
     (*APP).exit_requested = true;
     tray_remove();

@@ -14,115 +14,12 @@ extern "system" {
     fn DwmGetWindowAttribute(h: Hwnd, a: u32, v: *mut c_void, s: u32) -> i32;
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct LogFontW {
-    height: i32,
-    width: i32,
-    escapement: i32,
-    orientation: i32,
-    weight: i32,
-    italic: u8,
-    underline: u8,
-    strikeout: u8,
-    charset: u8,
-    out_precision: u8,
-    clip_precision: u8,
-    quality: u8,
-    pitch_and_family: u8,
-    face_name: [u16; 32],
-}
-#[repr(C)]
-struct ChooseFontW {
-    size: u32,
-    owner: Hwnd,
-    dc: Handle,
-    log_font: *mut LogFontW,
-    point_size: i32,
-    flags: u32,
-    color: u32,
-    custom_data: isize,
-    hook: Handle,
-    template_name: *const u16,
-    instance: Handle,
-    style: *mut u16,
-    font_type: u16,
-    alignment: u16,
-    size_min: i32,
-    size_max: i32,
-}
-#[repr(C)]
-struct OpenFileNameW {
-    size: u32,
-    owner: Hwnd,
-    instance: Handle,
-    filter: *const u16,
-    custom_filter: *mut u16,
-    max_custom_filter: u32,
-    filter_index: u32,
-    file: *mut u16,
-    max_file: u32,
-    file_title: *mut u16,
-    max_file_title: u32,
-    initial_dir: *const u16,
-    title: *const u16,
-    flags: u32,
-    file_offset: u16,
-    file_extension: u16,
-    default_extension: *const u16,
-    custom_data: isize,
-    hook: Handle,
-    template_name: *const u16,
-    reserved: *mut c_void,
-    reserved_dword: u32,
-    flags_ex: u32,
-}
-#[link(name = "comdlg32")]
-extern "system" {
-    #[link_name = "ChooseFontW"]
-    fn choose_font_dialog_native(data: *mut ChooseFontW) -> i32;
-    #[link_name = "GetOpenFileNameW"]
-    fn get_open_file_name_native(data: *mut OpenFileNameW) -> i32;
-}
 #[link(name = "winmm")]
 extern "system" {
     fn PlaySoundW(sound: *const u16, module: Handle, flags: u32) -> i32;
 }
-#[repr(C)]
-struct BrowseInfoW {
-    owner: Hwnd,
-    root: *mut c_void,
-    display_name: *mut u16,
-    title: *const u16,
-    flags: u32,
-    callback: Option<unsafe extern "system" fn(Hwnd, u32, isize, isize) -> i32>,
-    param: isize,
-    image: i32,
-}
-#[link(name = "shell32")]
-extern "system" {
-    fn SHBrowseForFolderW(info: *mut BrowseInfoW) -> *mut c_void;
-    fn SHGetPathFromIDListW(pidl: *mut c_void, path: *mut u16) -> i32;
-}
 include!("ui_categories.rs");
 include!("ui_column_sort.rs");
-const TOOLTIP_BUTTON_IDS: [i32; 14] = [
-    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 150, 111, 112,
-];
-
-#[repr(C)]
-struct TooltipToolInfo {
-    size: u32,
-    flags: u32,
-    owner: Hwnd,
-    id: usize,
-    rect: Rect,
-    instance: Handle,
-    text: *mut u16,
-    data: isize,
-    reserved: *mut c_void,
-}
-
 const TOOLS: [&str; 11] = [
     "Adicionar",
     "Iniciar",
@@ -136,22 +33,6 @@ const TOOLS: [&str; 11] = [
     "Parar fila",
     "Tema",
 ];
-#[derive(Clone, Copy)]
-struct WindowLayout {
-    width: i32,
-    height: i32,
-    style: u32,
-    menu: bool,
-}
-#[derive(Clone, Copy)]
-struct Control {
-    h: Hwnd,
-    parent: Hwnd,
-    r: [i32; 4],
-    locale_key: Option<&'static str>,
-    ltr_alignment_mask: u32,
-    ltr_alignment_bits: u32,
-}
 struct ConfirmationMetadata {
     key: u64,
     job_id: u64,
@@ -362,6 +243,15 @@ struct App {
 static mut APP: *mut App = null_mut();
 
 include!("ui_controls.rs");
+include!("ui_bidi.rs");
+include!("ui_dpi.rs");
+include!("ui_fonts.rs");
+include!("ui_tooltips.rs");
+include!("ui_theme.rs");
+include!("ui_windows.rs");
+include!("ui_native_dialogs.rs");
+include!("ui_menu_style.rs");
+include!("ui_completion_dialog.rs");
 
 include!("ui_tray.rs");
 
@@ -412,40 +302,6 @@ unsafe fn receive_browser_link(value: serde_json::Value) -> bool {
     ShowWindow(confirm, 5);
     present_window(confirm);
     true
-}
-unsafe fn apply_window_dpi_change(h: Hwnd, dpi_value: u32, suggested: *const Rect) {
-    if !suggested.is_null() {
-        let rect = &*suggested;
-        SetWindowPos(
-            h,
-            null_mut(),
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            0x14, // SWP_NOZORDER | SWP_NOACTIVATE
-        );
-    }
-    if h != (*APP).main && h != (*APP).torrent_window && (h != (*APP).progress || IsZoomed(h) == 0)
-    {
-        refit_window_at_dpi(h, dpi_value.max(96));
-    }
-    make_font(h);
-    for control in (*APP).controls.clone() {
-        if control.parent == h {
-            MoveWindow(
-                control.h,
-                sc(h, control.r[0]),
-                sc(h, control.r[1]),
-                sc(h, control.r[2]),
-                sc(h, control.r[3]),
-                1,
-            );
-        }
-    }
-    if h == (*APP).help_window {
-        help_layout();
-    }
 }
 unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     if APP.is_null() {

@@ -8,7 +8,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🟢 Concluído |
 | 03 | Padronizar a formatação do código Rust | Baixo | 🟢 Concluído |
 | 04 | Dividir `ui.rs` por responsabilidade | Médio | 🟢 Concluído |
-| 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🔴 Pendente |
+| 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🟢 Concluído |
 | 06 | Organizar filas e persistência | Alto | 🔴 Pendente |
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🔴 Pendente |
 | 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🔴 Pendente |
@@ -93,3 +93,28 @@ O arquivo principal passou de 13.059 para 1.505 linhas físicas (redução aprox
 - `target/release/fluxodm.exe` — SHA-256 `D6070C34F2AA4A40A930840AAEFDBA18346D44D468B6711D5034864BBD5DB5D1`.
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40` (mesmo hash do item 03).
 - Validação manual da interface fica com o responsável: abrir a build, conferir a lista e colunas, menu de contexto, opções, confirmação, progresso, bandeja e Torrent/Magnet. Próximo item após aprovação: 05 — controles compartilhados, janelas, temas e DPI.
+
+## Item 05 — organização dos componentes compartilhados da interface
+
+Após a divisão do item 04, os componentes transversais foram agrupados por responsabilidade, mantendo o mesmo módulo Rust e as mesmas entradas por `include!`. `ui_controls.rs` passou de 928 para 117 linhas físicas e `ui.rs` de 1.505 para 1.361. A criação e mutação de `App`, o dispatcher `proc` e a sequência de `run` permanecem no núcleo.
+
+| Arquivo novo | Responsabilidade |
+| --- | --- |
+| `ui_bidi.rs` | Direção do texto e manutenção do layout físico LTR |
+| `ui_dpi.rs` | Escala, área de trabalho, posicionamento, dimensionamento e reação à mudança de DPI |
+| `ui_fonts.rs` | Fontes, pesos, preferências, aplicação e seletor de fonte |
+| `ui_tooltips.rs` | Tooltips da barra, inclusive controles desabilitados |
+| `ui_theme.rs` | Paleta, brushes, aplicação do tema e atualização das janelas |
+| `ui_windows.rs` | Criação, apresentação, foco e fechamento de janelas |
+| `ui_native_dialogs.rs` | Declarações FFI dos seletores nativos e seletor compartilhado de pastas |
+| `ui_menu_style.rs` | Construção de menus e desenho de itens, com destaque e tema |
+| `ui_completion_dialog.rs` | Diálogo de download completo |
+
+`ui_controls.rs` reúne criação, leitura, escrita, habilitação e visibilidade de controles. A apresentação de estado da tarefa foi reunida em `ui_main_list.rs`. Os arquivos de bandeja, opções de armazenamento, subclassing e diálogos de download passaram a usar as mesmas funções compartilhadas em suas novas localizações. Não houve unificação de funções de seleção de arquivos com contratos diferentes.
+
+- Conferência estrutural em relação a `9c11994`: os 22 blocos deslocados foram copiados integralmente e todas as demais linhas dos sete arquivos modificados foram preservadas. Comparação independente entre o commit anterior e os 16 arquivos da etapa confirmou as 4.823 linhas não vazias, inclusive comentários, com a exclusão apenas das nove novas diretivas `include!` e das mudanças de separadores de linhas. A ordem de declarações por arquivo mudou, mantendo a sequência de chamadas e lógica. `cargo fmt --all -- --check` e `git diff --check` passaram.
+- Suíte completa fora do sandbox: `cargo test --offline --locked --quiet` passou (512 aprovados, 392 + 84 + 36; zero falhas/ignorados). Também passaram os 13 testes Node, regras e concorrência de captura, host real Firefox, helper/registro (68 verificações), verificações estáticas de instalador e 39 catálogos com 677 chaves cada.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host` passou, com os avisos preexistentes. A versão de referência permanece 0.2.2 durante a refatoração.
+- `target/release/fluxodm.exe` — SHA-256 `95F46E2E5752953DABCFBEE8D5CE8F4D9959646B4F80C322399F2509CD046BBD`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40` (mesmo hash do item 04).
+- Validação visual manual pelo responsável: conferir temas claro/escuro, fontes, tooltips, menus, janela principal e diálogos de confirmação/progresso/conclusão, selecionar pastas e redimensionar janelas na escala habitual; se houver outro DPI/monitor disponível, conferir também o redimensionamento ao mover a janela. Nenhuma avaliação visual automatizada em perfil real ou mudança de escala do sistema foi feita. Próximo item após aprovação: filas e persistência (06).

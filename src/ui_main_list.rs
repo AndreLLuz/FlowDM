@@ -638,3 +638,45 @@ unsafe fn selected() -> Option<Download> {
 unsafe fn progress_selected() -> Option<Download> {
     (&(*APP).downloads).get((*APP).active).cloned()
 }
+
+// Destination suggestions are kept per confirmation window.
+unsafe fn status(d: &Download) -> String {
+    match d.status {
+        Status::Running => {
+            if d.total_known {
+                format!("{}%", decimal(d.fraction() * 100.0, 2))
+            } else {
+                tr((*APP).language, "receiving").into()
+            }
+        }
+        Status::Paused => tr((*APP).language, "paused").into(),
+        Status::Queued => tr((*APP).language, "queued").into(),
+        Status::Complete => completed_status_label(d, (*APP).language).into(),
+        Status::Cancelled => tr((*APP).language, "cancelled").into(),
+        Status::Stopping => {
+            if (*APP).language == 0 {
+                ui_text("Waiting for operation to finish...").into()
+            } else {
+                ui_text("Aguardando término da operação...").into()
+            }
+        }
+        Status::Error => {
+            if d.error == "Arquivo concluído não encontrado no destino salvo."
+                || d.error.contains("não foi encontrado no destino salvo")
+                || d.error.contains("was not found at its saved destination")
+            {
+                if (*APP).language == 0 {
+                    ui_text("Arquivo não encontrado ou excluído").into()
+                } else {
+                    ui_text("Arquivo não encontrado ou excluído").into()
+                }
+            } else {
+                if (*APP).language == 0 {
+                    ui_text("Error — open details").into()
+                } else {
+                    ui_text("Erro — abrir detalhes").into()
+                }
+            }
+        }
+    }
+}
