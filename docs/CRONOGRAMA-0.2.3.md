@@ -12,7 +12,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 06 | Organizar filas e persistência | Alto | 🟢 Concluído |
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🟢 Concluído |
 | 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🟢 Concluído |
-| 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🔴 Pendente |
+| 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🟢 Concluído |
 | 10 | Revisar extensões e Native Messaging | Médio | 🔴 Pendente |
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🔴 Pendente |
 | 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🔴 Pendente |
@@ -201,3 +201,27 @@ Foram extraídos 20 arquivos mantendo o mesmo escopo Rust, as entradas públicas
 ## Correção independente — visibilidade dos botões Ocultar aba
 
 🟢 Concluída e aprovada pelo responsável. A correção de visibilidade possui registro e validação próprios (513 testes Rust aprovados), em [CORRECAO-BOTOES-OCULTAR-ABA-0.2.3.md](CORRECAO-BOTOES-OCULTAR-ABA-0.2.3.md), separados do item 08.
+
+## Item 09 — motor e interface Torrent/Magnet
+
+Foram extraídos 20 arquivos mantendo o mesmo escopo Rust, tipos públicos, eventos, comandos e ordem das declarações. O motor conserva o contrato com librqbit 9.1.0, e a interface continua coordenando as tarefas com as mesmas filas, persistência e estados de transferência.
+
+| Arquivo principal | Linhas antes / depois | Novos componentes |
+| --- | --- | --- |
+| `torrent.rs` | 2.211 / 103 | `torrent_limits.rs`, `torrent_source.rs`, `torrent_worker.rs`, `torrent_paths.rs`, `torrent_stall.rs`, `torrent_session.rs`, `torrent_tests.rs`, `torrent_transfer_tests.rs` |
+| `ui_torrent.rs` | 2.052 / 145 | `ui_torrent_start.rs`, `ui_torrent_window.rs`, `ui_torrent_layout.rs`, `ui_torrent_history.rs`, `ui_torrent_content.rs`, `ui_torrent_view.rs`, `ui_torrent_commands.rs`, `ui_torrent_pause_resume.rs`, `ui_torrent_remove.rs`, `ui_torrent_poll.rs`, `ui_torrent_persistence.rs`, `ui_torrent_remove_tests.rs` |
+
+### Preservação de pausa e retomada
+
+- Conferência estrutural independente: a expansão dos 20 novos `include!` reproduz integralmente `torrent.rs` e `ui_torrent.rs` de `HEAD` (`af10b36`), após normalização de LF/CRLF e quebra final. Os corpos e a ordem das operações são os mesmos. O fluxo assíncrono da sessão foi mantido integralmente, incluindo preparação de metadados, seleção explícita, controle de peers, pausa, retomada, confirmação de peças e encerramento.
+- Permanecem o marcador `.fluxodm-torrent-v009`, validação do destino e identidade, persistência em `torrents-v1.dat` e compatibilidade de registros antigos (item 06). Os limites de velocidade, quota, slots e peers, seleção de arquivos, isolamento de destinos, proteção contra exclusão de arquivos alheios, ocultação de informações sensíveis de trackers e remoção de dicas de peers do magnet foram preservados. Não houve mudança de dependências ou de protocolos.
+- Testes de regressão incluem `torrent_pause_shutdown_and_partial_resume_from_catalog`, `concurrent_torrent_sessions_resume_exact_pieces`, `magnet_metadata_waits_for_explicit_selection_then_downloads_only_selected_file`, `session_caps_rebalance_before_start_resume_and_after_pause`, identificação de duplicatas e marcador, integridade de origem/destino, seleção e remoção segura. Os testes locais de transferência verificam a integridade dos arquivos concluídos e permanecem ativos.
+
+### Validação
+
+- `cargo fmt --all -- --check` e `git diff --check` passaram. Suíte completa fora do sandbox: `cargo test --offline --locked --quiet`, 513 aprovados (393 + 84 + 36), zero falhas/ignorados. O teste adicional da correção dos botões permanece ativo. Os 13 testes Node, regras e concorrência de captura, host real Firefox, helper/registro (68 verificações), testes estáticos do instalador e 39 catálogos com 677 chaves cada também passaram.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host --bin fluxodm-torrent-fixture` passou, com os avisos preexistentes. A versão de referência continua 0.2.2.
+- `target/release/fluxodm.exe` — SHA-256 `1AB098CEE14EACCFF6F50E75A601CAD34B1803103F1EBD4AB6E3509DC454F967`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
+- `target/release/fluxodm-torrent-fixture.exe` — SHA-256 `83AB6303411C7843CBAAA727C2723C7EBF6DC71E7CD9150DFF22575A078776B4`.
+- Teste manual pelo responsável: em um torrent de teste, ler metadados, selecionar um subconjunto dos arquivos, iniciar, pausar e continuar; fechar normalmente e reabrir para conferir a recuperação do progresso e da seleção, concluir e verificar os arquivos. Conferir a janela Torrent, abas Conteúdo e Velocidade, filas e exclusão com/sem arquivos em uma pasta de teste. Próximo item após aprovação: extensões e Native Messaging (10).
