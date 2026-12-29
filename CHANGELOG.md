@@ -1,3 +1,37 @@
+## 0.2.2 - prévia experimental
+
+- Firefox: captura antecipada de downloads, inclusive `.7z`. Magnet “Ler e iniciar” consulta os metadados e permite selecionar arquivos antes de iniciar.
+- Retomada HTTP: captura de endereço renovado e validação da identidade e dos intervalos do recurso antes de continuar; o parcial é preservado quando a validação falha. Corrigido o flash de 99,99% ao excluir um torrent.
+- Validação: 512 testes Cargo, verificações da extensão e do helper/instalador, e 39 catálogos com 677 chaves cada. A atualização de 0.2.1 para 0.2.2 foi aprovada na VM, preservando histórico e downloads pausados.
+- Pacotes publicados: instalador x64, ZIP portátil e `SHA256SUMS.txt`. As extensões Chrome, Edge, Firefox e Opera estão em análise nas lojas, sem aprovação ou publicação confirmada.
+- Notas completas: [docs/release-v0.2.2.md](docs/release-v0.2.2.md).
+
+## 0.2.1 - prévia experimental
+
+- Downloads do Google Drive com tratamento seguro de redirecionamentos; segmentação e retomada sob validadores compatíveis. Se a resposta a `If-Range` for HTTP 200, o download reinicia do byte zero.
+- Uma segunda instância traz a janela existente para frente. A janela de atualização mostra progresso e estado pronto para reiniciar.
+- Teclas especiais para impedir a captura configuráveis; a captura forçada não foi confirmada no Chrome e no Edge. Preferências das abas Salvar, Downloads, Conexão e Sons conferidas; controles sem integração em Proxy/Socks, Sites e Usuários e Dial Up/VPN ficam desativados com aviso.
+- Validação: 465 testes Cargo, sem falhas ou ignorados; extensão, helper/instalador e catálogos passaram.
+- Estado das extensões na época: Chrome/Brave 0.2.0 publicada; Edge 0.1.9 publicada e 0.2.0 em análise. O pacote 0.2.1 estava preparado, mas ainda não submetido. Firefox e Opera não eram suportados.
+- Notas completas: [docs/release-v0.2.1.md](docs/release-v0.2.1.md).
+
+## 0.2.0 - prévia experimental
+
+- Instalador e desinstalador fecham o FlowDM na bandeja antes de alterar ou remover arquivos. A janela de atualização mostra o progresso do download do instalador e permite tentar novamente.
+- A preparação da integração oferece os navegadores selecionados e abre a loja correspondente quando a extensão está ausente.
+- Validação: 442 testes Cargo, sem falhas ou ignorados; extensão, helper/instalador e catálogos passaram. Foram disponibilizados instalador e ZIP portátil.
+- Estado das extensões na época: Chrome/Brave 0.1.7 e Edge 0.1.8 publicadas. Os pacotes 0.2.0 estavam preparados para envio; Firefox e Opera não eram suportados.
+- Notas completas: [docs/release-v0.2.0.md](docs/release-v0.2.0.md).
+
+## 0.1.9 - prévia experimental
+
+- Opção para iniciar com o Windows na bandeja; árvore de arquivos de torrents, seleção parcial e progresso por arquivo. Prioridade individual por arquivo não disponível na API pública do librqbit 9.1.0.
+- Captura opcional de links da área de transferência com confirmação; atualização do registro da integração com navegadores ao iniciar; ajustes na janela de colunas e na janela de progresso; correções de estabilidade e de pastas de torrents.
+- Validação: 441 testes Cargo em duas execuções; extensão, helper/instalador e 39 catálogos passaram. A atualização de 0.1.8 para 0.1.9 foi validada na VM, preservando uma tarefa pausada.
+- Estado das extensões na época: Chrome/Brave 0.1.7 e Edge 0.1.8 publicadas. Os pacotes 0.1.9 estavam anexados para envio às lojas; Firefox e Opera não eram suportados.
+- O instalador não fechava automaticamente o FlowDM na bandeja; era necessário fechá-lo manualmente. Instalação limpa não validada.
+- Notas completas: [docs/release-v0.1.9.md](docs/release-v0.1.9.md).
+
 ## 0.1.8 - prévia experimental
 
 - Torrent/Magnet: limite de buscas simultâneas de metadados, abertura fria coordenada, rateio global de velocidade desde o início e teto agregado de peers.
