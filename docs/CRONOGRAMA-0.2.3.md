@@ -11,7 +11,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🟢 Concluído |
 | 06 | Organizar filas e persistência | Alto | 🟢 Concluído |
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🟢 Concluído |
-| 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🔴 Pendente |
+| 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🟢 Concluído |
 | 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🔴 Pendente |
 | 10 | Revisar extensões e Native Messaging | Médio | 🔴 Pendente |
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🔴 Pendente |
@@ -171,3 +171,29 @@ Foram extraídos 22 arquivos mantendo o mesmo escopo Rust, a ordem das declaraç
 - `target/release/fluxodm.exe` — SHA-256 `E334F582BA11E3F12EEDDCF0711AB364110BE27F6C17E0CCFB9417E0F02493EB`.
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
 - Teste manual pelo responsável: usar links HTTP/HTTPS confiáveis, incluindo um link com redirecionamento, verificar nome e destino sugeridos, editar manualmente o destino e confirmar que a consulta tardia respeita a edição. Conferir captura do navegador e download normal. A validação de segurança foi automatizada, sem usar certificados ou sites externos de teste no perfil habitual. Próximo item após aprovação: motor de downloads HTTP/HTTPS (08).
+
+## Item 08 — motor de downloads HTTP/HTTPS
+
+Foram extraídos 20 arquivos mantendo o mesmo escopo Rust, as entradas públicas, os tipos, a ordem das declarações e os testes. O transporte continua compartilhado pelo aplicativo e pelo executável auxiliar `fluxodm-fetch`.
+
+| Arquivo principal | Linhas antes / depois | Novos componentes |
+| --- | --- | --- |
+| `transport.rs` | 2.814 / 109 | `transport_winhttp.rs`, `transport_validators.rs`, `transport_paths.rs`, `transport_redirects.rs`, `transport_request_options.rs`, `transport_request.rs`, `transport_state.rs`, `transport_publish.rs`, `transport_control.rs`, `transport_stream.rs`, `transport_legacy_download.rs`, `transport_tests.rs` |
+| `transport_segmented.rs` | 489 / 217 | `transport_range_probe.rs`, `transport_range_worker.rs`, `transport_renewed_link.rs` |
+| `engine.rs` | 649 / 287 | `engine_worker.rs`, `engine_tests.rs` |
+| `ui_http_jobs.rs` | 672 / 330 | `ui_transfer_limits.rs`, `ui_http_poll.rs`, `ui_shutdown_startup.rs` |
+
+### Preservação de pausa, retomada e integridade
+
+- Conferência independente: expandindo os 20 novos `include!`, os quatro arquivos reproduzem integralmente seu conteúdo em `HEAD` (`603429c`) após normalizar LF/CRLF e quebra final. Nenhum corpo de função, contrato de mensagens, teste ou declaração de produção foi alterado; apenas a localização física das declarações mudou.
+- A sonda de Range, a leitura de cada segmento, o fallback para fluxo único e a verificação de todos os prefixos salvos para o endereço renovado foram isolados mantendo a mesma sequência de validação. Estado e parciais continuam protegidos pelos validadores, descritores, checks de tamanho e intervalos originais. Preservados os limites de conexão e velocidade, política de retry, retenção/exclusão dos parciais, publicação final, controles de pausa/cancelamento e decisões da UI, inclusive o desligamento e a retomada futura. Os módulos de recuperação extraídos no item 06 permanecem intactos.
+- A suíte verifica reconstituição exata de arquivos com 8 e 32 intervalos, múltiplos ciclos de pausa/retomada em fluxo único e segmentado, pausa antes do primeiro byte, pausa durante espera de limite, reabertura de descritores antigos e retomada de intervalos, endereço renovado com a mesma versão e rejeição da versão divergente conservando o parcial. Também cobre proxy HTTP/HTTPS, autenticação, redirecionamento seguro, indicadores Google Drive, limites globais, quota, retry e eventos de transferência.
+
+### Validação
+
+- `cargo fmt --all -- --check` e `git diff --check` passaram. Suíte completa fora do sandbox: `cargo test --offline --locked --quiet` passou (512 aprovados, 392 + 84 + 36, zero falhas/ignorados). Os 13 testes Node, regras e concorrência de captura, host real Firefox, helper/registro (68 verificações), verificações estáticas de instalador e 39 catálogos com 677 chaves cada passaram.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host --bin fluxodm-fetch` passou. As duas primeiras tentativas de publicação local do executável tiveram acesso negado porque o arquivo oficial estava em uso. Após o responsável fechar o FlowDM, a compilação concluiu e os três binários foram verificados. Nenhum processo do usuário foi encerrado pela automação. A versão permanece 0.2.2 durante a refatoração.
+- `target/release/fluxodm.exe` — SHA-256 `43ED964D83D55069478C447DFAD61F9C6A339B3B286D421F6D6CE2D2F07BBD69`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
+- `target/release/fluxodm-fetch.exe` — SHA-256 `92112F86EF90CA670BFB6F378CD7024FB4A29C43CFE0D42B9264FDB5CAA38B38`.
+- Teste manual pelo responsável: usar um arquivo de teste HTTP/HTTPS que aceite Range, pausar, continuar, repetir após fechar e reabrir normalmente, conferir o progresso preservado e comparar o SHA-256 do arquivo concluído com o esperado. Se disponível, repetir o cenário do item 11 da 0.2.2 com endereço vencido e link renovado. Próximo item após aprovação: motor e interface Torrent/Magnet (09).
