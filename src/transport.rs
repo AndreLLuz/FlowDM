@@ -323,6 +323,14 @@ fn valid_resume_validator(url: &str, value: Option<&str>) -> bool {
                 .is_ok_and(|date| httpdate::fmt_http_date(date) == value))
     })
 }
+
+// Entity tags are scoped to a resource, not globally unique. A refreshed
+// signed URL may change its query, but never silently switch origin or path.
+pub fn same_resume_resource(original: &str, candidate: &str) -> bool {
+    if parse_url(original).is_err() || parse_url(candidate).is_err() { return false; }
+    let (Ok(original), Ok(candidate)) = (url::Url::parse(original), url::Url::parse(candidate)) else { return false };
+    original.origin() == candidate.origin() && original.path() == candidate.path()
+}
 unsafe fn response_validator(request: Handle, url: &str) -> io::Result<Option<String>> {
     let etag = header(request, "ETag")?;
     if let Some(etag) = etag {
@@ -749,6 +757,9 @@ pub struct TransferState {
     pub bytes: u64,
     pub total: Option<u64>,
     pub validator: Option<String>,
+    // The URL whose representation originally supplied the partial. Keep it
+    // across a renewed signed URL and across recovery snapshots.
+    source_url: Option<String>,
     segments: Option<Vec<SegmentProgress>>,
     destination: PathBuf,
     part: PathBuf,
@@ -757,6 +768,21 @@ pub struct TransferState {
     use_server_creation_date: bool,
 }
 impl TransferState {
+    pub fn can_replace_link(&self, current: &str, candidate: &str) -> bool {
+        self.file.is_some() && self.bytes > 0 && self.total.is_some_and(|total| self.bytes <= total)
+            && strong_etag(self.validator.clone()).is_some()
+            && same_resume_resource(self.source_url.as_deref().unwrap_or(current), candidate)
+    }
+    pub fn prepare_link_replacement(&mut self, current: &str, candidate: &str) -> io::Result<()> {
+        if !self.can_replace_link(current, candidate) || current == candidate {
+            return Err(invalid("Novo endereço incompatível com o parcial: é necessário o mesmo servidor, caminho e ETag forte."));
+        }
+        if self.source_url.is_none() { self.source_url = Some(current.to_owned()); }
+        Ok(())
+    }
+    fn is_replaced_link(&self, url: &str) -> bool {
+        self.source_url.as_deref().is_some_and(|source| source != url)
+    }
     pub(crate) fn can_retry_network(&self, url: &str) -> bool {
         self.file.is_some()
             && self.total.is_some_and(|total| total > 0 && self.bytes <= total)
@@ -782,6 +808,7 @@ impl TransferState {
         self.bytes = 0;
         self.total = None;
         self.validator = None;
+        self.source_url = None;
         self.segments = None;
         Ok(())
     }
@@ -789,7 +816,7 @@ impl TransferState {
         validate_destination(destination)?;
         let part = part_path(destination);
         let file = OpenOptions::new().write(true).read(true).create_new(true).share_mode(0).open(&part)?;
-        Ok(Self { bytes: 0, total: None, validator: None, segments: None,
+        Ok(Self { bytes: 0, total: None, validator: None, source_url: None, segments: None,
             destination: destination.to_owned(), part, file: Some(file), server_modified: None,
             use_server_creation_date: false })
     }
@@ -810,6 +837,7 @@ impl TransferState {
             bytes: 0,
             total: None,
             validator: None,
+            source_url: None,
             segments: None,
             destination: destination.to_owned(),
             part,
@@ -837,6 +865,7 @@ impl TransferState {
             bytes: 0,
             total: None,
             validator: None,
+            source_url: None,
             segments: None,
             destination: destination.to_owned(),
             part,
@@ -1165,6 +1194,9 @@ pub fn run_transfer_into(
     control: Arc<TransferControl>,
     progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<TransferOutcome> {
+    if state.is_replaced_link(url) && state.total != Some(state.bytes) {
+        if let Some(outcome) = verify_renewed_link(url, state, &control)? { return Ok(outcome); }
+    }
     run_transfer_into_with_probe(url, state, control, None, false, progress)
 }
 fn run_transfer_into_with_probe(
@@ -1179,6 +1211,7 @@ fn run_transfer_into_with_probe(
         return Ok(outcome);
     }
     validate_destination(&state.destination)?;
+    let renewed_link = state.is_replaced_link(url);
     let file = state
         .file
         .as_mut()
@@ -1221,6 +1254,10 @@ fn run_transfer_into_with_probe(
     let request = &response.request;
     let status = response.status;
     unsafe {
+        if (renewed_link || (resuming && state.bytes > 0)) && status == 200 {
+            control.set_resume_capability(Some(false));
+            return Err(invalid("Servidor retornou HTTP 200 em vez de HTTP 206; parcial preservado. Atualize o endereço de download."));
+        }
         if let Some(modified) = response_modified_time(request.0) { state.server_modified = Some(modified); }
         let validator = response_validator(request.0, url)?;
         let restarted_from_zero = resuming && status == 200;
@@ -1942,7 +1979,80 @@ mod tests {
         fs::remove_dir(dest.parent().unwrap()).unwrap();
     }
     #[test]
-    fn resume_200_restarts_from_zero_without_second_request() {
+    fn expired_signed_link_reopens_partial_and_resumes_matching_version() {
+        let (base, server) = redirect_fixture(vec![
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 0-4/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nhello".into(),
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld".into(),
+        ]);
+        let old = format!("{base}?token=expired");
+        let new = format!("{base}?token=fresh");
+        let dest = output();
+        let mut state = resumable(&dest);
+        assert!(run_transfer_auto_into_with_connections(&old, &mut state, Arc::new(TransferControl::new()), 1, |_, _, _, _| {}).is_err());
+        state.prepare_link_replacement(&old, &new).unwrap();
+        let saved = state.snapshot_for_recovery(&new).unwrap().unwrap();
+        assert_eq!(saved.url, old, "the original identity survives an unverified candidate");
+        save_recovery(&dest, &saved).unwrap();
+        drop(state);
+        let mut recovered = TransferState::open_recovery(&dest, &load_recovery(&dest).unwrap()).unwrap();
+        assert_eq!(run_transfer_auto_into_with_connections(&new, &mut recovered, Arc::new(TransferControl::new()), 1, |_, _, _, _| {}).unwrap(), TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), b"helloworld");
+        let requests = server.join().unwrap();
+        assert!(requests[0].contains("token=expired"));
+        assert!(requests[1].contains("token=fresh") && requests[1].contains("Range: bytes=0-4"));
+        assert!(requests[2].contains("Range: bytes=5-"));
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn renewed_link_refuses_changed_bytes_etag_length_or_full_response_without_truncating() {
+        let valid = "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 0-4/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nhello";
+        for responses in [
+            vec![valid.replace("hello", "wrong")],
+            vec![valid.replace("\"v1\"", "\"v2\"")],
+            vec![valid.replace("0-4/10", "0-4/11")],
+            vec![valid.replace("\"v1\"", "W/\"v1\"")],
+            vec!["HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nhelloworld".into()],
+            vec![valid.into(), "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v2\"\r\nConnection: close\r\n\r\nnewcontent".into()],
+        ] {
+            let (base, server) = redirect_fixture(responses);
+            let old = format!("{base}?old=1");
+            let new = format!("{base}?new=1");
+            let dest = output();
+            let mut state = resumable(&dest);
+            state.prepare_link_replacement(&old, &new).unwrap();
+            let before = state.snapshot_for_recovery(&old).unwrap().unwrap();
+            save_recovery(&dest, &before).unwrap();
+            assert!(run_transfer_auto_into_with_connections(&new, &mut state, Arc::new(TransferControl::new()), 1, |_, _, _, _| {}).is_err());
+            assert_eq!(state.bytes, 5);
+            let after = state.snapshot_for_recovery(&new).unwrap().unwrap();
+            assert_eq!(after.fingerprint, before.fingerprint);
+            assert_eq!(after.url, old);
+            assert_eq!(load_recovery(&dest).unwrap().fingerprint, before.fingerprint);
+            drop(state);
+            assert_eq!(fs::read(part_path(&dest)).unwrap(), b"hello");
+            assert!(!dest.exists());
+            server.join().unwrap();
+            fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn renewed_link_does_not_trust_etag_across_resources() {
+        let dest = output();
+        let mut state = resumable(&dest);
+        let old = "https://example.test/object?old";
+        for wrong in ["https://other.test/object?new", "https://example.test/another?new", "http://example.test/object?new", "https://example.test:8443/object?new"] {
+            assert!(state.prepare_link_replacement(old, wrong).is_err());
+        }
+        state.validator = Some("W/\"v1\"".into());
+        assert!(state.prepare_link_replacement(old, "https://example.test/object?new").is_err());
+        drop(state);
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn resume_200_preserves_partial_and_recovery_without_second_request() {
         let (url, server) = serve_checked(
             b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v2\"\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nnewcontent",
         );
@@ -1951,16 +2061,14 @@ mod tests {
         let part = part_path(&dest);
         let recovery = state.snapshot_for_recovery(&url).unwrap().unwrap();
         save_recovery(&dest, &recovery).unwrap();
-        let (outcome, _) = run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
+        assert!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).is_err());
         let request = server.join().unwrap();
         assert!(request.contains("Range: bytes=5-"));
         assert!(request.contains("If-Range: \"v1\""));
-        assert_eq!(outcome, TransferOutcome::Completed);
-        assert_eq!(fs::read(&dest).unwrap(), b"newcontent");
-        assert!(!part.exists());
-        assert!(!resume_path(&dest).exists());
-        fs::remove_file(&dest).unwrap();
-        fs::remove_dir(dest.parent().unwrap()).unwrap();
+        assert!(!dest.exists());
+        assert_eq!(fs::read(&part).unwrap(), b"hello");
+        assert_eq!(load_recovery(&dest).unwrap().fingerprint, recovery.fingerprint);
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
     #[test]
     fn ignored_range_does_not_change_prefix() {
@@ -1970,15 +2078,13 @@ mod tests {
         let dest = output();
         let state = resumable(&dest);
         let part = part_path(&dest);
-        let (outcome, _) = run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
+        assert!(run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).is_err());
         let request = thread.join().unwrap();
         assert!(request.contains("Range: bytes=5-"));
         assert!(request.contains("If-Range: \"v1\""));
-        assert_eq!(outcome, TransferOutcome::Completed);
-        assert_eq!(fs::read(&dest).unwrap(), b"other");
-        assert!(!part.exists());
-        fs::remove_file(&dest).unwrap();
-        fs::remove_dir(dest.parent().unwrap()).unwrap();
+        assert!(!dest.exists());
+        assert_eq!(fs::read(&part).unwrap(), b"hello");
+        fs::remove_dir_all(dest.parent().unwrap()).unwrap();
     }
     #[test]
     fn changed_validator_does_not_change_prefix() {

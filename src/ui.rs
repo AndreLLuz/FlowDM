@@ -419,6 +419,7 @@ struct App {
     selected_ids: Vec<u64>,
     pending_delete: std::collections::VecDeque<(u64, bool)>,
     property_windows: HashMap<Hwnd, (u64, Handle)>,
+    link_refresh_capture: Option<Hwnd>,
     confirm: Hwnd,
     add_url_window: Hwnd,
     confirm_windows: Vec<Hwnd>,
@@ -3449,7 +3450,95 @@ unsafe fn properties_can_change_source(d: &Download) -> bool {
         && !matches!(d.status, Status::Running | Status::Stopping | Status::Complete)
         && !(*APP).jobs.get(&d.id).is_some_and(|job| job.worker.is_some() || job.state.is_some())
         && !crate::transport::part_path_public(Path::new(&d.destination)).exists()
+        && !crate::transport::resume_path(Path::new(&d.destination)).exists()
         && !(*APP).replacement_targets.contains_key(&d.id)
+}
+unsafe fn can_refresh_download_link(d: &Download) -> bool {
+    d.real && !torrent_source(&d.url) && matches!(d.status, Status::Paused | Status::Queued | Status::Error)
+        && (*APP).jobs.get(&d.id).is_some_and(|job| job.worker.is_none()
+            && job.state.as_ref().is_some_and(|state| state.can_replace_link(&d.url, &d.url)))
+}
+
+unsafe fn arm_link_refresh(h: Hwnd, d: &Download) {
+    if !can_refresh_download_link(d) { return; }
+    (*APP).waiting_for_slot.remove(&d.id);
+    (*APP).requeue_after_stop.remove(&d.id);
+    if let Some(task) = (*APP).downloads.iter_mut().find(|task| task.id == d.id) {
+        task.status = Status::Paused;
+        task.pause_reason = PauseReason::Manual;
+    }
+    (*APP).persistence_dirty = true;
+    (*APP).link_refresh_capture = Some(h);
+    SendMessageW(item(h, 1961), 0xcf, 0, 0);
+    enable(h, 1983, true);
+    enable(h, 1984, true);
+    set_text(item(h, 1967), "Aguardando novo link. Clique no download original no navegador ou cole o endereço acima.");
+    present_window(h);
+}
+
+unsafe fn capture_refreshed_download_link(url: &str, headers: Option<&str>) -> bool {
+    let Some(h) = (*APP).link_refresh_capture else { return false; };
+    let Some(&(id, _)) = (*APP).property_windows.get(&h) else {
+        (*APP).link_refresh_capture = None;
+        return false;
+    };
+    let Some(d) = (*APP).downloads.iter().find(|d| d.id == id) else { return false; };
+    if !can_refresh_download_link(d) || d.url == url
+        || !(*APP).jobs.get(&id).and_then(|job| job.state.as_ref()).is_some_and(|state| state.can_replace_link(&d.url, url)) {
+        return false;
+    }
+    (*APP).link_refresh_capture = None;
+    (*APP).pending_browser_headers.insert(h, (url.to_owned(), headers.unwrap_or_default().to_owned()));
+    set_text(item(h, 1961), url);
+    set_text(item(h, 1967), "Novo endereço capturado. Clique em Retomar novo endereço para verificar o parcial.");
+    present_window(h);
+    true
+}
+
+unsafe fn resume_with_new_address(h: Hwnd, idx: usize, old: Download) {
+    let candidate = get_text(item(h, 1961)).trim().to_owned();
+    if !can_refresh_download_link(&old) || !crate::browser_bridge::valid_url(&candidate) || candidate == old.url {
+        set_text(item(h, 1967), "Informe um novo endereço HTTP/HTTPS válido para o parcial.");
+        return;
+    }
+    let headers = (*APP).pending_browser_headers.get(&h).filter(|(url, _)| url == &candidate)
+        .map(|(_, headers)| headers.clone()).unwrap_or_default();
+    let options = crate::transport::HttpRequestOptions {
+        reference: old.reference.clone(), username: old.http_username.clone(), password: old.http_password.clone(),
+        browser_headers: headers.clone(), proxy: Default::default(), site_credentials: Vec::new(),
+    };
+    if let Err(error) = options.validate(&candidate) {
+        set_text(item(h, 1967), &error.to_string());
+        return;
+    }
+    let state = (*APP).jobs.get_mut(&old.id).and_then(|job| job.state.as_mut()).unwrap();
+    if let Err(error) = state.prepare_link_replacement(&old.url, &candidate) {
+        set_text(item(h, 1967), &error.to_string());
+        return;
+    }
+    let d = &mut (&mut (*APP).downloads)[idx];
+    d.url = candidate;
+    d.browser_headers = headers;
+    d.status = Status::Paused;
+    d.pause_reason = PauseReason::Manual;
+    d.error.clear();
+    d.set_resume_capability(None);
+    (*APP).waiting_for_slot.remove(&old.id);
+    (*APP).requeue_after_stop.remove(&old.id);
+    (*APP).persistence_dirty = true;
+    // Persist the proposed URL and the original partial identity before any
+    // new bytes can arrive. A restart repeats the same validation.
+    if let Err(error) = save_persisted_downloads() {
+        (&mut (*APP).downloads)[idx] = old;
+        set_text(item(h, 1967), &format!("Não foi possível salvar o novo endereço: {error}"));
+        return;
+    }
+    (*APP).link_refresh_capture = None;
+    close_window(h);
+    set_text(item((*APP).main, 13), "Verificando novo endereço e os bytes do parcial antes de retomar…");
+    start_real(idx);
+    rebuild_list();
+    update_controls();
 }
 unsafe fn properties_can_change_http_options(d: &Download) -> bool {
     d.real && !torrent_source(&d.url)
@@ -3461,6 +3550,8 @@ unsafe fn properties_command(h: Hwnd, id: i32) {
     let Some(idx) = (*APP).downloads.iter().position(|d| d.id == download_id) else { close_window(h); return; };
     let old = (&(*APP).downloads)[idx].clone();
     match id {
+        1983 => arm_link_refresh(h, &old),
+        1984 => resume_with_new_address(h, idx, old),
         1969 if properties_can_change_source(&old) => {
             let current = PathBuf::from(get_text(item(h, 1959)));
             if let (Some(parent), Some(name)) = (current.parent(), current.file_name()) {
@@ -3596,11 +3687,13 @@ unsafe fn open_download_properties(d: Download) {
     edit(h, &d.description, 1963, [170, 240, 500, 30]);
     let editable = properties_can_change_source(&d);
     let editable_description = d.real && !torrent_source(&d.url);
-    for id in [1959, 1961] { SendMessageW(item(h, id), 0xcf, (!editable) as usize, 0); }
+    let refreshable = can_refresh_download_link(&d);
+    SendMessageW(item(h, 1959), 0xcf, (!editable) as usize, 0);
+    SendMessageW(item(h, 1961), 0xcf, (!(editable || refreshable)) as usize, 0);
     SendMessageW(item(h, 1963), 0xcf, (!editable_description) as usize, 0);
     enable(h, 1969, editable);
     if !editable {
-        label(h, ui_text("Destino e endereço protegidos enquanto houver arquivo parcial ou concluído."), 1970, [24, 272, 646, 30]);
+        label(h, if refreshable { "Destino protegido. O novo endereço será verificado antes de retomar." } else { ui_text("Destino e endereço protegidos enquanto houver arquivo parcial ou concluído.") }, 1970, [24, 272, 646, 30]);
     }
     label(h, ui_text("Página de origem:"), 1971, [24, 310, 145, 24]);
     label(h, if d.reference.is_empty() { ui_text("Desconhecido") } else { &d.reference }, 1972, [170, 310, 500, 24]);
@@ -3616,6 +3709,10 @@ unsafe fn open_download_properties(d: Download) {
     label(h, &d.last_attempt_at, 1965, [170, 449, 490, 24]);
     label(h, ui_text("Resultado:"), 1966, [24, 478, 145, 24]);
     label(h, &result, 1967, [170, 478, 500, 42]);
+    button(h, "Capturar novo endereço", 1983, [24, 530, 195, 30]);
+    button(h, "Retomar novo endereço", 1984, [226, 530, 187, 30]);
+    enable(h, 1983, refreshable);
+    enable(h, 1984, refreshable);
     button(h, ui_text("Abrir"), 1980, [420, 530, 120, 30]);
     enable(h, 1980, completed_local_file(&d).is_some());
     button(h, ui_text("OK"), 1968, [550, 530, 120, 30]);
@@ -7355,7 +7452,7 @@ unsafe fn context_menu() {
         vec![(ui_text("Mover/Renomear"), 143, true)],
         vec![(ui_text("Baixar novamente"), 144, !(d.real && !torrent_source(&d.url) && d.status == Status::Complete))],
         vec![(ui_text("Continuar download"), 101, !batch.iter().any(can_resume_download)), (ui_text("Parar download"), 102, !batch.iter().any(can_stop_download))],
-        vec![(ui_text("Atualizar endereço de download"), 145, true)],
+        vec![(ui_text("Atualizar endereço de download"), 145, !can_refresh_download_link(&d))],
         vec![(ui_text("Remover da lista"), 104, false)],
     ];
     for group in groups {
@@ -7993,6 +8090,15 @@ unsafe fn command(h: Hwnd, id: i32, code: u32) {
             }
         }
         120 => { if let Some(d) = selected() { open_download_properties(d); } },
+        145 => {
+            if let Some(d) = selected().filter(|d| can_refresh_download_link(d)) {
+                let id = d.id;
+                open_download_properties(d.clone());
+                if let Some((&window, _)) = (*APP).property_windows.iter().find(|(_, (task, _))| *task == id) {
+                    arm_link_refresh(window, &d);
+                }
+            }
+        }
         130 => help_about(),
         199 => tray_exit(),
         200..=202 => {
@@ -8645,6 +8751,7 @@ unsafe fn notify(lp: isize) -> isize {
 unsafe fn receive_browser_link(value: serde_json::Value) -> bool {
     if (*APP).closing { return false; }
     let Some((url, filename, request_headers)) = crate::browser_bridge::validate_local_payload(&value) else { return false; };
+    if capture_refreshed_download_link(url, request_headers.as_deref()) { return true; }
     let confirm = open_confirm(true);
     if confirm.is_null() { return false; }
     if filename.is_some() { (*APP).auto_capture_windows.insert(confirm); }
@@ -8844,7 +8951,7 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         0x111 => {
             let id = (w & 0xffff) as i32;
             let code = (w >> 16) as u32;
-            if (*APP).property_windows.contains_key(&h) && matches!(id, 1968 | 1969 | 1980) {
+            if (*APP).property_windows.contains_key(&h) && matches!(id, 1968 | 1969 | 1980 | 1983 | 1984) {
                 properties_command(h, id);
                 return 0;
             }
@@ -9088,6 +9195,8 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
         2 => {
             if let Some((_, icon)) = (*APP).property_windows.remove(&h) {
                 if !icon.is_null() { DestroyIcon(icon); }
+                if (*APP).link_refresh_capture == Some(h) { (*APP).link_refresh_capture = None; }
+                (*APP).pending_browser_headers.remove(&h);
             }
             (*APP).controls.retain(|c| c.parent != h);
             (*APP).window_locale_keys.retain(|(window, _)| *window != h);
@@ -9251,6 +9360,7 @@ pub fn run() {
             selected_ids: Vec::new(),
             pending_delete: std::collections::VecDeque::new(),
             property_windows: HashMap::new(),
+            link_refresh_capture: None,
             confirm: null_mut(),
             add_url_window: null_mut(),
             confirm_windows: Vec::new(),

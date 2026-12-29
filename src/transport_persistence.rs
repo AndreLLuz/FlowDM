@@ -277,7 +277,7 @@ impl TransferState {
         let part_last_write = file_time(file)?;
         let fingerprint = fingerprint_file(file, &fingerprint_spans(part_size, &segments)?)?;
         let metadata = RecoveryDescriptor {
-            url: url.to_owned(),
+            url: self.source_url.as_deref().unwrap_or(url).to_owned(),
             total: Some(total),
             validator: self.validator.clone(),
             segments,
@@ -332,6 +332,7 @@ impl TransferState {
             bytes: descriptor.bytes,
             total: descriptor.total,
             validator: descriptor.validator.clone(),
+            source_url: Some(descriptor.url.clone()),
             segments,
             destination: destination.to_owned(),
             part,

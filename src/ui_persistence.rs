@@ -538,12 +538,13 @@ fn restore_download_record_with_options(
     if d.status == Status::Complete {
         // Completion is a historical fact. Availability is presented by the
         // UI from the destination path, so a missing file never becomes 99.99%.
-    } else if part.exists() {
+    } else if part.exists() || crate::transport::resume_path(&dest).exists() {
         let recovery = crate::transport::load_recovery(&dest).and_then(|meta| {
-            if meta.url != d.url {
-                return Err(invalid_catalog("URL da recuperação não corresponde."));
+            let state = crate::transport::TransferState::open_recovery_with_ignored_mtime(&dest, &meta, ignore_partial_mtime)?;
+            if meta.url != d.url && !state.can_replace_link(&meta.url, &d.url) {
+                return Err(invalid_catalog("URL da recuperação não corresponde a um endereço renovável."));
             }
-            crate::transport::TransferState::open_recovery_with_ignored_mtime(&dest, &meta, ignore_partial_mtime)
+            Ok(state)
         });
         let recovery = match recovery {
             Err(error) if error.kind() == io::ErrorKind::NotFound && d.downloaded() == 0 => {
@@ -731,6 +732,39 @@ mod persistence_catalog_tests {
             server_modified: None,
         };
         crate::transport::save_recovery(destination, &descriptor).unwrap();
+    }
+
+    #[test]
+    fn pending_renewed_address_reopens_partial_in_custom_temporary_folder() {
+        let dir = test_dir("renewed-link");
+        let temp = dir.join("temporary");
+        std::fs::create_dir(&temp).unwrap();
+        let destination = dir.join("resume.bin");
+        let old = "https://example.test/file.bin?expired";
+        let new = "https://example.test/file.bin?fresh";
+        make_recovery(&destination, old, b"helloworld", &[(0, 9, 5)]);
+        let mut descriptor = crate::transport::load_recovery(&destination).unwrap();
+        let custom_part = temp.join("resume.bin.part");
+        std::fs::rename(&descriptor.part_path, &custom_part).unwrap();
+        descriptor.part_path = custom_part.clone();
+        crate::transport::save_recovery(&destination, &descriptor).unwrap();
+        let mut record = http_record(&destination, Status::Paused);
+        record.url = new.into();
+        record.parts[0] = 5;
+        record.total = 10;
+        record.total_known = true;
+        let (restored, state) = restore_download_record(record.clone(), 28);
+        assert_eq!(restored.status, Status::Paused);
+        assert_eq!(restored.downloaded(), 5);
+        let mut state = state.expect("custom partial must be restored");
+        assert_eq!(state.snapshot_for_recovery(new).unwrap().unwrap().url, old);
+        drop(state);
+        record.url = "https://example.test/another.bin?fresh".into();
+        let (refused, state) = restore_download_record(record, 28);
+        assert_eq!(refused.status, Status::Error);
+        assert!(state.is_none());
+        assert_eq!(std::fs::read(custom_part).unwrap(), b"hello");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn serve_resume_ranges(body: Vec<u8>, requests: usize) -> (String, thread::JoinHandle<()>) {

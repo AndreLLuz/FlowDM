@@ -104,6 +104,7 @@ unsafe fn handle_clipboard_update() {
     else {
         return;
     };
+    if capture_refreshed_download_link(&url, None) { return; }
     let Some(filename) = crate::http_filename::filename_from_url(&url) else {
         return;
     };

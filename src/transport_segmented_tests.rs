@@ -827,6 +827,37 @@ mod segmented_tests {
     }
 
     #[test]
+    fn renewed_segmented_link_checks_each_saved_prefix_then_resumes_remaining_ranges() {
+        let expected = body(262_144);
+        let fixture = Fixture::start(expected.clone(), Mode::Normal, false);
+        let old = format!("{}?token=expired", fixture.url);
+        let new = format!("{}?token=fresh", fixture.url);
+        let dest = destination();
+        let mut state = TransferState::new(&dest).unwrap();
+        state.total = Some(expected.len() as u64);
+        state.validator = Some("\"fixture-v1\"".into());
+        state.segments = Some(vec![
+            SegmentProgress { start: 0, end: 131_071, received: 8_192 },
+            SegmentProgress { start: 131_072, end: 262_143, received: 4_096 },
+        ]);
+        state.bytes = 12_288;
+        let file = state.file.as_mut().unwrap();
+        file.set_len(expected.len() as u64).unwrap();
+        file.write_all(&expected[..8_192]).unwrap();
+        file.seek(SeekFrom::Start(131_072)).unwrap();
+        file.write_all(&expected[131_072..135_168]).unwrap();
+        state.prepare_link_replacement(&old, &new).unwrap();
+        assert_eq!(run_transfer_auto_into_with_connections(&new, &mut state, Arc::new(TransferControl::new()), 2, |_, _, _, _| {}).unwrap(), TransferOutcome::Completed);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        let requests = fixture.requests.lock().unwrap();
+        assert_eq!(&requests[..2], &[(0, 8_191), (131_072, 135_167)]);
+        assert!(requests.contains(&(8_192, 131_071)));
+        assert!(requests.contains(&(135_168, 262_143)));
+        drop(requests);
+        cleanup(&dest);
+    }
+
+    #[test]
     fn twenty_segment_descriptor_reopen_resumes_exact_bytes() {
         let expected = body(2_097_152);
         let fixture = Fixture::start(expected.clone(), Mode::Normal, true);
