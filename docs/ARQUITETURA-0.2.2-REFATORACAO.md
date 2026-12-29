@@ -1,5 +1,7 @@
 # Mapa da arquitetura da 0.2.2 — item 02 da refatoração 0.2.3
 
+> Registro histórico da arquitetura antes da refatoração. Para a estrutura atual após o item 12, consulte [Arquitetura do FlowDM 0.2.3](ARQUITETURA-0.2.3.md). As faixas e propostas deste mapa foram preservadas como referência.
+
 Referência: árvore local da 0.2.2, depois do item 01 (`3e5fdd3`), com os arquivos locais anteriores preservados. Este mapa descreve o código existente e orienta as etapas futuras. A análise é estática, sem alteração de código ou execução de testes nesta etapa documental. As linhas indicadas são aproximadas e mudarão com a formatação.
 
 ## 1. Entradas e composição

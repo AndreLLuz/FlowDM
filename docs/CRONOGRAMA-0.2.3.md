@@ -16,7 +16,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 10 | Revisar extensões e Native Messaging | Médio | 🟢 Concluído |
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🟢 Concluído |
 | 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🟢 Concluído |
-| 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🔴 Pendente |
+| 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🟢 Concluído |
 | 14 | Regressão completa e validação de atualização na VM | Alto | 🔴 Pendente |
 
 ## Regras e critérios de aceitação
@@ -293,3 +293,11 @@ A auditoria partiu dos avisos da compilação do item 11, da busca de referênci
 - `target/release/fluxodm-fetch.exe` — SHA-256 `8A780F222109D07DCA8D0B819C7557A7CEE81CCD9E1786103A0B144A3D704AF7`.
 - `target/release/fluxodm-torrent-fixture.exe` — SHA-256 `83AB6303411C7843CBAAA727C2723C7EBF6DC71E7CD9150DFF22575A078776B4`.
 - Teste manual pelo responsável: abrir o FlowDM Release, confirmar os painéis de navegador nas opções e salvar preferências, testar captura, iniciar um download HTTP/HTTPS com pasta temporária configurada, pausar, fechar normalmente, reabrir e continuar, conferir o arquivo concluído. Nenhuma interação manual foi executada pela automação; a versão permanece 0.2.2. Próximo item após aprovação: documentação técnica e arquitetura (13).
+
+## Item 13 — documentação técnica e arquitetura atual
+
+- Criado [ARQUITETURA-0.2.3.md](ARQUITETURA-0.2.3.md) com a estrutura atual após o item 12 (commit `4189cc7`): composição dos binários, diagrama de dependências, UI, metadados, HTTP/HTTPS, Torrent/Magnet, filas, persistência, captura, Native Messaging, empacotamento, testes e contratos de compatibilidade.
+- O [mapa inicial da 0.2.2](ARQUITETURA-0.2.2-REFATORACAO.md) permanece como comparação histórica com um apontamento para a documentação atual. O [HANDOFF.md](../HANDOFF.md) foi atualizado apenas na seção vigente para registrar o progresso local, última situação das lojas documentada no README e próximo passo. O conteúdo histórico e os registros locais anteriores foram preservados.
+- A revisão conferiu estaticamente os arquivos incluídos por cada módulo, pontos de entrada, formatos de persistência, nomes de recursos, protocolo e scripts. O resultado do item 12 (513 testes Rust, 13 Node, 68 verificações de registro, instalador, 39 catálogos e build Release) é referenciado como evidência anterior. Esta etapa exclusivamente documental não executou novamente a suíte nem alterou código, versões ou executáveis.
+- Ponto de verificação do item 14: o ZIP de loja Firefox é gerado à parte, mas a pasta `browser-extension-firefox` exigida pelo helper de registro não faz parte do stage do portátil/instalador atual. A inspeção dos ZIPs portáteis locais de release 0.2.2 e de teste do item 11 confirmou a ausência. Esta divergência anterior deve ser tratada e validada na VM com a opção Firefox habilitada. O problema e a cobertura existente foram descritos no mapa arquitetural, sem alteração de código neste item.
+- Próximo passo após aprovação: item 14, regressão completa e validação de atualização na VM.
