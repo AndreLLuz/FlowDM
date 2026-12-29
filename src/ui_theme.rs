@@ -21,8 +21,6 @@ unsafe fn theme() {
         (*APP).keyboard_window,
         (*APP).context_menu_window,
         (*APP).panel_custom_window,
-        (*APP).add_format_window,
-        (*APP).exceptions_window,
         (*APP).address_exceptions_window,
         (*APP).add_address_exception_window,
         (*APP).add_save_category_window,

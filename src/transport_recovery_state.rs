@@ -39,6 +39,7 @@ impl TransferState {
         verify_descriptor(&metadata, &self.destination)?;
         Ok(Some(metadata))
     }
+    #[cfg(test)]
     pub fn open_recovery(destination: &Path, descriptor: &RecoveryDescriptor) -> io::Result<Self> {
         Self::open_recovery_with_ignored_mtime(destination, descriptor, false)
     }

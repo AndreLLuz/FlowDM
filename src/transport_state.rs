@@ -69,16 +69,18 @@ impl TransferState {
         self.segments = None;
         Ok(())
     }
-    pub fn new(destination: &Path) -> io::Result<Self> {
-        validate_destination(destination)?;
-        let part = part_path(destination);
+    fn create_partial(destination: &Path, part: PathBuf) -> io::Result<Self> {
         let file = OpenOptions::new()
             .write(true)
             .read(true)
             .create_new(true)
             .share_mode(0)
             .open(&part)?;
-        Ok(Self {
+        Ok(Self::empty_partial(destination, part, file))
+    }
+
+    fn empty_partial(destination: &Path, part: PathBuf, file: File) -> Self {
+        Self {
             bytes: 0,
             total: None,
             validator: None,
@@ -89,7 +91,13 @@ impl TransferState {
             file: Some(file),
             server_modified: None,
             use_server_creation_date: false,
-        })
+        }
+    }
+
+    #[cfg(test)]
+    pub fn new(destination: &Path) -> io::Result<Self> {
+        validate_destination(destination)?;
+        Self::create_partial(destination, part_path(destination))
     }
     pub fn new_in_temporary_directory(
         destination: &Path,
@@ -102,25 +110,10 @@ impl TransferState {
             ));
         }
         fs::create_dir_all(temporary_directory)?;
-        let part = temporary_part_path(destination, temporary_directory);
-        let file = OpenOptions::new()
-            .write(true)
-            .read(true)
-            .create_new(true)
-            .share_mode(0)
-            .open(&part)?;
-        Ok(Self {
-            bytes: 0,
-            total: None,
-            validator: None,
-            source_url: None,
-            segments: None,
-            destination: destination.to_owned(),
-            part,
-            file: Some(file),
-            server_modified: None,
-            use_server_creation_date: false,
-        })
+        Self::create_partial(
+            destination,
+            temporary_part_path(destination, temporary_directory),
+        )
     }
     pub fn set_server_creation_date_enabled(&mut self, enabled: bool) {
         self.use_server_creation_date = enabled;
@@ -137,17 +130,6 @@ impl TransferState {
         if file.metadata()?.len() != 0 {
             return Err(invalid("Parcial sem descritor não está vazio."));
         }
-        Ok(Self {
-            bytes: 0,
-            total: None,
-            validator: None,
-            source_url: None,
-            segments: None,
-            destination: destination.to_owned(),
-            part,
-            file: Some(file),
-            server_modified: None,
-            use_server_creation_date: false,
-        })
+        Ok(Self::empty_partial(destination, part, file))
     }
 }

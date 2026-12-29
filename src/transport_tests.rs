@@ -561,7 +561,7 @@ mod tests {
     fn resume_sends_range_and_appends_matching_response() {
         let (url, thread) = serve_checked(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld");
         let dest = output();
-        let mut state = resumable(&dest);
+        let state = resumable(&dest);
         let (outcome, _) =
             run_transfer(&url, state, Arc::new(TransferControl::new()), |_, _| {}).unwrap();
         let request = thread.join().unwrap();

@@ -74,29 +74,6 @@ impl Worker {
         let state = TransferState::new(destination)?;
         Ok(Self::from_state(url, state, connections, options, rate))
     }
-    pub fn start_with_quota(
-        url: String,
-        destination: &Path,
-        connections: u8,
-        options: HttpRequestOptions,
-        rate: (u64, u64),
-        quota: Arc<crate::volume_quota::VolumeQuota>,
-        task_id: u64,
-        manual: bool,
-    ) -> io::Result<Self> {
-        options.validate(&url)?;
-        let state = TransferState::new(destination)?;
-        Ok(Self::from_state_with_quota(
-            url,
-            state,
-            connections,
-            options,
-            rate,
-            quota,
-            task_id,
-            manual,
-        ))
-    }
     pub fn start_with_quota_and_save_options(
         url: String,
         destination: &Path,
@@ -150,27 +127,6 @@ impl Worker {
         rate: (u64, u64),
     ) -> Self {
         Self::from_state(url, state, connections, options, rate)
-    }
-    pub fn resume_with_quota(
-        url: String,
-        state: TransferState,
-        connections: u8,
-        options: HttpRequestOptions,
-        rate: (u64, u64),
-        quota: Arc<crate::volume_quota::VolumeQuota>,
-        task_id: u64,
-        manual: bool,
-    ) -> Self {
-        Self::from_state_with_quota(
-            url,
-            state,
-            connections,
-            options,
-            rate,
-            quota,
-            task_id,
-            manual,
-        )
     }
     pub fn resume_with_quota_and_save_options(
         url: String,

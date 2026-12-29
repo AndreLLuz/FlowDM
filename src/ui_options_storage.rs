@@ -80,33 +80,6 @@ fn default_downloads_folder() -> String {
     result
 }
 
-fn read_ie_proxy_setting(value_name: &str) -> Option<String> {
-    let output = std::process::Command::new("reg.exe")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-            "/v",
-            value_name,
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| {
-            let mut fields = line.split_whitespace();
-            let name = fields.next()?;
-            if !name.eq_ignore_ascii_case(value_name) {
-                return None;
-            }
-            fields.next()?;
-            let value = fields.collect::<Vec<_>>().join(" ");
-            (!value.is_empty()).then_some(value)
-        })
-}
-
 unsafe fn import_system_proxy_settings(h: Hwnd) {
     for radio_id in 5510..=5513 {
         set_check(h, radio_id, radio_id == 5511);

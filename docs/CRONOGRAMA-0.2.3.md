@@ -15,7 +15,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🟢 Concluído |
 | 10 | Revisar extensões e Native Messaging | Médio | 🟢 Concluído |
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🟢 Concluído |
-| 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🔴 Pendente |
+| 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🟢 Concluído |
 | 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🔴 Pendente |
 | 14 | Regressão completa e validação de atualização na VM | Alto | 🔴 Pendente |
 
@@ -267,3 +267,29 @@ Foram extraídos 15 arquivos Rust e 8 arquivos JavaScript. Os arquivos principai
 - O ZIP portátil tem 36 entradas nas duas execuções, com conteúdo idêntico exceto pelo helper recompilado. A inspeção binária demonstrou que as únicas diferenças do helper estão no timestamp PE e no GUID MVID do módulo gerenciado; normalizando esses campos, o SHA-256 é idêntico (`EC5BD969CE28E45C5FE28A65A3D8AAC8B5EE751930129B8EFE9E79DAE36A0725`). Os dois instaladores foram compilados e apresentaram ProductName FlowDM e ProductVersion 0.2.2; seus arquivos finais variam por recompilação.
 - O modo `-PortableOnly` gerou os cinco ZIPs sem executar a etapa de instalador. Uma segunda chamada no mesmo diretório de teste foi recusada e os hashes dos arquivos existentes permaneceram iguais (`target/flowdm-v022-item11-portable-46bf214d`).
 - Teste manual pelo responsável, se desejado: executar o FlowDM Release, ou usar o instalador de teste da pasta refatorada em uma VM e conferir a preservação de histórico e parciais. Os pacotes públicos e demais arquivos locais anteriores foram preservados. Próximo item após aprovação: código duplicado e comprovadamente inutilizado (12).
+
+## Item 12 — código duplicado e comprovadamente inutilizado
+
+A auditoria partiu dos avisos da compilação do item 11, da busca de referências exatas em todos os alvos Rust e nos scripts/testes e da inspeção das rotas da interface. Foram alterados nove arquivos Rust (20 inserções e 262 exclusões, redução líquida de 242 linhas).
+
+| Arquivos | Alteração e evidência |
+| --- | --- |
+| `engine.rs` | Removidas as duas rotas sem chamadas, `Worker::start_with_quota` e `Worker::resume_with_quota`. A interface chama as variantes `*_with_quota_and_save_options`, que preservam quota, pasta de trabalho, retomada e data do servidor. |
+| `ui_options_browser.rs` | Removidas `show_panel_custom_tab`, `set_panel_format_checks`, `open_add_format_dialog`, `commit_added_format` e `open_panel_exceptions_dialog`. O painel utilizado é `open_panel_custom_dialog` com controles de edição, e os comandos 1914/1915 continuam responsáveis por salvar e fechar. Não existiam referências às cinco funções anteriores. |
+| `ui.rs`, `ui_theme.rs`, `ui_windows.rs` | Removidos quatro campos associados somente aos diálogos antigos (`panel_custom_tab`, `add_format_window`, `add_format_parent`, `exceptions_window`). Os únicos writes fora da inicialização estavam nas funções removidas ou no reset dos mesmos campos ao fechar; as entradas da lista de tema sempre eram nulas. |
+| `ui_options_storage.rs` | Removida `read_ie_proxy_setting`, sem chamadas. A importação do proxy do sistema e o armazenamento de opções continuam na rota existente. |
+| `transport_state.rs` | Unificada a criação exclusiva do parcial e a inicialização idêntica dos três estados vazios. A validação do destino, validação/criação da pasta temporária, abertura exclusiva sem sobrescrita e rejeição de parcial não vazio sem descritor permanecem na ordem original. |
+| `transport_recovery_state.rs`, `transport_state.rs`, `transport_tests.rs` | As funções `TransferState::new` e `open_recovery` continuam disponíveis nos testes, seus únicos chamadores, com `#[cfg(test)]`. Removido um `mut` desnecessário de teste. Todas as asserções permanecem. |
+
+- Os avisos do host nativo foram conferidos separadamente. Funções de IPC (`start`, `poll`, `forward_to_running`), validação do payload e preferências são utilizadas pelo executável principal e pelo protocolo compartilhado; portanto foram mantidas. Mantidos também catálogos completos, comandos ativos, formatos de persistência, scripts históricos, dependências e identificadores.
+- Cobertura existente inclui `temporary_directory_and_server_time_survive_recovery_roundtrip`, `download_uses_custom_temporary_directory_and_server_creation_date`, `partial_stays_in_chosen_temp_during_download`, `empty_partial_without_descriptor_restores_as_paused`, `missing_or_corrupt_recovery_files_preserve_partial_and_catalog`, além de testes de retomada segmentada, integridade e quota.
+
+### Validação
+
+- `cargo fmt --all -- --check` e `git diff --check` passaram. A suíte completa `scripts/test-regression.ps1` foi executada fora do sandbox, com 513 testes Rust aprovados (393 + 84 + 36), zero falhas/ignorados, 13 testes Node, captura e concorrência, host real Firefox, 68 verificações de registro, helper e instalador e 39 catálogos com 677 chaves cada. Resultado `FLOWDM_REGRESSION=PASS`.
+- Build Release dos quatro binários passou fora do sandbox. Os dez avisos preexistentes do executável principal foram eliminados; permanecem os 17 do host nativo referentes a código compartilhado com outros alvos. Os hashes do host nativo e do fixture Torrent permaneceram idênticos aos do item 11.
+- `target/release/fluxodm.exe` — SHA-256 `3180474C5915F1F501F94B8606E5E3915A2681724C3DF4C77689722794FE3050`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `9998D266D62B289B299A68814E9836248CCC614EDE7F8359A2F02515762D0F4B`.
+- `target/release/fluxodm-fetch.exe` — SHA-256 `8A780F222109D07DCA8D0B819C7557A7CEE81CCD9E1786103A0B144A3D704AF7`.
+- `target/release/fluxodm-torrent-fixture.exe` — SHA-256 `83AB6303411C7843CBAAA727C2723C7EBF6DC71E7CD9150DFF22575A078776B4`.
+- Teste manual pelo responsável: abrir o FlowDM Release, confirmar os painéis de navegador nas opções e salvar preferências, testar captura, iniciar um download HTTP/HTTPS com pasta temporária configurada, pausar, fechar normalmente, reabrir e continuar, conferir o arquivo concluído. Nenhuma interação manual foi executada pela automação; a versão permanece 0.2.2. Próximo item após aprovação: documentação técnica e arquitetura (13).

@@ -203,36 +203,6 @@ unsafe fn open_context_menu_dialog() {
     ShowWindow(h, 5);
     present_window(h);
 }
-unsafe fn show_panel_custom_tab(h: Hwnd, tab: usize) {
-    (*APP).panel_custom_tab = tab;
-    set_text(
-        item(h, 1871),
-        if tab == 0 {
-            "• Para players da web"
-        } else {
-            "Para players da web"
-        },
-    );
-    set_text(
-        item(h, 1872),
-        if tab == 1 {
-            "• Para arquivos selecionados"
-        } else {
-            "Para arquivos selecionados"
-        },
-    );
-    for id in [
-        1873, 1874, 1875, 1876, 1877, 1878, 1879, 1880, 1881, 1882, 1883, 1888, 1889, 1890, 1906,
-        1907, 1908, 1909, 1910, 1911,
-    ] {
-        show(h, id, tab == 0);
-    }
-    for id in [
-        1891, 1892, 1893, 1894, 1895, 1896, 1897, 1898, 1899, 1900, 1901, 1902, 1903, 1912, 1913,
-    ] {
-        show(h, id, tab == 1);
-    }
-}
 unsafe fn open_panel_custom_dialog() {
     if !(*APP).panel_custom_window.is_null() {
         present_window((*APP).panel_custom_window);
@@ -313,71 +283,6 @@ unsafe fn open_panel_custom_dialog() {
     theme();
     ShowWindow(h, 5);
     present_window(h);
-}
-unsafe fn set_panel_format_checks(h: Hwnd, checked: bool) {
-    let list = item(h, 1883);
-    let count = SendMessageW(list, 0x1004, 0, 0).max(0) as usize;
-    let mut state: LvItem = zeroed();
-    state.state = if checked { 0x2000 } else { 0x1000 };
-    state.state_mask = 0xf000;
-    for row in 0..count {
-        SendMessageW(list, 0x102b, row, &state as *const _ as isize);
-    }
-}
-unsafe fn open_add_format_dialog(parent: Hwnd) {
-    if !(*APP).add_format_window.is_null() {
-        present_window((*APP).add_format_window);
-        return;
-    }
-    let h = window(
-        ui_text("Adicionar tipo de arquivo"),
-        315,
-        150,
-        parent,
-        false,
-    );
-    (*APP).add_format_window = h;
-    (*APP).add_format_parent = parent;
-    ctrl(h, "EDIT", "", 1921, 0x80, [18, 22, 278, 32]);
-    button(h, ui_text("OK"), 1922, [55, 78, 88, 30]);
-    button(h, ui_text("Cancelar"), 1923, [162, 78, 100, 30]);
-    set_small_control_font(h, 1921, 10);
-    theme();
-    ShowWindow(h, 5);
-    SetFocus(item(h, 1921));
-    present_window(h);
-}
-unsafe fn commit_added_format(h: Hwnd) {
-    let parent = (*APP).add_format_parent;
-    let format = get_text(item(h, 1921))
-        .trim()
-        .trim_start_matches('.')
-        .to_uppercase();
-    if format.is_empty() || !format.chars().all(|c| c.is_ascii_alphanumeric()) || parent.is_null() {
-        close_window(h);
-        return;
-    }
-    let list = item(parent, 1883);
-    let row = SendMessageW(list, 0x1004, 0, 0).max(0) as usize;
-    let mut name = wide(&format);
-    let mut entry: LvItem = zeroed();
-    entry.mask = 1 | 8;
-    entry.item = row as i32;
-    entry.state = 0x2000;
-    entry.state_mask = 0xf000;
-    entry.text = name.as_mut_ptr();
-    SendMessageW(list, 0x104d, row, &entry as *const _ as isize);
-    SendMessageW(list, 0x102b, row, &entry as *const _ as isize);
-    let mut clear_selection: LvItem = zeroed();
-    clear_selection.state_mask = 2;
-    SendMessageW(
-        list,
-        0x102b,
-        usize::MAX,
-        &clear_selection as *const _ as isize,
-    );
-    enable(parent, 1889, false);
-    close_window(h);
 }
 unsafe fn save_address_exceptions(h: Hwnd) -> bool {
     let list = item(h, 1936);
@@ -557,48 +462,6 @@ unsafe fn delete_selected_address_exception(h: Hwnd) {
     enable(h, 1938, next >= 0);
 }
 
-unsafe fn open_panel_exceptions_dialog(parent: Hwnd) {
-    if !(*APP).exceptions_window.is_null() {
-        present_window((*APP).exceptions_window);
-        return;
-    }
-    let h = window(
-        ui_text("Exceções do painel de download"),
-        490,
-        300,
-        parent,
-        false,
-    );
-    (*APP).exceptions_window = h;
-    label(
-        h,
-        ui_text("Não mostrar o painel de download do FlowDM para os seguintes sites:"),
-        1930,
-        [18, 16, 450, 28],
-    );
-    ctrl(
-        h,
-        "EDIT",
-        "*.gstatic.com media.tenor.co media*.giphy.com",
-        1931,
-        0x00200000 | 0x4 | 0x40 | 0x80,
-        [18, 54, 450, 126],
-    );
-    label(
-        h,
-        ui_text("Separe os nomes por espaços. Você pode usar asterisco como curinga."),
-        1934,
-        [18, 190, 450, 28],
-    );
-    button(h, ui_text("OK"), 1932, [268, 230, 82, 30]);
-    button(h, ui_text("Cancelar"), 1933, [360, 230, 106, 30]);
-    set_small_control_font(h, 1930, 10);
-    set_small_control_font(h, 1931, 10);
-    set_small_control_font(h, 1934, 10);
-    theme();
-    ShowWindow(h, 5);
-    present_window(h);
-}
 const BROWSER_REGISTRATION_DONE: u32 = 0x8006;
 static BROWSER_REGISTRATION_PENDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);

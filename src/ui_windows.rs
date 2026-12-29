@@ -112,13 +112,6 @@ unsafe fn close_window(h: Hwnd) {
     if h == (*APP).panel_custom_window {
         (*APP).panel_custom_window = null_mut();
     }
-    if h == (*APP).add_format_window {
-        (*APP).add_format_window = null_mut();
-        (*APP).add_format_parent = null_mut();
-    }
-    if h == (*APP).exceptions_window {
-        (*APP).exceptions_window = null_mut();
-    }
     if h == (*APP).address_exceptions_window {
         (*APP).address_exceptions_window = null_mut();
         (*APP).address_exceptions_baseline = None;
