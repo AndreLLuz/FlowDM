@@ -34,7 +34,7 @@ assert.equal(capture.excludedByRules("https://cdn.test/private/a.zip",{...base,e
 assert.equal(capture.excludedByRules("https://cdn.test/a.tmp",{...base,excluded_extensions:["tmp"]}),true);
 const html=fs.readFileSync(path.join(__dirname,"../browser-extension/popup.html"),"utf8");
 const popup=fs.readFileSync(path.join(__dirname,"../browser-extension/popup.js"),"utf8");
-const ui=fs.readFileSync(path.join(__dirname,"../src/ui.rs"),"utf8");
+const ui=["ui.rs","ui_commands.rs","ui_options_window.rs"].map(file=>fs.readFileSync(path.join(__dirname,"../src",file),"utf8")).join("\n");
 const warning=fs.readFileSync(path.join(__dirname,"../src/ui_browser_warning.rs"),"utf8");
 const appRules=fs.readFileSync(path.join(__dirname,"../src/ui_browser_rules.rs"),"utf8");
 for(const id of ["minimumSizeMb","fileExtensions","mediaExtensions","excludedHosts","excludedPatterns","excludedExtensions","autoCapture","enabled"])assert(html.includes('id="'+id+'"'),"options UI missing "+id);

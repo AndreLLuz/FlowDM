@@ -7,7 +7,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 01 | Registrar a base de referência da 0.2.2, testes e estado do Git | Baixo | 🟢 Concluído |
 | 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🟢 Concluído |
 | 03 | Padronizar a formatação do código Rust | Baixo | 🟢 Concluído |
-| 04 | Dividir `ui.rs` por responsabilidade | Médio | 🔴 Pendente |
+| 04 | Dividir `ui.rs` por responsabilidade | Médio | 🟢 Concluído |
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🔴 Pendente |
 | 06 | Organizar filas e persistência | Alto | 🔴 Pendente |
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🔴 Pendente |
@@ -72,3 +72,24 @@ Inventário das entradas e módulos Rust, relações com os binários auxiliares
 - `target/release/fluxodm.exe` — SHA-256 `56C6C4DE7E7C989A0C1B4133C61F6AAFDB6C6BCAB73EE61B0E88E816AC491DA2`.
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
 - Sem validação manual da interface nesta etapa. Os resultados automatizados coincidem com a base do item 01. Próximo item após aprovação: dividir `ui.rs` por responsabilidade (04).
+
+## Item 04 — divisão física de `ui.rs`
+
+O arquivo principal passou de 13.059 para 1.505 linhas físicas (redução aproximada de 88,5%). Foram extraídos 23 arquivos de responsabilidade definida, incluídos por `include!` no mesmo módulo Rust, seguindo a arquitetura já existente. `App`, `APP`, `proc`, `run`, FFI compartilhada e o ciclo de vida continuam em `ui.rs`. As extrações mantêm os corpos de funções, declarações, testes, IDs, caminhos de recursos, ordem e escopo originais. A futura organização interna dos controles, da persistência e do motor HTTP fica nos respectivos itens.
+
+| Área | Novos arquivos |
+| --- | --- |
+| Categorias e tabela | `ui_categories.rs`, `ui_column_sort.rs`, `ui_columns.rs`, `ui_main_list.rs` |
+| Controles, bandeja e menus | `ui_controls.rs`, `ui_tray.rs`, `ui_main_menu.rs` |
+| Propriedades, progresso e confirmação | `ui_properties.rs`, `ui_progress.rs`, `ui_download_dialogs.rs`, `ui_confirmation_metadata.rs` |
+| Configuração | `ui_options_browser.rs`, `ui_options_storage.rs`, `ui_options_transfer.rs`, `ui_options_window.rs` |
+| Apresentação e diálogos auxiliares | `ui_drawing.rs`, `ui_find_speed.rs`, `ui_paint.rs`, `ui_subclasses.rs`, `ui_localized_dialogs.rs` |
+| Ações e coordenação HTTP | `ui_main_actions.rs`, `ui_commands.rs`, `ui_http_jobs.rs` |
+
+- Conferência estrutural: a concatenação de cada fragmento em sua posição original reproduziu exatamente o conteúdo anterior antes da gravação de `ui.rs`. Uma segunda verificação independente expandiu os 23 novos `include!` e comparou o resultado ao `ui.rs` de `HEAD` (`1018255`), com igualdade de conteúdo após normalizar LF/CRLF e a quebra final de linha. Os caminhos/linhas dos diagnósticos Rust mudam com a divisão.
+- `scripts/test-browser-capture-rules.cjs` foi ajustado para ler `ui.rs`, `ui_commands.rs` e `ui_options_window.rs` de forma conjunta; as asserções foram mantidas. `scripts/check-locales.cjs` já descobre os novos `ui*.rs` na mesma pasta. O verificador histórico específico da 0.1.4 `scripts/check-item11-metadata.cjs` permanece histórico, fora da suíte 0.2.2.
+- `cargo fmt --all -- --check` passou. Suíte fora do sandbox: `cargo test --offline --locked` com 512 aprovados (392 + 84 + 36), zero falhas/ignorados. Os 13 testes Node, regras de captura, concorrência, host real Firefox após o build, helper/registro (68 verificações), testes estáticos do instalador e 39 catálogos × 677 chaves também passaram.
+- Build fora do sandbox `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host` passou, com avisos de código sem uso preexistentes. Binários continuam identificados como 0.2.2.
+- `target/release/fluxodm.exe` — SHA-256 `D6070C34F2AA4A40A930840AAEFDBA18346D44D468B6711D5034864BBD5DB5D1`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40` (mesmo hash do item 03).
+- Validação manual da interface fica com o responsável: abrir a build, conferir a lista e colunas, menu de contexto, opções, confirmação, progresso, bandeja e Torrent/Magnet. Próximo item após aprovação: 05 — controles compartilhados, janelas, temas e DPI.
