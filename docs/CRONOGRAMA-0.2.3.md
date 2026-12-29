@@ -9,7 +9,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 03 | Padronizar a formatação do código Rust | Baixo | 🟢 Concluído |
 | 04 | Dividir `ui.rs` por responsabilidade | Médio | 🟢 Concluído |
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🟢 Concluído |
-| 06 | Organizar filas e persistência | Alto | 🔴 Pendente |
+| 06 | Organizar filas e persistência | Alto | 🟢 Concluído |
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🔴 Pendente |
 | 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🔴 Pendente |
 | 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🔴 Pendente |
@@ -118,3 +118,32 @@ Após a divisão do item 04, os componentes transversais foram agrupados por res
 - `target/release/fluxodm.exe` — SHA-256 `95F46E2E5752953DABCFBEE8D5CE8F4D9959646B4F80C322399F2509CD046BBD`.
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40` (mesmo hash do item 04).
 - Validação visual manual pelo responsável: conferir temas claro/escuro, fontes, tooltips, menus, janela principal e diálogos de confirmação/progresso/conclusão, selecionar pastas e redimensionar janelas na escala habitual; se houver outro DPI/monitor disponível, conferir também o redimensionamento ao mover a janela. Nenhuma avaliação visual automatizada em perfil real ou mudança de escala do sistema foi feita. Próximo item após aprovação: filas e persistência (06).
+
+## Item 06 — filas e persistência
+
+Foram separados 15 arquivos por responsabilidade, mantendo os módulos, as entradas públicas, os tipos e os testes no mesmo escopo Rust. Os cinco arquivos principais agora concentram modelo, coordenação e operações de nível superior, com inclusão explícita dos demais componentes.
+
+| Arquivo principal | Linhas antes / depois | Novos arquivos |
+| --- | --- | --- |
+| `queues.rs` | 1.275 / 418 | `queues_persistence.rs`, `queues_schedule.rs`, `queues_tests.rs` |
+| `ui_queues.rs` | 886 / 635 | `ui_queue_persistence.rs`, `ui_queue_dispatch.rs` |
+| `ui_persistence.rs` | 1.480 / 114 | `ui_single_instance.rs`, `ui_catalog_codec.rs`, `ui_catalog_file.rs`, `ui_catalog_restore.rs`, `ui_catalog_tests.rs` |
+| `transport_persistence.rs` | 388 / 73 | `transport_recovery_validation.rs`, `transport_recovery_codec.rs`, `transport_recovery_state.rs` |
+| `torrent_registry.rs` | 519 / 83 | `torrent_registry_codec.rs`, `torrent_registry_tests.rs` |
+
+### Compatibilidade persistida
+
+| Dados | Contrato preservado |
+| --- | --- |
+| Filas | `queues-v1.dat`, magic `FLUXQ006`, versão escrita 2, leitor aceita versões 1 e 2. |
+| Catálogo HTTP | `downloads-v1.dat`, magic `FLUXCA05`, versão escrita 8, leitor aceita versões 1 a 8. |
+| Descritor HTTP de recuperação | Magic `FLUXRS05`, versão escrita 2, leitor aceita versões 1 e 2. Fingerprints, intervalos e validadores preservados. |
+| Registro Torrent | `torrents-v1.dat`, magic `FLUXTO09`, formato JSON e checksum com campos opcionais antigos e padrões preservados. |
+
+- Conferência estrutural independente: ao expandir os 15 novos `include!`, os cinco arquivos originais são reproduzidos integralmente conforme o commit `c81dad2`, com ordem e conteúdo iguais após normalização LF/CRLF e quebra final. Não foram feitas mudanças nos algoritmos, formatos, versões, arquivos temporários, política de substituição de arquivos, ordem/limites das filas ou decisões de recuperação. Os testes foram movidos junto com sua responsabilidade, mantendo os nomes e asserções.
+- Evidência de compatibilidade na suíte: `reads_v1_queue_plan_and_preserves_assignments`; leitura/migração dos catálogos v1–v6, catálogo v7 com 32 segmentos e roundtrip da versão atual; retomada exata de catálogo legado com 20 segmentos, leitura de parciais e preservação diante de corrupção; motivos legados de pausa, endereço renovado e registros Torrent legados com valores padrão de hash, pausa e peers. Os testes de limites, prioridade, promoção, agendamento, quotas e filas HTTP/Torrent também continuam ativos.
+- `cargo fmt --all -- --check` e `git diff --check` passaram. Suíte completa fora do sandbox: `cargo test --offline --locked --quiet`, 512 aprovados (392 + 84 + 36), zero falhas/ignorados. Os 13 testes Node, verificações de regras e concorrência, host real Firefox, helper/registro (68 verificações), verificações estáticas do instalador e 39 catálogos com 677 chaves cada também passaram.
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host` passou, com avisos preexistentes. A versão permanece 0.2.2 nesta fase.
+- `target/release/fluxodm.exe` — SHA-256 `35CA3762B1EE144AEA55A47B23BE2E3B6602E6BB3AF032C140AEDD231B546C91`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
+- Teste manual pelo responsável: abrir a build com o histórico existente, conferir fila, ordem, limites e tarefas pausadas; em dados de teste, pausar um download, fechar normalmente e reabrir para conferir progresso e retomada. A atualização completa em VM permanece no item 14. Nenhum perfil habitual foi aberto para testar esta etapa. Próximo item após aprovação: metadados HTTP e segurança de rede (07).
