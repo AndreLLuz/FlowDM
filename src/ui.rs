@@ -4224,6 +4224,7 @@ unsafe fn open_confirm(force_new: bool) -> Hwnd {
     );
     // Sugere um nome seguro ao colar URL, mas não altera escolhas manuais.
     SendMessageW(item(h, 301), 0xc5, 32768, 0);
+    SetWindowSubclass(item(h, 301), Some(magnet_paste_subclass), 8, 0);
     label(h, ui_text("Categoria"), 302, [20, 63, 94, 24]);
     let combo = ctrl(
         h,
@@ -8703,6 +8704,10 @@ unsafe extern "system" fn proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
             handle_clipboard_update();
             0
         }
+        MAGNET_PASTED_MESSAGE => {
+            handle_magnet_paste(h, w as Hwnd);
+            0
+        }
         0x0006 if h == (*APP).options => {
             if (w & 0xffff) != 0 && (*APP).options_tab == 0 && !item(h, 5026).is_null() {
                 refresh_browser_registration_status(h);
@@ -9548,11 +9553,18 @@ pub fn run() {
                 0x30,
             );
         }
-        if startup_argument("--torrent").is_some() {
+        if let Some(source) = startup_argument("--torrent") {
             open_torrent();
+            if pasted_magnet(&source).is_some() {
+                torrent_command((*APP).torrent_window, 704);
+            }
         }
-        if startup_argument("--url").is_some() {
-            open_confirm(false);
+        if let Some(url) = startup_argument("--url") {
+            if pasted_magnet(&url).is_some() {
+                open_torrent_with_source(&url);
+            } else {
+                open_confirm(false);
+            }
         }
         let mut m: Msg = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {

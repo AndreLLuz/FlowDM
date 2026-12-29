@@ -11,7 +11,7 @@
 | 07 | Menu de contexto funcionando | 🟢 Concluído |
 | 08 | Painéis de download e botão Baixar este vídeo | 🟢 Concluído |
 | 09 | Firefox e Opera | 🟢 Concluído |
-| 10 | Magnet: Ler e iniciar | 🔴 Pendente |
+| 10 | Magnet: Ler e iniciar | 🟢 Concluído |
 | 11 | Link vencido: capturar novo endereço e retomar | 🔴 Pendente |
 | 12 | Regressão e atualização na VM | 🔴 Pendente |
 | 13 | Notas, pacote, VM e publicação | 🔴 Pendente |

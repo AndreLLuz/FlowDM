@@ -67,6 +67,10 @@ impl TorrentJob {
             rate_samples: std::collections::VecDeque::new(),
         }
     }
+
+    fn can_dispatch(&self) -> bool {
+        !self.selected_files.is_empty() && !self.pending_start
+    }
 }
 fn torrent_source(source: &str) -> bool {
     crate::torrent::is_torrent_source(source)
@@ -96,7 +100,7 @@ unsafe fn torrent_can_dispatch(d: &Download) -> bool {
     (*APP)
         .torrent_jobs
         .get(&d.id)
-        .is_some_and(|job| !job.selected_files.is_empty() && !job.pending_start)
+        .is_some_and(TorrentJob::can_dispatch)
 }
 unsafe fn torrent_slot_available(id: u64) -> bool {
     (*APP)
@@ -228,7 +232,44 @@ unsafe fn open_torrent_with_source(source: &str) {
     torrent_new_view();
     open_torrent();
     if !(*APP).torrent_window.is_null() {
-        set_text(item((*APP).torrent_window, 701), source.trim())
+        let h = (*APP).torrent_window;
+        set_text(item(h, 701), source.trim());
+        torrent_command(h, 704);
+    }
+}
+
+const MAGNET_PASTED_MESSAGE: u32 = 0x8007;
+
+fn pasted_magnet(text: &str) -> Option<&str> {
+    let source = text.trim();
+    (crate::torrent::is_magnet_source(source) && crate::torrent::torrent_info_hash(source).is_ok())
+        .then_some(source)
+}
+
+// Defer preparation until the edit control has finished the native paste.
+// This also covers pastes through its context menu without interrupting typing.
+unsafe extern "system" fn magnet_paste_subclass(h: Hwnd, m: u32, w: usize, l: isize, id: usize, _data: usize) -> isize {
+    if m == 0x82 { RemoveWindowSubclass(h, Some(magnet_paste_subclass), id); }
+    let paste = m == 0x0302 || (m == 0x0102 && w == 0x16) // WM_PASTE or Ctrl+V
+        || (m == 0x0100 && w == 0x2d && GetKeyState(0x10) < 0); // Shift+Insert
+    let result = DefSubclassProc(h, m, w, l);
+    if paste && pasted_magnet(&get_text(h)).is_some() {
+        PostMessageW(GetParent(h), MAGNET_PASTED_MESSAGE, h as usize, 0);
+    }
+    result
+}
+
+unsafe fn handle_magnet_paste(h: Hwnd, edit: Hwnd) {
+    if (*APP).closing { return; }
+    if h == (*APP).torrent_window && edit == item(h, 701) && (*APP).torrent_focus.is_none() {
+        if pasted_magnet(&get_text(edit)).is_some() { torrent_command(h, 704); }
+    } else if (*APP).confirm_windows.contains(&h) && edit == item(h, 301) {
+        let text = get_text(edit);
+        if let Some(source) = pasted_magnet(&text) {
+            cancel_confirmation_metadata(h);
+            close_window(h);
+            open_torrent_with_source(source);
+        }
     }
 }
 unsafe fn open_torrent() {
@@ -261,6 +302,7 @@ unsafe fn open_torrent() {
         701,
         [20, 239, 850, 28],
     );
+    SetWindowSubclass(item(h, 701), Some(magnet_paste_subclass), 8, 0);
     label(
         h,
         ui_text("Nova pasta de destino (uma por tarefa):"),
@@ -735,6 +777,43 @@ fn content_selection(job: &TorrentJob) -> Vec<usize> {
     })
 }
 
+fn torrent_start_selection(job: &TorrentJob, status: Status, waiting: bool) -> Option<Vec<usize>> {
+    if job.files.is_empty() || job.pending_start || waiting || !matches!(status, Status::Queued | Status::Paused) {
+        return None;
+    }
+    let selection = content_selection(job);
+    (!selection.is_empty() && selection.iter().all(|&index| index < job.files.len())).then_some(selection)
+}
+
+#[cfg(test)]
+#[test]
+fn magnet_paste_and_initial_selection_require_explicit_start() {
+    let magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";
+    assert_eq!(pasted_magnet(&format!("  {magnet}\r\n")), Some(magnet));
+    assert!(pasted_magnet("magnet:?xt=urn:btih:invalid").is_none());
+    assert!(pasted_magnet("https://example.test/file.zip").is_none());
+    let mut job = TorrentJob::new(magnet.to_owned(), None, PathBuf::new(), None);
+    assert!(torrent_start_selection(&job, Status::Queued, false).is_none());
+    job.files = vec![
+        crate::torrent::FileEntry { name: "first.bin".into(), length: 100 },
+        crate::torrent::FileEntry { name: "second.bin".into(), length: 200 },
+    ];
+    assert_eq!(torrent_start_selection(&job, Status::Queued, false), Some(vec![0, 1]));
+    job.draft_files = Some(vec![1]);
+    assert!(!job.can_dispatch(), "draft cannot dispatch through queue or resume");
+    assert_eq!(torrent_start_selection(&job, Status::Queued, false), Some(vec![1]));
+    assert!(torrent_start_selection(&job, Status::Queued, true).is_none());
+    assert!(torrent_start_selection(&job, Status::Running, false).is_none());
+    job.draft_files = Some(vec![]);
+    assert!(torrent_start_selection(&job, Status::Queued, false).is_none());
+    job.draft_files = Some(vec![2]);
+    assert!(torrent_start_selection(&job, Status::Queued, false).is_none());
+    job.selected_files = vec![1];
+    assert!(job.can_dispatch(), "only the committed selection can be dispatched");
+    job.pending_start = true;
+    assert!(!job.can_dispatch());
+}
+
 unsafe extern "system" fn torrent_content_subclass(h: Hwnd, m: u32, w: usize, l: isize, _id: usize, _data: usize) -> isize {
     if m == 0x82 {
         RemoveWindowSubclass(h, Some(torrent_content_subclass), 7);
@@ -786,7 +865,7 @@ unsafe extern "system" fn torrent_content_subclass(h: Hwnd, m: u32, w: usize, l:
                         job.draft_files = Some(selected.into_iter().collect());
                         SendMessageW(h, 0x186, row, 0);
                         SetFocus(h);
-                        InvalidateRect(h, null(), 0);
+                        torrent_render_view();
                         return 0;
                     }
                 }
@@ -997,7 +1076,7 @@ unsafe fn torrent_render_view() {
     enable(
         h,
         714,
-        prepared && matches!(task.status, Status::Queued | Status::Paused) && job.worker.is_some(),
+        job.worker.is_some() && torrent_start_selection(job, task.status, (*APP).waiting_for_slot.contains(&id)).is_some(),
     );
     let limits_changed = get_text(item(h, 710)).trim().parse::<u32>().ok() != Some(job.down / 1024)
         || get_text(item(h, 712)).trim().parse::<u32>().ok() != Some(job.up / 1024)
@@ -1054,7 +1133,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                     let editable = !job.pending_start && !(*APP).waiting_for_slot.contains(&task_id) && torrent_index(task_id).is_some_and(|i| matches!((&(*APP).downloads)[i].status, Status::Queued | Status::Paused));
                     if editable {
                         job.draft_files = Some(if id == 735 { (0..job.files.len()).collect() } else { Vec::new() });
-                        InvalidateRect(item(h, 707), null(), 0);
+                        torrent_render_view();
                     }
                 }
             }
@@ -1064,6 +1143,7 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
                 return;
             }
             let source = crate::torrent::sanitize_magnet_source(get_text(item(h, 701)).trim());
+            SendMessageW(item(h, 722), 0x130c, 3, 0);
             let dest = PathBuf::from(get_text(item(h, 703)).trim());
             let info_hash = match crate::torrent::torrent_info_hash(&source) {
                 Ok(hash) => hash,
@@ -1207,14 +1287,12 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
             job.peers = peers;
             (*APP).torrent_dirty = true;
             if id == 714 {
-                if job.files.is_empty() {
-                    return;
-                }
-                let selected = content_selection(job);
-                if selected.is_empty() {
+                let Some(status) = torrent_index(id_task).map(|i| (&(*APP).downloads)[i].status) else { return };
+                let Some(selected) = torrent_start_selection(job, status, (*APP).waiting_for_slot.contains(&id_task)) else {
                     set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
                     return;
-                }
+                };
+                if job.worker.is_none() { return; }
                 job.selected_files = selected;
                 job.draft_files = None;
                 (*APP).requeue_after_stop.remove(&id_task);
@@ -1265,17 +1343,6 @@ unsafe fn torrent_command(h: Hwnd, id: i32) {
         }
         716 => {
             if let Some(id) = (*APP).torrent_focus {
-                if let Some(job) = (*APP).torrent_jobs.get_mut(&id) {
-                    if let Some(draft) = job.draft_files.take() {
-                        if draft.is_empty() {
-                            job.draft_files = Some(draft);
-                            set_text(item(h, 718), ui_text("Selecione ao menos um arquivo."));
-                            return;
-                        }
-                        job.selected_files = draft;
-                        (*APP).torrent_dirty = true;
-                    }
-                }
                 torrent_resume_id(id)
             }
         }
@@ -1341,14 +1408,18 @@ unsafe fn torrent_resume_id(id: u64) {
     if job.pending_start {
         return;
     }
-    if let Some(draft) = job.draft_files.take() {
-        if draft.is_empty() {
-            job.draft_files = Some(draft);
-            torrent_show_entry(id);
-            return;
+    // A draft selection for a new torrent is only committed by Iniciar selecionados.
+    // Resume and queue actions cannot start it implicitly.
+    if !job.selected_files.is_empty() {
+        if let Some(draft) = job.draft_files.take() {
+            if draft.is_empty() {
+                job.draft_files = Some(draft);
+                torrent_show_entry(id);
+                return;
+            }
+            job.selected_files = draft;
+            (*APP).torrent_dirty = true;
         }
-        job.selected_files = draft;
-        (*APP).torrent_dirty = true;
     }
     if job.selected_files.is_empty() {
         if job.worker.is_some() {
@@ -1645,6 +1716,11 @@ unsafe fn poll_torrent() {
                                 d.pause_reason = PauseReason::Manual;
                                 d.error = ui_text("Indices de arquivo alterados; escolha novamente.").into();
                                 worker.stop();
+                            }
+                        } else if job.selected_files.is_empty() && !job.remove_on_stopped {
+                            job.last_text = format!("{} — {}", ui_text("Selecione ao menos um arquivo."), ui_text("Iniciar selecionados"));
+                            if (*APP).torrent_focus == Some(id) && !(*APP).torrent_window.is_null() {
+                                SendMessageW(item((*APP).torrent_window, 722), 0x130c, 3, 0);
                             }
                         }
                         (*APP).torrent_dirty = true;

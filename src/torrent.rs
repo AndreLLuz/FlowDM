@@ -1844,4 +1844,49 @@ mod transfer_tests {
         std::fs::remove_dir_all(scratch).unwrap();
         fixture.finish();
     }
+
+    #[test]
+    fn magnet_metadata_waits_for_explicit_selection_then_downloads_only_selected_file() {
+        let fixture = LocalFixture::new();
+        let dest = fixture.root.join("preview-selected");
+        let mut worker = Worker::prepare(fixture.sources[1].clone(), dest.clone(), DEFAULT_PEER_LIMIT).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(150);
+        let files = loop {
+            assert!(std::time::Instant::now() < deadline, "metadata timed out");
+            match worker.events.recv_timeout(Duration::from_secs(2)) {
+                Ok(Event::Prepared(files)) => break files,
+                Ok(Event::Error(error)) => panic!("{error}"),
+                Ok(Event::Stopped) => panic!("worker stopped prematurely"),
+                _ => {}
+            }
+        };
+        assert_eq!(files.len(), 2);
+        let wanted = files.iter().position(|file| file.name == "segundo.bin").unwrap();
+        assert!(matches!(worker.events.recv_timeout(Duration::from_millis(250)), Err(mpsc::RecvTimeoutError::Timeout)));
+        for file in &files { assert!(!dest.join(&file.name).exists(), "payload created before Start"); }
+        worker.send(Command::Start { files: vec![wanted], down: 0, up: 262144, concurrency: 3 });
+        let deadline = std::time::Instant::now() + Duration::from_secs(150);
+        loop {
+            assert!(std::time::Instant::now() < deadline, "selected transfer timed out");
+            match worker.events.recv_timeout(Duration::from_secs(2)) {
+                Ok(Event::Stats { complete: true, file_progress, total_bytes, .. }) => {
+                    assert_eq!(total_bytes, files[wanted].length);
+                    assert_eq!(file_progress[wanted], files[wanted].length);
+                    assert_eq!(file_progress[1 - wanted], 0);
+                    break;
+                }
+                Ok(Event::Error(error)) => panic!("{error}"),
+                Ok(Event::Stopped) => panic!("worker stopped prematurely"),
+                _ => {}
+            }
+        }
+        worker.stop();
+        worker.join();
+        assert_eq!(std::fs::read(dest.join("segundo.bin")).unwrap(), std::fs::read(fixture.root.join("seed/segundo.bin")).unwrap());
+        // librqbit opens empty files for unselected entries when the transfer
+        // starts. These aligned files share no pieces, so no unselected data
+        // should be written even if a zero-length placeholder remains.
+        assert_eq!(std::fs::metadata(dest.join("primeiro.bin")).map(|meta| meta.len()).unwrap_or(0), 0);
+        fixture.finish();
+    }
 }
