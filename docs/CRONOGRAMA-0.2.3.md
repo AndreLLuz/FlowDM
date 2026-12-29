@@ -5,7 +5,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | Nº | Trabalho | Risco | Situação |
 | -- | --- | --- | --- |
 | 01 | Registrar a base de referência da 0.2.2, testes e estado do Git | Baixo | 🟢 Concluído |
-| 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🔴 Pendente |
+| 02 | Mapear responsabilidades e dependências entre módulos | Baixo | 🟢 Concluído |
 | 03 | Padronizar a formatação do código Rust | Baixo | 🔴 Pendente |
 | 04 | Dividir `ui.rs` por responsabilidade | Médio | 🔴 Pendente |
 | 05 | Organizar janelas, diálogos, temas, DPI e controles compartilhados | Médio | 🔴 Pendente |
@@ -58,3 +58,7 @@ Os testes Rust e as verificações automatizadas complementares foram executados
 O item 01 registra o resultado da base local. A aprovação manual de atualização da 0.2.1 para 0.2.2 e os resultados históricos da publicação constam em [CRONOGRAMA-0.2.2.md](CRONOGRAMA-0.2.2.md) e [release-v0.2.2.md](release-v0.2.2.md). Nenhuma nova instalação, avaliação manual da interface ou recompilação Release foi necessária para registrar a base neste item. A atualização para a futura 0.2.3 será validada no item 14.
 
 Próximo item após aprovação: mapear responsabilidades e dependências entre módulos, especialmente `ui.rs` e `http_metadata.rs`, antes de iniciar movimentações de código.
+
+## Item 02 — mapa de responsabilidades e dependências
+
+Inventário das entradas e módulos Rust, relações com os binários auxiliares, fronteiras de `ui.rs` e `http_metadata.rs`, extensões e empacotamento documentado em [ARQUITETURA-0.2.2-REFATORACAO.md](ARQUITETURA-0.2.2-REFATORACAO.md). A análise estática identificou a composição por `include!` e `#[path]`, dependências compartilhadas e pontos de validação para os itens seguintes. Nenhuma alteração de código ou de comportamento foi realizada. Próximo item após aprovação: padronização da formatação Rust (03).
