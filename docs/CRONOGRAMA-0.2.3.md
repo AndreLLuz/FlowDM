@@ -13,7 +13,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 07 | Organizar metadados HTTP e segurança de rede | Alto | 🟢 Concluído |
 | 08 | Organizar o motor de downloads HTTP/HTTPS | Alto | 🟢 Concluído |
 | 09 | Organizar o motor e a interface Torrent/Magnet | Alto | 🟢 Concluído |
-| 10 | Revisar extensões e Native Messaging | Médio | 🔴 Pendente |
+| 10 | Revisar extensões e Native Messaging | Médio | 🟢 Concluído |
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🔴 Pendente |
 | 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🔴 Pendente |
 | 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🔴 Pendente |
@@ -225,3 +225,28 @@ Foram extraídos 20 arquivos mantendo o mesmo escopo Rust, tipos públicos, even
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
 - `target/release/fluxodm-torrent-fixture.exe` — SHA-256 `83AB6303411C7843CBAAA727C2723C7EBF6DC71E7CD9150DFF22575A078776B4`.
 - Teste manual pelo responsável: em um torrent de teste, ler metadados, selecionar um subconjunto dos arquivos, iniciar, pausar e continuar; fechar normalmente e reabrir para conferir a recuperação do progresso e da seleção, concluir e verificar os arquivos. Conferir a janela Torrent, abas Conteúdo e Velocidade, filas e exclusão com/sem arquivos em uma pasta de teste. Próximo item após aprovação: extensões e Native Messaging (10).
+
+## Item 10 — extensões e Native Messaging
+
+Foram extraídos 15 arquivos Rust e 8 arquivos JavaScript. Os arquivos principais mantêm o escopo Rust e a ordem original das declarações/eventos JavaScript.
+
+| Arquivo principal | Novos componentes |
+| --- | --- |
+| `browser_bridge.rs` | `browser_bridge_delivery.rs`, `browser_bridge_validation.rs`, `browser_bridge_protocol.rs`, `browser_bridge_framing.rs`, `browser_bridge_host.rs`, `browser_bridge_tests.rs` |
+| `browser_ipc.rs` | `browser_ipc_local.rs`, `browser_ipc_tests.rs` |
+| `browser_rules.rs` | `browser_rules_ui_preferences.rs`, `browser_rules_special_keys.rs`, `browser_rules_validation.rs`, `browser_rules_migration.rs`, `browser_rules_storage.rs`, `browser_rules_matching.rs`, `browser_rules_tests.rs` |
+| `background.js` | `background-host.js`, `background-handoff.js`, `background-history-menu.js`, `background-downloads.js`, `background-firefox.js`, `background-download-events.js`, `background-action.js`, `background-messages.js` |
+
+- A expansão dos 15 novos `include!` reproduz integralmente os três arquivos Rust em `HEAD` (`1100930`), depois de normalizar LF/CRLF e quebra final. Os fragmentos JavaScript reproduzem todas as linhas não vazias do corpo original, na mesma ordem, com diretiva de modo estrito em cada arquivo.
+- Chrome, Brave, Edge e Opera continuam com o service worker `background.js`, que importa os componentes sincronamente. O gerador Firefox usa a mesma ordem declarada pelo carregador para gerar a lista de scripts clássicos no manifesto. O manifesto Chromium, os IDs, permissões, regras e protocolo Native Messaging permanecem iguais; o teste do pacote Firefox compara a sequência e os bytes dos scripts gerados.
+- Continuam os fluxos de captura antecipada de anexo Firefox, captura Chromium, fallback de downloads e cancelamento após aceite do host, captura pelo menu, teclas especiais, painéis, URL assinada, validação de origens e cabeçalhos, segurança do IPC, migração de regras e persistência. Nenhuma versão, dependência ou configuração de registro foi alterada.
+
+### Validação
+
+- `cargo fmt --all -- --check`, sintaxe JavaScript e `git diff --check` passaram.
+- Suíte completa fora do sandbox: `cargo test --offline --locked --quiet`, 513 aprovados (393 + 84 + 36), zero falhas/ignorados. Também passaram os 13 testes Node, regras e concorrência de captura, host real Firefox com enquadramento de mensagens e ID fixo, helper/registro (68 verificações), instalador e todos os 39 catálogos (677 chaves cada).
+- Build Release fora do sandbox: `cargo build --offline --locked --release --bin fluxodm --bin fluxodm-native-host --bin fluxodm-fetch` passou com avisos preexistentes. A versão de referência continua 0.2.2.
+- `target/release/fluxodm.exe` — SHA-256 `2C35AE61992F8C5A0E128DE24A0E5865EC7FA6E5372828CDA68FE840CF7EC771`.
+- `target/release/fluxodm-native-host.exe` — SHA-256 `9998D266D62B289B299A68814E9836248CCC614EDE7F8359A2F02515762D0F4B`.
+- `target/release/fluxodm-fetch.exe` — SHA-256 `92112F86EF90CA670BFB6F378CD7024FB4A29C43CFE0D42B9264FDB5CAA38B38`.
+- Teste manual pelo responsável: carregar/recarregar a extensão de desenvolvimento Chromium da pasta `browser-extension` e a Firefox temporária a partir de `target/item10-extension-firefox-d3a59433/manifest.json`. Confirmar conexão, captura automática de arquivos .exe, .7z e .tar.xz na página do 7-Zip, captura pelo menu de contexto, exclusões, cancelamento e retomada. Repetir com a janela do FlowDM aberta e depois com encerramento normal. Os pacotes publicados e históricos foram preservados. Próximo item após aprovação: scripts, empacotamento e testes automatizados (11).

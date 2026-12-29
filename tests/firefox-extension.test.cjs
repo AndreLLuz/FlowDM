@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const vm = require('node:vm');
 
 test('Firefox package keeps shared scripts and uses its own stable manifest', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'flowdm-firefox-'));
@@ -16,7 +17,17 @@ test('Firefox package keeps shared scripts and uses its own stable manifest', ()
     assert.equal(manifest.manifest_version, 3);
     assert.equal(manifest.key, undefined);
     assert.equal(manifest.background.service_worker, undefined);
-    assert.deepEqual(manifest.background.scripts, ['capture.js', 'context-menu.js', 'panel-policy.js', 'background.js']);
+    const imported = [];
+    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../browser-extension/background.js'), 'utf8'), {
+      importScripts: name => imported.push(name)
+    });
+    assert.deepEqual(imported, [
+      'capture.js', 'context-menu.js', 'panel-policy.js',
+      'background-host.js', 'background-handoff.js', 'background-history-menu.js',
+      'background-downloads.js', 'background-firefox.js', 'background-download-events.js',
+      'background-action.js', 'background-messages.js'
+    ]);
+    assert.deepEqual(manifest.background.scripts, [...imported, 'background.js']);
     assert.deepEqual(manifest.content_scripts, original.content_scripts);
     assert.ok(manifest.permissions.includes('nativeMessaging'));
     assert.ok(manifest.permissions.includes('webRequestBlocking'));

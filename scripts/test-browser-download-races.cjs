@@ -2,6 +2,11 @@
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm"),assert=require("node:assert/strict");
 const extension=path.resolve(__dirname,"../browser-extension");
 const stateRace="Download must be in progress";
+const firefoxScripts=[];
+vm.runInNewContext(fs.readFileSync(path.join(extension,"background.js"),"utf8"),{
+ importScripts:name=>firefoxScripts.push(name)
+});
+firefoxScripts.push("background.js");
 
 function fixture(options={}){
  const prefs={enabled:true,autoCapture:true,observeDownloads:true,observeMedia:true,excludedHosts:""};
@@ -65,9 +70,13 @@ function fixture(options={}){
  const browser=options.firefox?{storage:chrome.storage,action:chrome.action,downloads:{search:chrome.downloads.search}}:undefined;
  const context=vm.createContext({chrome,browser,URL,Promise,Set,Number,Error,TextEncoder,console,setTimeout,clearTimeout});
  const load=name=>vm.runInContext(fs.readFileSync(path.join(extension,name),"utf8"),context);
- if(options.firefox){delete chrome.downloads.onDeterminingFilename;for(const name of ["capture.js","context-menu.js","panel-policy.js"])load(name)}
- else context.importScripts=load;
- vm.runInContext(fs.readFileSync(path.join(extension,"background.js"),"utf8"),context);
+ if(options.firefox){
+  delete chrome.downloads.onDeterminingFilename;
+  for(const name of firefoxScripts)load(name);
+ }else{
+  context.importScripts=load;
+  load("background.js");
+ }
  return {context,calls,unchecked,session,current,nativeMessages,get determiningListener(){return determiningListener},get requestListener(){return requestListener},get runtimeMessageListener(){return runtimeMessageListener},get createdListener(){return createdListener},get headersListener(){return headersListener},get beforeRequestListener(){return beforeRequestListener}};
 }
 const item={id:41,url:"https://site.test/file.pdf",finalUrl:"https://site.test/file.pdf",filename:"file.pdf",mime:"application/pdf",state:"in_progress"};
