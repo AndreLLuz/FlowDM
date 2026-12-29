@@ -197,3 +197,7 @@ Foram extraídos 20 arquivos mantendo o mesmo escopo Rust, as entradas públicas
 - `target/release/fluxodm-native-host.exe` — SHA-256 `1D2B4ED131AE27153D8FBDF9035A199C409447E65D31335B1B78B938A4CF4D40`.
 - `target/release/fluxodm-fetch.exe` — SHA-256 `92112F86EF90CA670BFB6F378CD7024FB4A29C43CFE0D42B9264FDB5CAA38B38`.
 - Teste manual pelo responsável: usar um arquivo de teste HTTP/HTTPS que aceite Range, pausar, continuar, repetir após fechar e reabrir normalmente, conferir o progresso preservado e comparar o SHA-256 do arquivo concluído com o esperado. Se disponível, repetir o cenário do item 11 da 0.2.2 com endereço vencido e link renovado. Próximo item após aprovação: motor e interface Torrent/Magnet (09).
+
+## Correção independente — visibilidade dos botões Ocultar aba
+
+🟢 Concluída e aprovada pelo responsável. A correção de visibilidade possui registro e validação próprios (513 testes Rust aprovados), em [CORRECAO-BOTOES-OCULTAR-ABA-0.2.3.md](CORRECAO-BOTOES-OCULTAR-ABA-0.2.3.md), separados do item 08.

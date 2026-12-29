@@ -214,6 +214,17 @@ unsafe fn completion_options_enable(h: Hwnd) {
         },
     );
 }
+fn progress_tab_control_visible(tab: usize, id: i32, show_hide_buttons: bool) -> bool {
+    match id {
+        210..=228 => tab == 0,
+        240..=246 => tab == 1,
+        247 => tab == 1 && show_hide_buttons,
+        260..=265 | 267..=268 => tab == 2,
+        266 => tab == 2 && show_hide_buttons,
+        _ => false,
+    }
+}
+
 unsafe fn tab_visibility() {
     let h = (*APP).progress;
     if h.is_null() {
@@ -233,17 +244,13 @@ unsafe fn tab_visibility() {
     ] {
         show(h, 200 + index, visible);
     }
-    for id in 210..=228 {
-        show(h, id, tab == 0);
+    for id in (210..=228).chain(240..=247).chain(260..=268) {
+        show(
+            h,
+            id,
+            progress_tab_control_visible(tab, id, preferences.progress_show_hide_buttons),
+        );
     }
-    for id in 240..=247 {
-        show(h, id, tab == 1);
-    }
-    for id in 260..=268 {
-        show(h, id, tab == 2);
-    }
-    show(h, 247, preferences.progress_show_hide_buttons);
-    show(h, 266, preferences.progress_show_hide_buttons);
     completion_options_enable(h);
     for id in [243, 244, 245] {
         enable(h, id, check(h, 242));
@@ -264,6 +271,33 @@ unsafe fn tab_visibility() {
     }
     layout_progress(h);
     InvalidateRect(h, null(), 1);
+}
+
+#[cfg(test)]
+mod progress_tab_visibility_tests {
+    use super::progress_tab_control_visible;
+
+    #[test]
+    fn hide_buttons_only_appear_on_their_own_tab_when_enabled() {
+        for (tab, speed_hide, completion_hide) in
+            [(0, false, false), (1, true, false), (2, false, true)]
+        {
+            assert_eq!(progress_tab_control_visible(tab, 247, true), speed_hide);
+            assert_eq!(progress_tab_control_visible(tab, 266, true), completion_hide);
+            assert!(!progress_tab_control_visible(tab, 247, false));
+            assert!(!progress_tab_control_visible(tab, 266, false));
+
+            for id in 210..=228 {
+                assert_eq!(progress_tab_control_visible(tab, id, false), tab == 0);
+            }
+            for id in 240..=246 {
+                assert_eq!(progress_tab_control_visible(tab, id, false), tab == 1);
+            }
+            for id in (260..=265).chain(267..=268) {
+                assert_eq!(progress_tab_control_visible(tab, id, false), tab == 2);
+            }
+        }
+    }
 }
 unsafe fn fit_progress_normal(h: Hwnd) {
     (*APP).progress_normal_details = (*APP).details;
