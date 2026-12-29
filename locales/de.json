@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "Alle ausw?hlen",
   "Selecionar nada": "Nichts ausw?hlen",
-  "Restante": "Verbleibend"
+  "Restante": "Verbleibend",
+  "Baixar todos os links ainda não têm suporte.": "Das Herunterladen aller Links wird noch nicht unterstützt.",
+  "Personalizar painéis de download do FlowDM": "FlowDM-Downloadbereiche anpassen",
+  "Não foi possível salvar a preferência do menu do navegador.": "Die Einstellung für das Browsermenü konnte nicht gespeichert werden."
 }

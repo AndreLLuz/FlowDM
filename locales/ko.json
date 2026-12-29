@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "?? ??",
   "Selecionar nada": "?? ?? ??",
-  "Restante": "?? ??"
+  "Restante": "?? ??",
+  "Baixar todos os links ainda não têm suporte.": "모든 링크 다운로드는 아직 지원되지 않습니다.",
+  "Personalizar painéis de download do FlowDM": "FlowDM 다운로드 패널 사용자 지정",
+  "Não foi possível salvar a preferência do menu do navegador.": "브라우저 메뉴 설정을 저장하지 못했습니다."
 }

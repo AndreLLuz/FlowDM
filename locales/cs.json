@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "Vybrat v?e",
   "Selecionar nada": "Zru?it v?b?r",
-  "Restante": "Zb?v?"
+  "Restante": "Zb?v?",
+  "Baixar todos os links ainda não têm suporte.": "Stahování všech odkazů zatím není podporováno.",
+  "Personalizar painéis de download do FlowDM": "Přizpůsobit panely stahování FlowDM",
+  "Não foi possível salvar a preferência do menu do navegador.": "Předvolbu nabídky prohlížeče se nepodařilo uložit."
 }

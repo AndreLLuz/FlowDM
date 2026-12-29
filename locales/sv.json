@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "Markera alla",
   "Selecionar nada": "Avmarkera alla",
-  "Restante": "?terst?r"
+  "Restante": "?terst?r",
+  "Baixar todos os links ainda não têm suporte.": "Nedladdning av alla länkar stöds inte ännu.",
+  "Personalizar painéis de download do FlowDM": "Anpassa FlowDM:s nedladdningspaneler",
+  "Não foi possível salvar a preferência do menu do navegador.": "Det gick inte att spara inställningen för webbläsarmenyn."
 }

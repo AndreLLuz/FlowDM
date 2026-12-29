@@ -3020,6 +3020,11 @@ pub(crate) fn list_progress_value(d: &Download, language: u8) -> Option<String> 
     if d.status == Status::Complete {
         return Some(completed_status_label(d, language).into());
     }
+    // A torrent row remains in the list while its worker acknowledges stop.
+    // Do not render its last byte count during that short removal window.
+    if d.status == Status::Stopping && torrent_source(&d.url) {
+        return None;
+    }
     (d.total_known && d.total > 0 && d.status != Status::Queued).then(|| {
         let pct = format!("{}%", decimal(d.list_fraction() * 100.0, 2));
         if d.status == Status::Paused {
@@ -10275,6 +10280,20 @@ mod filename_tests {
         download.parts[0] = 150;
         // Item 07: error state never reads 100%, even past the byte count.
         assert_eq!(list_progress_value(&download, 0).as_deref(), Some("99,99%"));
+    }
+
+    #[test]
+    fn removing_torrent_row_shows_stopping_state_instead_of_stale_percentage() {
+        let mut download = Download::demo();
+        download.real = true;
+        download.url = "magnet:?xt=urn:btih:0123456789abcdef".into();
+        download.status = Status::Stopping;
+        download.total_known = true;
+        download.total = 10_000;
+        download.parts = [0; 32];
+        download.parts[0] = 9_999;
+
+        assert_eq!(list_progress_value(&download, 0), None);
     }
 
     #[test]

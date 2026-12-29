@@ -13,8 +13,10 @@
 | 09 | Firefox e Opera | 🟢 Concluído |
 | 10 | Magnet: Ler e iniciar | 🟢 Concluído |
 | 11 | Link vencido: capturar novo endereço e retomar | 🟢 Concluído |
-| 12 | Regressão e atualização na VM | 🔴 Pendente |
+| 12 | Regressão e atualização na VM | 🟢 Concluído |
 | 13 | Notas, pacote, VM e publicação | 🔴 Pendente |
+
+**Evidências do item 12:** suíte Rust completa aprovada (512 testes); testes automatizados das extensões e do host Firefox aprovados; 68 verificações do helper de integração aprovadas; os 39 catálogos passaram com 677 chaves e referências de interface válidas; instalador de teste compilado com Inno Setup 6.7.3. Na VM, a atualização foi aprovada manualmente: o FlowDM abriu e os downloads anteriores permaneceram visíveis. O instalador de validação ainda identifica a versão 0.2.1; a versão 0.2.2 será aplicada no pacote do item 13. `cargo fmt --check` continua apontando diferenças de formatação preexistentes em arquivos do projeto; elas não foram reformadas neste item.
 
 ## Pendências futuras
 

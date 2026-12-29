@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "Selecteaz? tot",
   "Selecionar nada": "Deselecteaz? tot",
-  "Restante": "R?mas"
+  "Restante": "R?mas",
+  "Baixar todos os links ainda não têm suporte.": "Descărcarea tuturor linkurilor nu este încă acceptată.",
+  "Personalizar painéis de download do FlowDM": "Personalizează panourile de descărcare FlowDM",
+  "Não foi possível salvar a preferência do menu do navegador.": "Preferința meniului browserului nu a putut fi salvată."
 }

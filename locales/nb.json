@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "Velg alle",
   "Selecionar nada": "Velg ingen",
-  "Restante": "Gjenst?ende"
+  "Restante": "Gjenst?ende",
+  "Baixar todos os links ainda não têm suporte.": "Nedlasting av alle lenker støttes ikke ennå.",
+  "Personalizar painéis de download do FlowDM": "Tilpass FlowDMs nedlastingspaneler",
+  "Não foi possível salvar a preferência do menu do navegador.": "Kunne ikke lagre innstillingen for nettlesermenyen."
 }

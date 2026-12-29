@@ -672,5 +672,8 @@
   "Extensão já registrada: confira a versão na página de extensões do navegador.": "Extensão já registrada: confira a versão na página de extensões do navegador.",
   "Selecionar tudo": "??? ?????",
   "Selecionar nada": "??? ?? ? ?????",
-  "Restante": "???"
+  "Restante": "???",
+  "Baixar todos os links ainda não têm suporte.": "सभी लिंक डाउनलोड करना अभी समर्थित नहीं है।",
+  "Personalizar painéis de download do FlowDM": "FlowDM डाउनलोड पैनलों को अनुकूलित करें",
+  "Não foi possível salvar a preferência do menu do navegador.": "ब्राउज़र मेनू की प्राथमिकता सहेजी नहीं जा सकी।"
 }
