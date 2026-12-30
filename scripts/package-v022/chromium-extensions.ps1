@@ -25,8 +25,7 @@ function New-StoreExtensionZip([string]$storeName) {
         throw "$storeName ZIP changed extension text/UTF-8 file: $relative"
       }
     }
-    if(Test-Path $storeZip){Remove-Item -LiteralPath $storeZip -Force}
-    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $storeZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    New-PackageZip $stage $storeZip
     $archive = [IO.Compression.ZipFile]::OpenRead($storeZip)
     try {
       $entry = $archive.GetEntry('manifest.json')
@@ -37,13 +36,18 @@ function New-StoreExtensionZip([string]$storeName) {
         throw "$storeName ZIP manifest failed final validation"
       }
       $paths = @($archive.Entries | ForEach-Object { $_.FullName })
+      if(@($paths | Where-Object { $_ -match '\\' }).Count){throw "$storeName ZIP has illegal path separators"}
       if($paths -notcontains 'background.js' -or $paths -notcontains 'popup.html' -or $paths -notcontains 'popup.js') {
         throw "$storeName ZIP is missing extension files or localized UTF-8 content"
       }
     } finally { $archive.Dispose() }
     return $storeZip
   } finally {
-    if(Test-Path $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
+    if(Test-Path -LiteralPath $stage){
+      $resolvedStage=(Resolve-Path -LiteralPath $stage).Path
+      if((Split-Path -Parent $resolvedStage) -ne (Resolve-Path -LiteralPath $targetDir).Path -or (Get-Item -LiteralPath $resolvedStage).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected extension staging directory'}
+      Remove-Item -LiteralPath $resolvedStage -Recurse -Force
+    }
   }
 }
 $chromeStoreZip = New-StoreExtensionZip 'Chrome'

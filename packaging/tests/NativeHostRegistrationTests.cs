@@ -47,7 +47,37 @@ static class NativeHostRegistrationTests {
         throw new Exception("Expected refusal containing: " + messagePart);
     }
 
+    static int TestPackagedFirefox(string root) {
+        root = Path.GetFullPath(root);
+        var serializer = new JavaScriptSerializer();
+        string extensionPath = Path.Combine(root, "browser-extension-firefox", "manifest.json");
+        Assert(File.Exists(extensionPath), "Firefox extension missing from extracted package");
+        var extension = (Dictionary<string, object>)serializer.DeserializeObject(File.ReadAllText(extensionPath));
+        var browserSettings = (Dictionary<string, object>)extension["browser_specific_settings"];
+        var gecko = (Dictionary<string, object>)browserSettings["gecko"];
+        Assert((string)gecko["id"] == NativeHostRegistration.FirefoxExtensionId, "packaged Firefox extension ID differs from the host allowlist");
+
+        var store = new MemoryRegistrationStore();
+        string key = NativeHostRegistration.RegistrySubKey(BrowserTarget.Firefox);
+        string manifestPath = NativeHostRegistration.ManifestPath(root, BrowserTarget.Firefox);
+        string[] args = { "--installer-sync", "--Firefox" };
+        NativeHostRegistration.ApplyInstallerSetupCommand(store, root, args);
+        Assert(store.ReadDefault(key) == manifestPath, "package did not support Firefox registration on clean install");
+        var manifest = (Dictionary<string, object>)serializer.DeserializeObject(File.ReadAllText(manifestPath));
+        var allowed = (object[])manifest["allowed_extensions"];
+        Assert(allowed.Length == 1 && (string)allowed[0] == (string)gecko["id"], "registered Firefox allowlist differs from packaged extension");
+        Assert((string)manifest["path"] == NativeHostRegistration.HostPath(root) && (string)manifest["type"] == "stdio", "registered host path or protocol differs");
+        NativeHostRegistration.ApplyInstallerSetupCommand(store, root, args);
+        Assert(store.ReadDefault(key) == manifestPath, "package did not support refreshing its own Firefox registration");
+        NativeHostRegistration.UninstallOwnedRegistrations(store, root);
+        Assert(store.ReadDefault(key) == null, "package did not support removing its own Firefox registration");
+        Console.WriteLine("PASS: " + checks + " packaged Firefox registration checks (clean, refresh, uninstall; memory store).");
+        return 0;
+    }
+
     static int Main(string[] args) {
+        if (args.Length == 2 && args[0] == "--package-root")
+            return TestPackagedFirefox(args[1]);
         string root = Path.GetFullPath(args[0]);
         if (Directory.Exists(root)) Directory.Delete(root, true);
         Directory.CreateDirectory(Path.Combine(root, "browser-extension"));

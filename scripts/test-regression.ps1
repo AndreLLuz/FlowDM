@@ -42,6 +42,8 @@ try {
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/test-installer-store-v019.ps1'
     )
     Invoke-RegressionStep 'Locale catalogs' 'node' @('scripts/check-locales.cjs')
+    Write-Output '=== Packaged browser integration ==='
+    & (Join-Path $PSScriptRoot 'test-package-v022.ps1')
     Write-Output 'FLOWDM_REGRESSION=PASS'
 } finally {
     Pop-Location

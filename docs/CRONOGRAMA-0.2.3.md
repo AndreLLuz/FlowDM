@@ -17,7 +17,7 @@ Objetivo: organizar internamente o FlowDM — gerenciador de downloads, antes de
 | 11 | Organizar scripts, empacotamento e testes automatizados | Médio | 🟢 Concluído |
 | 12 | Identificar código duplicado e comprovadamente inutilizado | Médio | 🟢 Concluído |
 | 13 | Revisar documentação técnica e descrever a arquitetura | Baixo | 🟢 Concluído |
-| 14 | Regressão completa e validação de atualização na VM | Alto | 🔴 Pendente |
+| 14 | Regressão completa e validação de atualização na VM | Alto | 🟢 Concluído |
 
 ## Regras e critérios de aceitação
 
@@ -300,4 +300,36 @@ A auditoria partiu dos avisos da compilação do item 11, da busca de referênci
 - O [mapa inicial da 0.2.2](ARQUITETURA-0.2.2-REFATORACAO.md) permanece como comparação histórica com um apontamento para a documentação atual. O [HANDOFF.md](../HANDOFF.md) foi atualizado apenas na seção vigente para registrar o progresso local, última situação das lojas documentada no README e próximo passo. O conteúdo histórico e os registros locais anteriores foram preservados.
 - A revisão conferiu estaticamente os arquivos incluídos por cada módulo, pontos de entrada, formatos de persistência, nomes de recursos, protocolo e scripts. O resultado do item 12 (513 testes Rust, 13 Node, 68 verificações de registro, instalador, 39 catálogos e build Release) é referenciado como evidência anterior. Esta etapa exclusivamente documental não executou novamente a suíte nem alterou código, versões ou executáveis.
 - Ponto de verificação do item 14: o ZIP de loja Firefox é gerado à parte, mas a pasta `browser-extension-firefox` exigida pelo helper de registro não faz parte do stage do portátil/instalador atual. A inspeção dos ZIPs portáteis locais de release 0.2.2 e de teste do item 11 confirmou a ausência. Esta divergência anterior deve ser tratada e validada na VM com a opção Firefox habilitada. O problema e a cobertura existente foram descritos no mapa arquitetural, sem alteração de código neste item.
-- Próximo passo após aprovação: item 14, regressão completa e validação de atualização na VM.
+- Próximo passo registrado naquele momento: executar o item 14. Esse item foi concluído e aprovado na VM, conforme o registro abaixo.
+
+## Item 14 — regressão completa, empacotamento Firefox e atualização na VM
+
+### Correção e validação automatizada
+
+- Corrigida a divergência identificada no item 13. `stage-portable.ps1` gera a variante Mozilla diretamente em `browser-extension-firefox`, dentro da área de distribuição usada por portátil e Inno Setup. A versão e o ID fixo do manifesto são validados. `firefox-extension.ps1` empacota essa mesma área e compara quantidade, caminhos e SHA-256 de cada arquivo do Firefox no ZIP de loja e portátil com os do stage para o instalador.
+- Os quatro ZIPs de lojas e o portátil usam o mesmo gravador com nomes de entradas separados por `/`, incluindo proteção contra sobrescrita de arquivos. A normalização trata a causa da rejeição anterior do Opera por barras invertidas. O guia incluído no pacote explica como carregar temporariamente a extensão Firefox. Os IDs, permissões, código Rust e versão 0.2.2 foram preservados.
+- `scripts/test-package-v022.ps1` passa a integrar a matriz de regressão. Exercita o empacotamento real em área isolada, compara o Firefox do portátil e do ZIP de loja, confere caminhos dos quatro ZIPs e extrai o portátil para o teste do helper. `NativeHostRegistrationTests.cs` valida o registro, o refresh e a remoção Firefox com o pacote real e Registro em memória. Sete verificações passaram. Nenhuma entrada do Registro real foi modificada. O teste adicional com Windows PowerShell 5.1 também passou.
+- Suíte completa fora do sandbox: `scripts/test-regression.ps1` terminou com `FLOWDM_REGRESSION=PASS`. Foram 513 testes Rust (393 + 84 + 36), zero falhas/ignorados, 13 testes Node, regras e concorrência de captura, host Firefox real, 68 verificações de registro, helper/instalador, sete verificações adicionais do pacote real e 39 catálogos com 677 chaves. `cargo fmt --all -- --check`, sintaxe PowerShell e `git diff --check` passaram.
+- Build Release fora do sandbox dos quatro binários passou. Os SHA-256 dos executáveis oficiais são idênticos aos registrados no item 12, incluindo `target/release/fluxodm.exe` (`3180474C5915F1F501F94B8606E5E3915A2681724C3DF4C77689722794FE3050`). Permanecem 17 avisos preexistentes do host nativo devido ao código compartilhado. Nenhum processo do usuário foi encerrado.
+
+### Pacote de teste gerado
+
+A pasta `target/flowdm-v022-item14-vm-e4092e46/package` foi gerada fora do sandbox, usando os mesmos binários Release aprovados e o Inno Setup 6.7.3. O log confirma a compressão dos 23 arquivos de `browser-extension-firefox`. A validação do pacote real também passou nessa pasta. Todos os sete hashes do `SHA256SUMS.txt` foram conferidos. Os pacotes públicos e históricos permanecem preservados.
+
+| Arquivo | SHA-256 |
+| --- | --- |
+| `FlowDM-Setup-0.2.2-x64.exe` | `4e937146e8dc7dddeee92390ca635609cd06f53f88efda605bb5bd49e3c2e75e` |
+| `FlowDM-Portable-0.2.2-x64.zip` | `6ae7f544e8a67b4ef4bc3fd9c400160689ebc3fb144588664a150b7df6ba6c3d` |
+| `FlowDM-Extension-Chrome-0.2.2.zip`, `FlowDM-Extension-Edge-0.2.2.zip`, `FlowDM-Extension-Opera-0.2.2.zip` | `cc03d173024cecbd14712ba1ab7b5a26020c3638cc452c0c3a84195fdf5932f4` |
+| `FlowDM-Extension-Firefox-0.2.2.zip` | `bda5dc0ce29edaec74cab0bb90824644d1899e562b02950ac102cb7ff23dbda4` |
+
+A build de teste mantém a versão numérica 0.2.2 para validar a atualização sobre a versão pública existente. A mudança de versão e a publicação ocorrerão em etapa própria, mediante autorização.
+
+### Validação manual na VM — aprovada
+
+- O instalador de teste foi instalado por cima da versão pública 0.2.1 em uma VM nova do Hyper-V, com o FlowDM rodando na bandeja. Mozilla Firefox e Opera foram marcados nas tarefas adicionais.
+- O instalador abriu `about:debugging` no Firefox. A extensão temporária foi carregada pelo `manifest.json` da pasta instalada `browser-extension-firefox`.
+- A captura pelo Firefox de arquivos `.exe`, `.7z` e `.msi` funcionou. “Testar conexão” respondeu “operação concluída”.
+- O histórico e o download pausado foram preservados pela atualização.
+- O SHA-256 do executável instalado em `C:\Users\Admin\AppData\Local\Programs\FluxoDM\fluxodm.exe` coincidiu com o esperado: `3180474C5915F1F501F94B8606E5E3915A2681724C3DF4C77689722794FE3050`.
+- Com a regressão automatizada, build Release e validação manual aprovadas, o item 14 está concluído. A build de teste permanece numerada 0.2.2; a decisão sobre a próxima numeração fica para uma etapa própria.
