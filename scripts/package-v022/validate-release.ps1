@@ -7,7 +7,7 @@ if(-not(Test-Path (Join-Path $release 'help\pt-BR\index.html'))){throw 'Offline 
 $versionLine = Select-String -LiteralPath (Join-Path $root 'Cargo.toml') -Pattern '^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)"\s*$' | Select-Object -First 1
 if(-not $versionLine){throw 'Cannot read numeric package version from Cargo.toml'}
 $packageVersion = $versionLine.Matches[0].Groups[1].Value
-if($packageVersion -ne '0.2.2'){throw 'FlowDM 0.2.2 packaging requires Cargo.toml version 0.2.2'}
+if($packageVersion -ne '0.2.3'){throw 'FlowDM 0.2.3 packaging requires Cargo.toml version 0.2.3'}
 $extensionManifest = Get-Content (Join-Path $root 'browser-extension\manifest.json') -Raw | ConvertFrom-Json
 if($extensionManifest.version -ne $packageVersion){throw "Browser extension version '$($extensionManifest.version)' differs from Cargo version '$packageVersion'"}
 function Normalize-ResourceVersion([string]$value) {

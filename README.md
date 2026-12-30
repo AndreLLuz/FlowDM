@@ -2,7 +2,7 @@
 
 # FlowDM — gerenciador de downloads
 
-Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão pública mais recente é a prévia experimental 0.2.2. As versões anteriores permanecem disponíveis no histórico.
+Até a versão 0.1.2, o programa foi distribuído como FluxoDM. A versão mais recente do código é a prévia experimental 0.2.3, em preparação para publicação. O FlowDM é gratuito, de código aberto sob licença MIT e ainda sem assinatura digital. A 0.2.2 permanece a última versão pública até a publicação da 0.2.3.
 
 **Disponibilidade atual:** Windows 10 e 11 (x64). Versões para Linux e macOS fazem parte dos planos futuros; ainda não estão disponíveis e não há prazo anunciado.
 
@@ -13,7 +13,7 @@ O FlowDM oferece downloads HTTP/HTTPS segmentados, pausa e retomada, filas, agen
 ![Estado experimental](https://img.shields.io/badge/estado-experimental-orange)
 ![39 idiomas](assets/badge-idiomas.svg)
 
-[Baixar FlowDM 0.2.2](https://github.com/AndreLLuz/FluxoDM/releases/tag/v0.2.2) · [Notas da versão 0.2.2](docs/release-v0.2.2.md) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
+[Release FlowDM 0.2.3 (em preparação)](https://github.com/AndreLLuz/FlowDM/releases/tag/v0.2.3) · [Notas da versão 0.2.3](docs/release-v0.2.3.md) · [Relatar um problema](https://github.com/AndreLLuz/FluxoDM/issues)
 
 </div>
 
@@ -44,13 +44,21 @@ O revezamento é simples: quando uma cota termina, outra IA entra em campo. O re
 
 ---
 
-## Versão 0.2.2 — prévia experimental pública
+## Versão 0.2.3 — prévia experimental em preparação
+
+A 0.2.3 organiza internamente o código do FlowDM em 14 itens de refatoração, preservando o comportamento do programa. Inclui também a correção dos botões duplicados “Ocultar aba” e do empacotamento da integração Firefox, cuja pasta de extensão faltava no instalador da 0.2.2 pública.
+
+**Situação atual das extensões:** Chrome (também utilizada no Brave) 0.2.2 publicada e aprovada; Edge 0.1.9 publicada e 0.2.0 em análise; Firefox e Opera 0.2.2 aguardando análise. A 0.2.3 das extensões será enviada a cada loja conforme a situação dela, sem prazo de aprovação anunciado.
+
+Consulte as [notas da versão 0.2.3](docs/release-v0.2.3.md).
+
+## Versão 0.2.2 — histórico de prévia experimental
 
 A 0.2.2 reúne quatro mudanças principais: captura antecipada de downloads no Firefox, inclusive `.7z`; Magnet “Ler e iniciar”, com seleção dos arquivos antes de iniciar; captura de um endereço HTTP renovado e retomada do parcial somente após validar que os dados pertencem à mesma versão; e correção do flash de 99,99% ao excluir um torrent.
 
 A versão também atualiza About e ajuda e valida os 39 catálogos de idiomas. A suíte automatizada passou com 512 testes Cargo; passaram também os testes da extensão, do host Firefox e do helper/instalador. A atualização por cima da 0.2.1 foi aprovada na máquina virtual, com histórico e downloads pausados preservados.
 
-**Situação atual das extensões:** Chrome 0.2.1 publicada; 0.2.2 a enviar. Edge 0.1.9 publicada; 0.2.0 em análise. Firefox 0.2.2 em análise. Opera 0.2.2 em análise.
+**Situação das extensões na época:** Chrome 0.2.1 publicada; 0.2.2 a enviar. Edge 0.1.9 publicada; 0.2.0 em análise. Firefox 0.2.2 em análise. Opera 0.2.2 em análise.
 
 Consulte as [notas da versão 0.2.2](docs/release-v0.2.2.md).
 
@@ -64,7 +72,7 @@ Consulte as [notas da versão 0.2.1](docs/release-v0.2.1.md).
 
 ## Versão 0.2.0 — histórico de prévia experimental
 
-A 0.2.0 introduziu o encerramento ordenado do FlowDM pelo instalador e desinstalador, progresso visível ao baixar uma atualização automática e preparação da integração de navegador sem oferta pelo Registro. O instalador abre a loja oficial do navegador marcado somente quando a extensão ainda não está instalada. Esta versão permanece no histórico; a 0.2.2 é a versão pública mais recente.
+A 0.2.0 introduziu o encerramento ordenado do FlowDM pelo instalador e desinstalador, progresso visível ao baixar uma atualização automática e preparação da integração de navegador sem oferta pelo Registro. O instalador abre a loja oficial do navegador marcado somente quando a extensão ainda não está instalada. Esta versão permanece no histórico.
 
 A regressão automatizada passou com 442 testes aprovados e nenhuma falha. Os testes da extensão, do helper/instalador e dos catálogos de idiomas também passaram. O pacote portátil e o instalador estão disponíveis nesta prévia; as ZIPs da extensão 0.2.0 estão preparadas para envio às lojas. As versões atualmente publicadas nas lojas são 0.1.7 na Chrome Web Store e 0.1.8 na Microsoft Edge Add-ons. Firefox e Opera ainda não têm suporte.
 
@@ -133,7 +141,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 - **HTTP/HTTPS:** downloads segmentados, pausa e retomada; opções de até 32 conexões por arquivo, conforme o tamanho do arquivo e o suporte seguro do servidor.
 - **Magnet/Torrent:** tarefas BitTorrent em janela própria.
 - **Filas e agendamento:** organize tarefas e programe horários locais.
-- **Extensão para navegador:** integração com Brave, Chrome, Edge, Opera e Firefox, com captura automática configurável e regras/exceções compartilhadas. Situação atual: Chrome 0.2.1 publicada e 0.2.2 a enviar; Edge 0.1.9 publicada e 0.2.0 em análise; Firefox 0.2.2 em análise; Opera 0.2.2 em análise.
+- **Extensão para navegador:** integração com Brave, Chrome, Edge, Opera e Firefox, com captura automática configurável e regras/exceções compartilhadas. Situação atual: Chrome (também utilizada no Brave) 0.2.2 publicada e aprovada; Edge 0.1.9 publicada e 0.2.0 em análise; Firefox e Opera 0.2.2 aguardando análise. A 0.2.3 das extensões será enviada a cada loja conforme a situação dela.
 - **Idiomas:** 39 catálogos validados, com 677 chaves cada.
 
 ## Prévia visual da versão 0.1.1
@@ -148,7 +156,7 @@ A versão permanece experimental e sem assinatura digital. Windows 10, outros co
 
 ## Código e compilação
 
-Esta árvore contém a prévia experimental pública **0.2.2**. Consulte [as notas da versão](docs/release-v0.2.2.md) e mantenha as [notas da versão 0.2.1](docs/release-v0.2.1.md) e anteriores no histórico.
+Esta árvore contém a prévia experimental **0.2.3**, em preparação para publicação. Consulte [as notas da versão](docs/release-v0.2.3.md) e mantenha as [notas da versão 0.2.2](docs/release-v0.2.2.md) e anteriores no histórico.
 
 ## Executar
 

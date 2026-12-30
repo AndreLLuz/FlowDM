@@ -1,9 +1,18 @@
-## 0.2.2 - prévia experimental
+## 0.2.3 - prévia experimental em preparação
+
+- Organização interna do código em 14 itens de refatoração, com comportamento do programa preservado.
+- Corrigida a duplicação dos botões “Ocultar aba” na janela de progresso.
+- Corrigido o empacotamento da integração Firefox, cuja pasta de extensão faltava no instalador da 0.2.2 pública.
+- FlowDM permanece gratuito, de código aberto sob licença MIT, para Windows 10 e 11 (x64), em caráter experimental e ainda sem assinatura digital.
+- Integração com Brave, Chrome, Edge, Firefox e Opera. Chrome 0.2.2 publicada e aprovada; Edge 0.1.9 publicada e 0.2.0 em análise; Firefox e Opera 0.2.2 aguardando análise. A 0.2.3 das extensões será enviada conforme a situação de cada loja.
+- Notas completas: [docs/release-v0.2.3.md](docs/release-v0.2.3.md).
+
+## 0.2.2 - histórico de prévia experimental
 
 - Firefox: captura antecipada de downloads, inclusive `.7z`. Magnet “Ler e iniciar” consulta os metadados e permite selecionar arquivos antes de iniciar.
 - Retomada HTTP: captura de endereço renovado e validação da identidade e dos intervalos do recurso antes de continuar; o parcial é preservado quando a validação falha. Corrigido o flash de 99,99% ao excluir um torrent.
 - Validação: 512 testes Cargo, verificações da extensão e do helper/instalador, e 39 catálogos com 677 chaves cada. A atualização de 0.2.1 para 0.2.2 foi aprovada na VM, preservando histórico e downloads pausados.
-- Pacotes publicados: instalador x64, ZIP portátil e `SHA256SUMS.txt`. As extensões Chrome, Edge, Firefox e Opera estão em análise nas lojas, sem aprovação ou publicação confirmada.
+- Pacotes publicados: instalador x64, ZIP portátil e `SHA256SUMS.txt`. Estado registrado na época: as extensões Chrome, Edge, Firefox e Opera estavam em análise nas lojas, sem aprovação ou publicação confirmada.
 - Notas completas: [docs/release-v0.2.2.md](docs/release-v0.2.2.md).
 
 ## 0.2.1 - prévia experimental

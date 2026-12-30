@@ -378,7 +378,7 @@ unsafe fn help_about() {
     let icon = ctrl(h, "STATIC", "", 920, 3, [30, 34, 60, 60]); // SS_ICON
     SendMessageW(icon, 0x170, LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) as usize, 0);
     label(h, help_text((*APP).language, "FlowDM — gerenciador de downloads", "FlowDM — download manager"), 921, [98, 32, 407, 32]);
-    let release_status = if env!("CARGO_PKG_VERSION") == "0.2.2" {
+    let release_status = if env!("CARGO_PKG_VERSION") == "0.2.3" {
         if (*APP).language == 0 {
             "Published experimental preview"
         } else {
@@ -389,7 +389,7 @@ unsafe fn help_about() {
     };
     label(h, &format!("v{} — {}", env!("CARGO_PKG_VERSION"),
         release_status), 922, [100, 66, 390, 28]);
-    let about_summary = if env!("CARGO_PKG_VERSION") == "0.2.2" {
+    let about_summary = if env!("CARGO_PKG_VERSION") == "0.2.3" {
         if (*APP).language == 0 {
             "HTTP/HTTPS and Torrent/Magnet downloads, early Firefox capture,\nfile selection before starting a magnet, and safe URL refresh resume."
         } else {

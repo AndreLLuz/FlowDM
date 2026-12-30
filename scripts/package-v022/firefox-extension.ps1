@@ -1,5 +1,5 @@
 # Package the exact Firefox variant already staged for the portable and installer.
-$firefoxZip=Join-Path $dist 'FlowDM-Extension-Firefox-0.2.2.zip'
+$firefoxZip=Join-Path $dist 'FlowDM-Extension-Firefox-0.2.3.zip'
 New-PackageZip $firefoxStage $firefoxZip
 
 function Get-ArchiveEntryHash($archive,[string]$name) {

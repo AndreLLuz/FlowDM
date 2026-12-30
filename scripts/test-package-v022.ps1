@@ -3,7 +3,7 @@ param([string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $target = (Resolve-Path (Join-Path $root 'target')).Path
-$fixtureName = 'flowdm-v022-package-test-' + [Guid]::NewGuid().ToString('N')
+$fixtureName = 'flowdm-v023-package-test-' + [Guid]::NewGuid().ToString('N')
 $fixture = Join-Path $target $fixtureName
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $passed = $false
@@ -21,7 +21,7 @@ try {
     }
     $PackageDirectory = (Resolve-Path -LiteralPath $PackageDirectory).Path
     Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
-    $portableZip = Join-Path $PackageDirectory 'FlowDM-Portable-0.2.2-x64.zip'
+    $portableZip = Join-Path $PackageDirectory 'FlowDM-Portable-0.2.3-x64.zip'
     $portable = [IO.Compression.ZipFile]::OpenRead($portableZip)
     try {
         if (-not $portable.GetEntry('browser-extension/manifest.json') -or -not $portable.GetEntry('browser-extension-firefox/manifest.json')) {
@@ -30,7 +30,7 @@ try {
         $prefix = 'browser-extension-firefox/'
         $firefoxEntries = @($portable.Entries | Where-Object { $_.FullName.StartsWith($prefix, [StringComparison]::Ordinal) })
         foreach ($store in @('Chrome', 'Edge', 'Opera', 'Firefox')) {
-            $storeZip = Join-Path $PackageDirectory "FlowDM-Extension-$store-0.2.2.zip"
+            $storeZip = Join-Path $PackageDirectory "FlowDM-Extension-$store-0.2.3.zip"
             $archive = [IO.Compression.ZipFile]::OpenRead($storeZip)
             try {
                 if (-not $archive.GetEntry('manifest.json') -or -not $archive.GetEntry('icons/icon128.png') -or

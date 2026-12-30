@@ -1,6 +1,6 @@
 function New-StoreExtensionZip([string]$storeName) {
   $stage = Join-Path $targetDir ("extension-store-" + $storeName + "-" + [Guid]::NewGuid().ToString("N"))
-  $storeZip = Join-Path $dist ("FlowDM-Extension-" + $storeName + "-0.2.2.zip")
+  $storeZip = Join-Path $dist ("FlowDM-Extension-" + $storeName + "-0.2.3.zip")
   try {
     Copy-Item (Join-Path $root 'browser-extension') $stage -Recurse
     $manifestPath = Join-Path $stage 'manifest.json'
@@ -51,9 +51,9 @@ function New-StoreExtensionZip([string]$storeName) {
   }
 }
 $chromeStoreZip = New-StoreExtensionZip 'Chrome'
-$edgeStoreZip = Join-Path $dist 'FlowDM-Extension-Edge-0.2.2.zip'
-$operaStoreZip = Join-Path $dist 'FlowDM-Extension-Opera-0.2.2.zip'
-$chromeStoreZip = Join-Path $dist 'FlowDM-Extension-Chrome-0.2.2.zip'
+$edgeStoreZip = Join-Path $dist 'FlowDM-Extension-Edge-0.2.3.zip'
+$operaStoreZip = Join-Path $dist 'FlowDM-Extension-Opera-0.2.3.zip'
+$chromeStoreZip = Join-Path $dist 'FlowDM-Extension-Chrome-0.2.3.zip'
 Copy-Item -LiteralPath $chromeStoreZip -Destination $edgeStoreZip -Force
 Copy-Item -LiteralPath $chromeStoreZip -Destination $operaStoreZip -Force
 $edgeArchive = [IO.Compression.ZipFile]::OpenRead($edgeStoreZip)

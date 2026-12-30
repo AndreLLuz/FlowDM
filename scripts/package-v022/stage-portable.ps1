@@ -1,6 +1,6 @@
 New-Item -ItemType Directory -Force $dist | Out-Null
-$releaseNotes=Join-Path $dist 'FlowDM-Release-0.2.2.md'
-Copy-Item (Join-Path $root 'docs\release-v0.2.2.md') $releaseNotes -Force
+$releaseNotes=Join-Path $dist 'FlowDM-Release-0.2.3.md'
+Copy-Item (Join-Path $root 'docs\release-v0.2.3.md') $releaseNotes -Force
 $runtime = Join-Path $dist 'vc_redist.x64.exe'
 if (-not $PortableOnly) {
   if (-not (Test-Path $runtime)) {
@@ -38,7 +38,7 @@ $compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /target:winexe /reference:System.Web.Extensions.dll "/win32icon:$root\assets\fluxodm.ico" "/out:$portable\FluxoDM-Browser.exe" "$root\packaging\BrowserSetup.cs" "$root\packaging\NativeHostRegistration.cs"
 if($LASTEXITCODE -ne 0){throw 'Browser setup compilation failed'}
 $readme=@'
-FlowDM 0.2.2 experimental | Windows x64
+FlowDM 0.2.3 experimental | Windows x64
 
 No ZIP portátil, extraia a pasta inteira para um local gravável. Mantenha portable.flag.
 O histórico e as preferências ficam em Data ao lado do programa. Os downloads

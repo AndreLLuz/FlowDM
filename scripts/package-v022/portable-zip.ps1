@@ -14,7 +14,7 @@ function New-PackageZip([string]$sourceDirectory,[string]$destinationZip) {
   } finally { $fs.Dispose() }
 }
 
-$zip=Join-Path $dist 'FlowDM-Portable-0.2.2-x64.zip'
+$zip=Join-Path $dist 'FlowDM-Portable-0.2.3-x64.zip'
 $flag=Join-Path $portable 'portable.flag'
 New-Item -ItemType File $flag | Out-Null
 try {
